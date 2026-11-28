@@ -1,4 +1,4 @@
-﻿# Tác vụ lúc bật máy: chỉ trả bảo trì theo dấu do bộ cài ghi.
+﻿# Tác vụ lúc bật máy: trả bảo trì theo dấu do bộ cài ghi, sau đó kiểm tra dữ liệu.
 [CmdletBinding()]
 param([string]$ThuMucMa = 'C:\MinhDuc', [string]$ThuMucDuLieu = 'C:\ProgramData\MinhDuc')
 $ErrorActionPreference = 'Stop'
@@ -67,5 +67,29 @@ try {
 } catch {
     $exitCode = 1
     Write-TuGoBaoTriLog $exitCode $_.Exception.Message
+}
+
+# Chạy ngoài luồng khởi động HTTPS, sau khi logic gỡ bảo trì hiện có đã nhả khóa.
+if ($exitCode -eq 0) {
+    $checkLock = $null
+    try {
+        $checkLock = Open-MinhDucServiceStartModeLock $paths.MaintenanceLockBase
+        if (-not (Test-Path -LiteralPath $paths.ServiceStartModePending)) {
+            $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+            $alert = Join-Path $desktop 'CANH BAO DU LIEU - Phong kham Minh Duc.txt'
+            $result = Invoke-Python -Paths $paths -Quiet -Arguments @('-m', 'scripts.check_startup_data',
+                '--data-dir', $paths.Data, '--alert-file', $alert)
+            if (-not $result.Ok) { throw 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.' }
+        }
+    } catch {
+        if ($_.Exception.Data['MinhDucExit'] -ne 52) {
+            Write-TuGoBaoTriLog 1 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.'
+            if ($alert) {
+                Set-Content -LiteralPath $alert -Encoding UTF8 -Value 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.'
+            }
+        }
+    } finally {
+        if ($checkLock) { $checkLock.Dispose() }
+    }
 }
 exit $exitCode

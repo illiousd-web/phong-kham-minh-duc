@@ -169,12 +169,18 @@ function viewInit(){if(!auth){renderLogin();return}document.body.classList.remov
  $('navigation').innerHTML=switcher+(menus[r]||[]).map(([id,label])=>`<button class="navbutton" data-action="navigate" data-page="${esc(id)}" aria-current="${active===id?'page':'false'}"><span>${esc(label)}</span><span class="badge hidden" data-count="${esc(id)}"></span></button>`).join('');
  if($('role_switch'))$('role_switch').value=r;}
 async function loadUi(){try{ui=await api('/ui-settings');uiLoaded=true}catch(e){uiLoaded=false}}
-// Số việc đang chờ trên menu. /api/queue-counts chỉ trả con số theo vai trò và KHÔNG gia hạn phiên,
+// Số việc đang chờ và cảnh báo dành cho quản trị. /api/queue-counts KHÔNG gia hạn phiên,
 // nên hỏi định kỳ không làm mất tự đăng xuất sau 20 phút không thao tác.
 const lastCounts={};let countEpoch=0;
+function showStartupDataWarning(message){
+ const warning=$('startup-data-warning');
+ warning.textContent=message||'';
+ warning.classList.toggle('hidden',!message);
+}
 async function refreshCounts(){if(!auth)return;const epoch=++countEpoch;let counts;
  try{counts=await api('/queue-counts')}catch(e){return}
  if(epoch!==countEpoch||!auth)return;
+ showStartupDataWarning(counts.startup_data_warning);
  for(const el of document.querySelectorAll('[data-count]')){const page=el.dataset.count,n=counts[page];if(n==null)continue;
   el.textContent=String(n);el.classList.toggle('hidden',!n);el.setAttribute('aria-label',n?n+' việc đang chờ':'');
   // Hàng chờ của màn hình đang mở có thêm việc: báo ngay trên màn hình, không tự vẽ lại để khỏi mất chữ đang gõ.
@@ -194,6 +200,7 @@ async function render(){if(!auth){renderLogin();return}viewInit();const page=act
  }catch(e){if(epoch!==renderEpoch)return;$('workspace').innerHTML=renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message)}finally{if(epoch===renderEpoch){await refreshCounts();if(epoch===renderEpoch)$('workspace').setAttribute('aria-busy','false')}}}
 const r2Mark='<svg class="r2-mark" aria-hidden="true" width="240" height="240" viewBox="0 0 100 100"><path fill="#FFFFFF" d="M50 2l9 12 15-4 2 15 14 6-6 14 8 13-13 8 1 15-15 1-8 13-12-9-13 6-5-14-15-3 3-15-11-10 11-10-3-15 15-3 5-14 13 6z"></path></svg>';
 function renderLogin(){$('workspace').classList.remove('r6-screen','r6-report','r6-visits','r6-audit');delete $('workspace').dataset.r6Page;document.body.classList.add('login-view');scopeWarnings.clear();priceFile=null;pricePreview=null;priceResult=null;auth=null;uiLoaded=false;for(const k in lastCounts)delete lastCounts[k];$('navigation').innerHTML='';$('page-title').textContent='Đăng nhập';$('user-label').textContent='Chưa đăng nhập';$('logout').classList.add('hidden');$('change-password').classList.add('hidden');$('workspace').setAttribute('aria-busy','false');
+ showStartupDataWarning('');
  const users=[['letan','Lễ tân'],['bs_noi','Bác sĩ Nội'],['bs_san','Bác sĩ Sản'],['kythuat','Kỹ thuật viên'],['duoc','Nhân viên dược'],['thungan','Thu ngân'],['quanly','Quản lý'],['quantri','Quản trị viên'],['dieuduong','Điều dưỡng']];
  $('workspace').innerHTML=`<div class="r2-login-layout"><section class="r2-hero r2-login-brand">${r2Mark}<img class="login-logo" src="/assets/MinhDuc_logo_trang.svg" alt="Phòng khám đa khoa Minh Đức"><div><b>Phòng khám đa khoa</b><h1>Minh Đức</h1><p class="r2-description">Phần mềm quản lý phòng khám nội bộ · chạy trong mạng LAN của phòng khám</p><p class="r2-mobile-description">Phần mềm nội bộ</p><div class="r2-features">${["Tiếp đón","Khám bệnh","Cận lâm sàng","Nhà thuốc","Thu ngân"].map(x=>`<span>${x}</span>`).join('')}</div></div></section><section class="card login-card"><h2>Đăng nhập</h2><p class="login-subtitle">Đăng nhập bằng tài khoản của bạn</p><form data-form="login" class="fields">${serverMode==='lan'?field('Tài khoản nhân viên','username','text','',true):selectField('Tài khoản mô phỏng','username',users)}${field('Mật khẩu','password','password','',true)}<div class="field full"><button class="btn" type="submit">Đăng nhập</button><p class="hint">${serverMode==='lan'?'Dùng tài khoản riêng do quản trị cấp. Phiên kết thúc sau 20 phút không hoạt động hoặc tối đa 8 giờ.':'Nhập mật khẩu đã chọn khi khởi động bản demo cục bộ.'}</p></div></form></section></div>`;}
 

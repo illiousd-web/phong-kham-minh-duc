@@ -45,30 +45,44 @@ def checksum(path):
     return h.hexdigest()
 
 
+def decrypt_chunks(inp, key):
+    if inp.read(len(MAGIC)) != MAGIC:
+        raise ValueError('Invalid backup format')
+    nonce = inp.read(12)
+    inp.seek(-16, 2)
+    tag = inp.read(16)
+    remaining = inp.tell()-16-len(MAGIC)-12
+    inp.seek(len(MAGIC)+12)
+    ctx = Cipher(algorithms.AES(key), modes.GCM(nonce, tag)).decryptor()
+    ctx.authenticate_additional_data(MAGIC)
+    while remaining > 0:
+        block = inp.read(min(CHUNK, remaining))
+        if not block:
+            raise ValueError('Truncated backup')
+        remaining -= len(block)
+        yield ctx.update(block)
+    ctx.finalize()
+
+
 def crypt_file(source, target, key, decrypt=False):
     """Bounded-memory AES-256-GCM; decrypted output is temporary until verified."""
     with source.open('rb') as inp, target.open('wb') as out:
         if decrypt:
-            if inp.read(len(MAGIC)) != MAGIC:
-                raise ValueError('Invalid backup format')
-            nonce = inp.read(12)
-            inp.seek(-16, 2); tag = inp.read(16)
-            remaining = inp.tell()-16-len(MAGIC)-12
-            inp.seek(len(MAGIC)+12)
-            ctx = Cipher(algorithms.AES(key), modes.GCM(nonce, tag)).decryptor()
+            for block in decrypt_chunks(inp, key):
+                out.write(block)
         else:
             nonce = secrets.token_bytes(12)
             out.write(MAGIC+nonce)
             ctx = Cipher(algorithms.AES(key), modes.GCM(nonce)).encryptor()
             remaining = source.stat().st_size
-        ctx.authenticate_additional_data(MAGIC)
-        while remaining > 0:
-            block = inp.read(min(CHUNK, remaining))
-            if not block:
-                raise ValueError('Truncated backup')
-            out.write(ctx.update(block)); remaining -= len(block)
-        out.write(ctx.finalize())
-        if not decrypt:
+            ctx.authenticate_additional_data(MAGIC)
+            while remaining > 0:
+                block = inp.read(min(CHUNK, remaining))
+                if not block:
+                    raise ValueError('Truncated backup')
+                out.write(ctx.update(block))
+                remaining -= len(block)
+            out.write(ctx.finalize())
             out.write(ctx.tag)
         out.flush(); os.fsync(out.fileno())
     target.chmod(0o600)

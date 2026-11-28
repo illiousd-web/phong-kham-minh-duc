@@ -711,6 +711,8 @@ jobs:
           }
       - name: Recover the real MinhDuc service startup mode after abrupt PowerShell termination
         run: .\.github\scripts\Test-ServiceStartModeRecovery.ps1
+      - name: R1 — Kiểm tra dữ liệu sau khi dừng cứng PostgreSQL và MinhDuc
+        run: .\.github\scripts\Test-PowerLossRecovery.ps1
       - name: C5 — two-year performance on disposable PostgreSQL, 2 logical CPUs and 8 GiB job
         run: |
           $py = 'C:\MinhDuc\.venv\Scripts\python.exe'
