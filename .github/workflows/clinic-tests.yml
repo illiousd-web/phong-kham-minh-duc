@@ -386,6 +386,8 @@ jobs:
           $info = Get-ScheduledTaskInfo -TaskName 'MinhDuc - Sao luu 20h'
           if ($info.LastTaskResult -ne 0) { throw "Scheduled backup as SYSTEM returned $($info.LastTaskResult)" }
           Write-Output 'PASS: lich sao luu chay duoi SYSTEM thanh cong'
+      - name: R1 — Kiểm tra dữ liệu sau khi dừng cứng PostgreSQL và MinhDuc
+        run: .\.github\scripts\Test-PowerLossRecovery.ps1
       - name: Snapshot before update
         run: |
           & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py count | Tee-Object -Variable before
@@ -716,8 +718,6 @@ jobs:
           }
       - name: Recover the real MinhDuc service startup mode after abrupt PowerShell termination
         run: .\.github\scripts\Test-ServiceStartModeRecovery.ps1
-      - name: R1 — Kiểm tra dữ liệu sau khi dừng cứng PostgreSQL và MinhDuc
-        run: .\.github\scripts\Test-PowerLossRecovery.ps1
       - name: C5 — two-year performance on disposable PostgreSQL, 2 logical CPUs and 8 GiB job
         run: |
           $py = 'C:\MinhDuc\.venv\Scripts\python.exe'

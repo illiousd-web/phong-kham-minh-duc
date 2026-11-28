@@ -154,6 +154,12 @@ def cleanup():
         """)
         con.execute('DROP TRIGGER IF EXISTS r1_ci_pause ON service_catalog')
         con.execute('DROP FUNCTION IF EXISTS r1_ci_pause()')
+        con.execute("""
+            DELETE FROM service_categories WHERE service_id IN (
+                SELECT id FROM service_catalog WHERE name = %s AND code = 'R1-CI-DA-LUU'
+            )
+        """, (COMMITTED,))
+        con.execute("DELETE FROM service_catalog WHERE name = %s AND code = 'R1-CI-DA-LUU'", (COMMITTED,))
 
 
 def main():

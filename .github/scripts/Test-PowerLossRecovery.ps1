@@ -17,10 +17,12 @@ function Invoke-R1([string]$Step) {
     if ($LASTEXITCODE -ne 0) { throw "Ca thử mất điện thất bại ở bước $Step." }
 }
 
-function Get-Descendants([int]$ParentId, $Processes) {
-    foreach ($child in $Processes | Where-Object ParentProcessId -eq $ParentId) {
+function Get-Descendants($Parent, $Processes) {
+    foreach ($child in $Processes | Where-Object {
+        $_.ParentProcessId -eq $Parent.ProcessId -and $_.CreationDate -ge $Parent.CreationDate
+    }) {
         $child
-        Get-Descendants $child.ProcessId $Processes
+        Get-Descendants $child $Processes
     }
 }
 
@@ -61,19 +63,28 @@ try {
     $pgService = Get-CimInstance Win32_Service -Filter "Name='$($names.PgService)'"
     $webService = Get-CimInstance Win32_Service -Filter "Name='$($names.Service)'"
     $engine = [int](Get-Content -LiteralPath (Join-Path $paths.PgData 'postmaster.pid') -TotalCount 1)
-    $pgChildren = @(Get-Descendants $pgService.ProcessId $processes)
-    $webChildren = @(Get-Descendants $webService.ProcessId $processes)
-    if ($engine -notin $pgChildren.ProcessId -or -not ($webChildren | Where-Object Name -eq 'python.exe')) {
+    $pgWrapper = $processes | Where-Object ProcessId -eq $pgService.ProcessId
+    $webWrapper = $processes | Where-Object ProcessId -eq $webService.ProcessId
+    $pgChildren = @(Get-Descendants $pgWrapper $processes | Where-Object Name -eq 'postgres.exe')
+    $webChildren = @(Get-Descendants $webWrapper $processes | Where-Object Name -eq 'python.exe')
+    if ($engine -notin $pgChildren.ProcessId -or -not $webChildren.Count) {
         throw 'Chưa xác định được PostgreSQL hoặc tiến trình Python của dịch vụ Minh Đức.'
     }
-    # Dừng cứng tiến trình; không gửi lệnh dừng dịch vụ và không cho PostgreSQL checkpoint.
-    Stop-Process -Id $engine -Force
     $others = @(@($pgChildren.ProcessId) + $pgService.ProcessId + $webService.ProcessId + @($webChildren.ProcessId) |
         Where-Object { $_ -ne $engine } | Sort-Object -Unique)
-    Stop-Process -Id $others -Force -ErrorAction SilentlyContinue
-    foreach ($processId in @($engine) + $others) {
-        if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
-            throw "Tiến trình cũ vẫn còn chạy sau khi dừng cứng (PID $processId)."
+    $postmaster = Get-Process -Id $engine
+    $otherProcesses = @(Get-Process -Id $others -ErrorAction SilentlyContinue)
+    $targets = @($postmaster) + $otherProcesses
+    # Giữ handle của từng tiến trình gốc. PID có thể được cấp cho tiến trình mới.
+    foreach ($target in $targets) { $null = $target.Handle }
+    # Dừng cứng tiến trình; không gửi lệnh dừng dịch vụ và không cho PostgreSQL checkpoint.
+    Stop-Process -InputObject $postmaster -Force
+    Stop-Process -InputObject $otherProcesses -Force -ErrorAction SilentlyContinue
+    $stopping = [Diagnostics.Stopwatch]::StartNew()
+    foreach ($target in $targets) {
+        $remaining = [math]::Max(0, 5000 - $stopping.ElapsedMilliseconds)
+        if (-not $target.WaitForExit($remaining)) {
+            throw "Tiến trình $($target.ProcessName) PID $($target.Id) chưa thoát sau khi dừng cứng."
         }
     }
 
