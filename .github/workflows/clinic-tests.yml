@@ -199,10 +199,45 @@ jobs:
           if ($report.snapshot.os.PSObject.Properties.Name -contains 'SerialNumber') { throw 'Forbidden identifier' }
           Write-Output ('Read-only Windows smoke completed: ' + $report.assessment.overall)
           $global:LASTEXITCODE = 0
+  windows-build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build CaiDat_PhongKhamMinhDuc.exe with Inno Setup
+        shell: pwsh
+        run: |
+          $tool = Join-Path $env:RUNNER_TEMP 'innosetup-6.6.1.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_6_1/innosetup-6.6.1.exe' -OutFile $tool
+          if ((Get-FileHash $tool).Hash -ne 'd243ce440c02705530699554fb9612b9b2bd7a2a90629cdb7f41e66f5faeb91f') {
+            throw 'Unexpected SHA-256 for the Inno Setup compiler installer'
+          }
+          $toolDir = Join-Path $env:RUNNER_TEMP 'inno-compiler'
+          $install = Start-Process -FilePath $tool -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PORTABLE=1 /DIR=`"$toolDir`"" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Inno Setup compiler install exit $($install.ExitCode)" }
+          $compiler = Join-Path $toolDir 'ISCC.exe'
+          $payload = Join-Path $env:RUNNER_TEMP 'minhduc-installer'
+          python deploy/windows/installer/build_payload.py $payload
+          if ($LASTEXITCODE) { throw "Payload build exit $LASTEXITCODE" }
+          $messages = Join-Path $payload 'Vietnamese.isl'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_6_1/Files/Languages/Unofficial/Vietnamese.isl' -OutFile $messages
+          if ((Get-FileHash $messages).Hash -ne '826bc509b612d96ccfec89b81956640a3b56b547d194404e5ff95ae1a85babf0') {
+            throw 'Unexpected SHA-256 for the Vietnamese Inno Setup messages'
+          }
+          $output = Join-Path $env:RUNNER_TEMP 'minhduc-exe'
+          & $compiler "/DPayloadDir=$payload" "/O$output" deploy/windows/installer/MinhDuc.iss
+          if ($LASTEXITCODE) { throw "Inno Setup compile exit $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CaiDat_PhongKhamMinhDuc
+          path: ${{ runner.temp }}/minhduc-exe/CaiDat_PhongKhamMinhDuc.exe
+          if-no-files-found: error
   windows-install-e2e:
-    # Real end-to-end install on a clean hosted Windows VM (not clinic hardware):
-    # CAI_DAT -> service/HTTPS/login -> backup+restore -> CAP_NHAT (ok + forced
-    # rollback) -> CAI_DAT again without data/password change -> KIEM_TRA.
+    # Hosted Windows VM: install and upgrade from the built EXE, exercise the
+    # existing BAT recovery paths, then uninstall and verify the retained data.
+    needs: windows-build-exe
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -215,6 +250,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaiDat_PhongKhamMinhDuc
+          path: ${{ runner.temp }}/minhduc-exe
       - name: Installer logic checks (PowerShell 5.1)
         run: .\deploy\windows\Test-Installer.ps1
       - name: Installer logic checks (PowerShell 7)
@@ -278,15 +317,25 @@ jobs:
           $hash = (Get-FileHash "$data\quantri\backup.key").Hash
           Add-Content -Path $env:GITHUB_ENV -Value "FIRST_INSTALL_KEY_HASH=$hash"
           $global:LASTEXITCODE = 0
-      - name: CAI_DAT.bat retries after the first install stopped (only the backup row may fail with 1 of 3)
-        shell: cmd
+      - name: Install from the artifact EXE after the interrupted first attempt
         env:
           MINHDUC_ADMIN_NAME: Quan tri CI gia lap
         run: |
-          call deploy\windows\CAI_DAT.bat -KhongHoi -ChapNhanIPDong -PageFile Giu
-          if %errorlevel% equ 0 exit /b 0
-          if %errorlevel% neq 40 exit /b %errorlevel%
-          C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py fresh-install-report
+          $exe = Join-Path $env:RUNNER_TEMP 'minhduc-exe\CaiDat_PhongKhamMinhDuc.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ChapNhanIPDong=1 /LOG=`"$env:RUNNER_TEMP\minhduc-install.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer EXE exit $($p.ExitCode)" }
+          $log = Get-ChildItem C:\ProgramData\MinhDuc\nhatky -Filter 'bo-cai-exe-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not (Select-String -LiteralPath $log.FullName -SimpleMatch 'CaiDat.ps1' -Quiet)) { throw 'EXE did not call CaiDat.ps1' }
+          # PS 5.1 reads inline source as ANSI. Match the ASCII spellings of the two accepted exit codes.
+          $result = Get-Content $log.FullName -Encoding UTF8 -Tail 1
+          if ($result -match ': 40$') {
+            & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py fresh-install-report
+            if ($LASTEXITCODE) { throw 'Unexpected fresh install health report' }
+          } elseif ($result -notmatch ': 0$') {
+            throw "Unexpected CaiDat result: $result"
+          }
+      - name: Verify the Desktop and Start shortcuts created by the EXE
+        run: .\.github\scripts\Test-InstallerExe.ps1 -Mode Links
       - name: CAI_DAT.bat retry kept the key created before the first failure
         run: |
           if ((Get-FileHash C:\ProgramData\MinhDuc\quantri\backup.key).Hash -ne $env:FIRST_INSTALL_KEY_HASH) {
@@ -404,9 +453,14 @@ jobs:
         run: .\.github\scripts\Test-S2f2dBackupTaskStates.ps1 -Mode Rollback
       - name: Simulate an older installation without the startup recovery task
         run: .\.github\scripts\Test-StartupRecoveryTask.ps1 -Mode PrepareUpdate
-      - name: CAP_NHAT.bat with a valid update
-        shell: cmd
-        run: call C:\MinhDuc\deploy\windows\CAP_NHAT.bat -KhongHoi -TepZip "%RUNNER_TEMP%\minhduc-ok.zip"
+      - name: Install the artifact EXE over the existing deployment using CapNhat.ps1
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'minhduc-exe\CaiDat_PhongKhamMinhDuc.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$env:RUNNER_TEMP\minhduc-upgrade.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Upgrade EXE exit $($p.ExitCode)" }
+          $log = Get-ChildItem C:\ProgramData\MinhDuc\nhatky -Filter 'bo-cai-exe-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not (Select-String -LiteralPath $log.FullName -SimpleMatch 'CapNhat.ps1' -Quiet)) { throw 'EXE did not call CapNhat.ps1' }
+          .\.github\scripts\Test-InstallerExe.ps1 -Mode Links
       - name: Verify update result
         run: |
           & .\.github\scripts\Test-S1BackupTasks.ps1 -Mode New
@@ -683,6 +737,8 @@ jobs:
           name: c5-windows-performance
           path: test_evidence/c5/
           retention-days: 7
+      - name: Uninstall through the registered Windows uninstaller and verify retained data
+        run: .\.github\scripts\Test-InstallerExe.ps1 -Mode Uninstall
       - name: Collect logs (no secrets)
         if: always()
         run: |
@@ -691,6 +747,7 @@ jobs:
           Copy-Item C:\ProgramData\MinhDuc\logs\service\* "$env:RUNNER_TEMP\evidence" -ErrorAction SilentlyContinue
           Copy-Item C:\ProgramData\MinhDuc\logs\server.log* "$env:RUNNER_TEMP\evidence" -ErrorAction SilentlyContinue
           Copy-Item C:\ProgramData\MinhDuc\capnhat\ket-qua-cap-nhat.json "$env:RUNNER_TEMP\evidence" -ErrorAction SilentlyContinue
+          Copy-Item "$env:RUNNER_TEMP\minhduc-*.log" "$env:RUNNER_TEMP\evidence" -ErrorAction SilentlyContinue
           Copy-Item "$env:RUNNER_TEMP\kiem-tra.txt" "$env:RUNNER_TEMP\evidence" -ErrorAction SilentlyContinue
           # PostgreSQL installer logs (for exit-code-1 failures): print only the tail, without any line mentioning a password.
           foreach ($log in @(Get-ChildItem $env:TEMP -Filter 'install-postgresql*.log' -ErrorAction SilentlyContinue) + @(Get-ChildItem $env:TEMP -Filter 'bitrock_installer*.log' -ErrorAction SilentlyContinue)) {
@@ -698,6 +755,13 @@ jobs:
             Get-Content $log.FullName -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '(?i)pass|pwd|secret' } | Select-Object -Last 80
           }
           $global:LASTEXITCODE = 0
+      - name: Print installer and uninstaller logs on failure
+        if: failure()
+        run: |
+          Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Filter 'minhduc-*.log' -File |
+            ForEach-Object { Write-Output $_.Name; Get-Content -LiteralPath $_.FullName -Tail 40 }
+          Get-ChildItem -LiteralPath C:\ProgramData\MinhDuc\nhatky -Filter 'go-cai-dat-*.log' -File -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Output $_.Name; Get-Content -LiteralPath $_.FullName -Tail 40 }
       - name: Print rollback Python lock diagnostics
         if: failure()
         run: |

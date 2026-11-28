@@ -12,6 +12,7 @@ from fastapi import Depends, File, Form, HTTPException, Query, UploadFile
 from .manager_visits import fold_name
 
 DATA = Path(__file__).resolve().parents[1] / 'du_lieu' / 'danh_muc'
+PACKAGED_DATA = Path(__file__).resolve().parent / 'public_catalogs'
 GEO_HEADERS = ('Mã tỉnh (BNV)', 'Tên tỉnh/TP mới', 'Mã phường/xã mới', 'Tên Phường/Xã mới', 'Tên Quận huyện TMS (cũ)')
 ETHNIC_HEADERS = ('Mã dân tộc', 'Tên dân tộc', 'Tên gọi khác')
 CSV_GEO_HEADERS = GEO_HEADERS + ('Nguồn mã xã', 'Mã ĐVHC chính thức')
@@ -129,11 +130,12 @@ def parse_ethnicities(raw, filename, *, bundled=False):
 
 
 def bundled_catalog(kind='all'):
+    catalog_dir = PACKAGED_DATA if PACKAGED_DATA.is_dir() else DATA
     result = []
     if kind in ('all', 'geography'):
-        result += parse_geography((DATA/'tinh_xa.csv').read_bytes(), 'tinh_xa.csv', bundled=True)
+        result += parse_geography((catalog_dir/'tinh_xa.csv').read_bytes(), 'tinh_xa.csv', bundled=True)
     if kind in ('all', 'ethnicity'):
-        result += parse_ethnicities((DATA/'dan_toc.csv').read_bytes(), 'dan_toc.csv', bundled=True)
+        result += parse_ethnicities((catalog_dir/'dan_toc.csv').read_bytes(), 'dan_toc.csv', bundled=True)
     return result
 
 
