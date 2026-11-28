@@ -14,6 +14,8 @@ def migrate_stock_request_keys(c, postgres=False, *, down=False):
     if not down and not c.execute('SELECT 1 FROM schema_migrations WHERE version=16').fetchone():
         return  # Bảng phiếu kho có từ 016; 021 được áp ở lần migrate sau khi đã có 016.
     if down:
+        if c.execute('SELECT 1 FROM schema_migrations WHERE version=22').fetchone():
+            raise ValueError('Chưa quay lui migration 021: quay lui migration 022 (chỉ mục) trước.')
         if any(c.execute(f'SELECT 1 FROM {table} WHERE request_key IS NOT NULL LIMIT 1').fetchone() for table in TABLES):
             raise ValueError('Chưa quay lui migration 021: đã có phiếu kho mang mã thao tác. '
                              'Khôi phục bản sao lưu trước nâng cấp để giữ dữ liệu.')
