@@ -72,13 +72,17 @@ try {
 # Chạy ngoài luồng khởi động HTTPS, sau khi logic gỡ bảo trì hiện có đã nhả khóa.
 if ($exitCode -eq 0) {
     $checkLock = $null
+    $alert = $null
     try {
         $checkLock = Open-MinhDucServiceStartModeLock $paths.MaintenanceLockBase
         if (-not (Test-Path -LiteralPath $paths.ServiceStartModePending)) {
+            $arguments = @('-m', 'scripts.check_startup_data', '--data-dir', $paths.Data)
             $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
-            $alert = Join-Path $desktop 'CANH BAO DU LIEU - Phong kham Minh Duc.txt'
-            $result = Invoke-Python -Paths $paths -Quiet -Arguments @('-m', 'scripts.check_startup_data',
-                '--data-dir', $paths.Data, '--alert-file', $alert)
+            if ($desktop) {
+                $alert = Join-Path $desktop 'CANH BAO DU LIEU - Phong kham Minh Duc.txt'
+                $arguments += @('--alert-file', $alert)
+            }
+            $result = Invoke-Python -Paths $paths -Quiet -Arguments $arguments
             if (-not $result.Ok) { throw 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.' }
         }
     } catch {

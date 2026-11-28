@@ -175,17 +175,18 @@ def publish(data, alert_file, started, checks, warnings, backup):
         handle.write('\n'.join(detail) + '\n')
     write_json(data / STATUS_FILE, dict(checked_at=checked_at, duration_seconds=round(duration, 3),
                                       warnings=warnings, readable_backup=backup))
-    if warnings:
-        alert_file.write_text('\n'.join([ALERT_TITLE, *detail, ACTION]) + '\n', encoding='utf-8-sig', newline='\r\n')
-    else:
-        alert_file.unlink(missing_ok=True)
+    if alert_file:
+        if warnings:
+            alert_file.write_text('\n'.join([ALERT_TITLE, *detail, ACTION]) + '\n', encoding='utf-8-sig', newline='\r\n')
+        else:
+            alert_file.unlink(missing_ok=True)
     print(detail[0])
 
 
 def main():
     parser = argparse.ArgumentParser(description='Kiểm tra dữ liệu sau khi bật máy.')
     parser.add_argument('--data-dir', type=Path, required=True)
-    parser.add_argument('--alert-file', type=Path, required=True)
+    parser.add_argument('--alert-file', type=Path)
     args = parser.parse_args()
     started = time.monotonic()
     data = args.data_dir
