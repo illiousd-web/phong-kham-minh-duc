@@ -188,3 +188,5 @@ def migrate():
         migrate_settlements(PGConnection(con), postgres=True)
         from .stock_request_key_migration import migrate_stock_request_keys
         migrate_stock_request_keys(PGConnection(con), postgres=True)
+        from .index_migration import migrate_indexes
+        migrate_indexes(PGConnection(con), postgres=True)

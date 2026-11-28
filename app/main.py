@@ -58,7 +58,7 @@ def row(x):return dict(x) if x is not None else None
 def init_db():
     if LAN:
         with db() as c:
-            if not c.execute("SELECT 1 FROM schema_migrations WHERE version=21").fetchone():
+            if not c.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
                 raise RuntimeError("Run python -m scripts.manage migrate first")
         return
     DB.parent.mkdir(parents=True,exist_ok=True)
@@ -101,6 +101,8 @@ def init_db():
         migrate_settlements(c)
         from .stock_request_key_migration import migrate_stock_request_keys
         migrate_stock_request_keys(c)
+        from .index_migration import migrate_indexes
+        migrate_indexes(c)
     with db(True) as c:
         if c.execute('SELECT COUNT(*) FROM users').fetchone()[0]:return
         for user,full,roles in DEMO_USERS:
