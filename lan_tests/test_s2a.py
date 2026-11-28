@@ -117,7 +117,7 @@ def test_c5_profile_upgrade_reaches_s2a_and_preserves_full_cohort(tmp_path):
         before = database_state(target)
         with psycopg.connect(target, row_factory=record_factory) as connection:
             migrate_profile_schema(PGConnection(connection))
-            assert connection.execute('SELECT max(version) FROM schema_migrations').fetchone()[0] == 21
+            assert connection.execute('SELECT max(version) FROM schema_migrations').fetchone()[0] == 22
             assert connection.execute('SELECT name,governing_body,address,phone,email FROM clinic_profile').fetchone() == dict.fromkeys(PROFILE, '')
             assert connection.execute('SELECT COUNT(*) FROM user_signatures').fetchone()[0] == 0
             assert connection.execute('SELECT COUNT(*) FROM document_signatures').fetchone()[0] == 0

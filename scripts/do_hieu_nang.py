@@ -436,7 +436,7 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
                     assert con.execute('SELECT COUNT(*) FROM patients WHERE allergies IS NOT NULL').fetchone()[0] == 0
                 new_state = database_state(url)
                 expected_state = {**old_state, 'tables': dict(old_state['tables'])}
-                expected_state['tables']['schema_migrations'] += 16  # versions 5–17 and 19–21; 18 is reserved
+                expected_state['tables']['schema_migrations'] += 17  # versions 5–17 and 19–22; 18 is reserved
                 expected_state['tables']['clinic_profile'] = 1
                 expected_state['tables']['user_signatures'] = 0
                 expected_state['tables']['document_signatures'] = 0
