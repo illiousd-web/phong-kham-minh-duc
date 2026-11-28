@@ -17,6 +17,16 @@ Nếu bộ cài báo còn mục cần kiểm tra hoặc báo lỗi, xem thông b
 - **Cập nhật.** Chạy tệp `CaiDat_PhongKhamMinhDuc.exe` mới trên chính máy chủ đang cài. Bộ cài nhận diện bản cũ, chạy luồng cập nhật có sao lưu và giữ dữ liệu. Chọn thời điểm ít người dùng vì máy trạm sẽ tạm mất kết nối.
 - **Gỡ cài đặt.** Mở **Settings → Apps → Installed apps** (Cài đặt → Ứng dụng → Ứng dụng đã cài đặt). Tìm **Phòng khám Minh Đức**, bấm dấu ba chấm rồi chọn **Uninstall** (Gỡ cài đặt). Bước này gỡ chương trình và hai lối tắt. Dữ liệu phòng khám, các bản sao lưu và cơ sở dữ liệu PostgreSQL được giữ lại.
 
+## Sau khi mất điện
+
+Khi có điện lại, bật máy chủ của phòng khám. Phần mềm tự kiểm tra dữ liệu sau khi máy khởi động. Bạn có thể mở phần mềm khi trang đăng nhập đã hiện.
+
+- Nếu mọi thứ bình thường, phần mềm ghi kết quả vào nhật ký và không hiện thông báo.
+- Nếu cần kiểm tra thêm, tài khoản **Quản trị** thấy cảnh báo khi đăng nhập. Trên màn hình chính của máy chủ cũng có tệp **CANH BAO DU LIEU - Phong kham Minh Duc.txt**. Bấm đúp để đọc.
+- Gọi người hỗ trợ và gửi nội dung cảnh báo. Nếu cảnh báo ghi tên bản sao lưu đọc được, gửi cả tên đó để người hỗ trợ xem xét. Giữ nguyên dữ liệu và các bản sao lưu. Bạn không cần mở cửa sổ dòng lệnh.
+
+Người hỗ trợ có thể xem chi tiết trong `C:\ProgramData\MinhDuc\nhatky\kiem-tra-sau-mat-dien.log`.
+
 ## Bản demo v0.3 chạy cục bộ bằng tệp BAT
 
 Các bước dưới đây áp dụng cho bản demo v0.3 dùng dữ liệu giả lập trên một máy.

@@ -1,4 +1,4 @@
-﻿# Tác vụ lúc bật máy: chỉ trả bảo trì theo dấu do bộ cài ghi.
+﻿# Tác vụ lúc bật máy: trả bảo trì theo dấu do bộ cài ghi, sau đó kiểm tra dữ liệu.
 [CmdletBinding()]
 param([string]$ThuMucMa = 'C:\MinhDuc', [string]$ThuMucDuLieu = 'C:\ProgramData\MinhDuc')
 $ErrorActionPreference = 'Stop'
@@ -67,5 +67,38 @@ try {
 } catch {
     $exitCode = 1
     Write-TuGoBaoTriLog $exitCode $_.Exception.Message
+}
+
+# Chạy ngoài luồng khởi động HTTPS, sau khi logic gỡ bảo trì hiện có đã nhả khóa.
+if ($exitCode -eq 0) {
+    $checkLock = $null
+    $alert = $null
+    try {
+        $checkLock = Open-MinhDucServiceStartModeLock $paths.MaintenanceLockBase
+        if (-not (Test-Path -LiteralPath $paths.ServiceStartModePending)) {
+            $arguments = @('-m', 'scripts.check_startup_data', '--data-dir', $paths.Data)
+            $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+            if ($desktop) {
+                $alert = Join-Path $desktop 'CANH BAO DU LIEU - Phong kham Minh Duc.txt'
+                $arguments += @('--alert-file', $alert)
+            }
+            $result = Invoke-Python -Paths $paths -Quiet -Arguments $arguments
+            if (-not $result.Ok) { throw 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.' }
+        }
+    } catch {
+        if ($_.Exception.Data['MinhDucExit'] -ne 52) {
+            $warning = 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.'
+            $now = [datetime]::UtcNow.AddHours(7).ToString('dd/MM/yyyy HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+            $journal = Join-Path $ThuMucDuLieu 'nhatky\kiem-tra-sau-mat-dien.log'
+            try { Add-Content -LiteralPath $journal -Value "[$now] $warning" -Encoding UTF8 -ErrorAction Stop }
+            catch { Write-Warning $warning }
+            if ($alert) {
+                try { Set-Content -LiteralPath $alert -Encoding UTF8 -Value $warning -ErrorAction Stop }
+                catch { Write-Warning $warning }
+            }
+        }
+    } finally {
+        if ($checkLock) { $checkLock.Dispose() }
+    }
 }
 exit $exitCode

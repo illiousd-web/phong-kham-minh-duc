@@ -386,6 +386,8 @@ jobs:
           $info = Get-ScheduledTaskInfo -TaskName 'MinhDuc - Sao luu 20h'
           if ($info.LastTaskResult -ne 0) { throw "Scheduled backup as SYSTEM returned $($info.LastTaskResult)" }
           Write-Output 'PASS: lich sao luu chay duoi SYSTEM thanh cong'
+      - name: R1 — Kiểm tra dữ liệu sau khi dừng cứng PostgreSQL và MinhDuc
+        run: .\.github\scripts\Test-PowerLossRecovery.ps1
       - name: Snapshot before update
         run: |
           & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py count | Tee-Object -Variable before
@@ -451,8 +453,11 @@ jobs:
           }
       - name: Verify Enabled state after legacy registration rollback
         run: .\.github\scripts\Test-S2f2dBackupTaskStates.ps1 -Mode Rollback
-      - name: Simulate an older installation without the startup recovery task
-        run: .\.github\scripts\Test-StartupRecoveryTask.ps1 -Mode PrepareUpdate
+      - name: Simulate an older installation without the startup recovery task or amcheck
+        run: |
+          & .\.github\scripts\Test-StartupRecoveryTask.ps1 -Mode PrepareUpdate
+          & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_power_loss.py prepare-upgrade
+          if ($LASTEXITCODE) { throw 'R1: amcheck was not installed with the expected permissions' }
       - name: Install the artifact EXE over the existing deployment using CapNhat.ps1
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'minhduc-exe\CaiDat_PhongKhamMinhDuc.exe'
@@ -473,6 +478,8 @@ jobs:
           $r = Get-Content C:\ProgramData\MinhDuc\capnhat\ket-qua-cap-nhat.json -Raw | ConvertFrom-Json
           if ($r.status -ne 'thanh_cong') { throw "Update status $($r.status): $($r.detail)" }
           & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py login; if ($LASTEXITCODE) { throw 'login after update' }
+          & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_power_loss.py verify-amcheck
+          if ($LASTEXITCODE) { throw 'R1: update did not enable amcheck with the expected permissions' }
           $now = & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py count | Select-Object -Last 1
           if ($now -ne $env:COUNT_BEFORE) { throw "Data changed by update: $now vs $env:COUNT_BEFORE" }
           Write-Output 'PASS: CAP_NHAT thanh cong, du lieu giu nguyen'

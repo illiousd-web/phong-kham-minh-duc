@@ -352,6 +352,9 @@ try {
     if (-not $r.Ok) { $r.Output | Select-Object -Last 5 | ForEach-Object { Write-Thongtin $_ }; throw 'Migration thất bại.' }
     $r = Invoke-Python -Paths $P -Quiet -Arguments @('-m', 'scripts.install_db', '--clinic-env', $P.ClinicEnv, '--owner-env', $P.OwnerEnv, 'grant')
     if (-not $r.Ok) { throw 'Cấp quyền thất bại.' }
+    $amcheck = Invoke-Python -Paths $P -Quiet -Arguments @('-m', 'scripts.install_db', '--clinic-env', $P.ClinicEnv, '--super-env', $P.SuperEnv, 'enable-amcheck')
+    if ($amcheck.Ok) { Write-Dat 'Đã bật kiểm tra cấu trúc CSDL sau khi bật máy.' }
+    else { Add-UpdateWarning 'Chưa bật được kiểm tra cấu trúc CSDL sau khi bật máy. Báo người hỗ trợ.' }
     # Bước grant (mã mới) cũng cập nhật chính sách sao lưu (14 bản), giữ nguyên mật khẩu; đặt lại quyền tệp.
     Set-SecureAcl -Path $P.ClinicEnv -Readers @($Names.ServiceAcct)
     Set-SecureAcl -Path $P.OwnerEnv

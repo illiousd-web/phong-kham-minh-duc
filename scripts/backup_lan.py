@@ -45,30 +45,44 @@ def checksum(path):
     return h.hexdigest()
 
 
+def decrypt_chunks(inp, key):
+    if inp.read(len(MAGIC)) != MAGIC:
+        raise ValueError('Invalid backup format')
+    nonce = inp.read(12)
+    inp.seek(-16, 2)
+    tag = inp.read(16)
+    remaining = inp.tell()-16-len(MAGIC)-12
+    inp.seek(len(MAGIC)+12)
+    ctx = Cipher(algorithms.AES(key), modes.GCM(nonce, tag)).decryptor()
+    ctx.authenticate_additional_data(MAGIC)
+    while remaining > 0:
+        block = inp.read(min(CHUNK, remaining))
+        if not block:
+            raise ValueError('Truncated backup')
+        remaining -= len(block)
+        yield ctx.update(block)
+    ctx.finalize()
+
+
 def crypt_file(source, target, key, decrypt=False):
     """Bounded-memory AES-256-GCM; decrypted output is temporary until verified."""
     with source.open('rb') as inp, target.open('wb') as out:
         if decrypt:
-            if inp.read(len(MAGIC)) != MAGIC:
-                raise ValueError('Invalid backup format')
-            nonce = inp.read(12)
-            inp.seek(-16, 2); tag = inp.read(16)
-            remaining = inp.tell()-16-len(MAGIC)-12
-            inp.seek(len(MAGIC)+12)
-            ctx = Cipher(algorithms.AES(key), modes.GCM(nonce, tag)).decryptor()
+            for block in decrypt_chunks(inp, key):
+                out.write(block)
         else:
             nonce = secrets.token_bytes(12)
             out.write(MAGIC+nonce)
             ctx = Cipher(algorithms.AES(key), modes.GCM(nonce)).encryptor()
             remaining = source.stat().st_size
-        ctx.authenticate_additional_data(MAGIC)
-        while remaining > 0:
-            block = inp.read(min(CHUNK, remaining))
-            if not block:
-                raise ValueError('Truncated backup')
-            out.write(ctx.update(block)); remaining -= len(block)
-        out.write(ctx.finalize())
-        if not decrypt:
+            ctx.authenticate_additional_data(MAGIC)
+            while remaining > 0:
+                block = inp.read(min(CHUNK, remaining))
+                if not block:
+                    raise ValueError('Truncated backup')
+                out.write(ctx.update(block))
+                remaining -= len(block)
+            out.write(ctx.finalize())
             out.write(ctx.tag)
         out.flush(); os.fsync(out.fileno())
     target.chmod(0o600)
@@ -170,7 +184,15 @@ def backup(destination, key_path, prune=True, enforce_budget=True):
             current=sum(p.stat().st_size for p in destination.glob('minhduc-*.mdbackup'))
             if enforce_budget and current+estimate>LIMITS.backup_total_bytes:
                 raise StorageLimitError('Kho backup đạt ngân sách dung lượng. Giữ bản tốt cũ; quản trị kiểm tra bản ngoài máy trước khi giải phóng chỗ.')
-            pg_tool('pg_dump',['--format=custom','--no-owner','--no-acl','--file',str(root/'database.dump')],DATABASE_URL)
+            amcheck = c.execute("""
+                SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+                WHERE e.extname = 'amcheck'
+            """).fetchone()
+            dump_options = ['--format=custom', '--no-owner', '--no-acl', '--file', str(root/'database.dump')]
+            if amcheck:
+                # Khôi phục dữ liệu bằng tài khoản chủ CSDL không cần quyền cài phần mở rộng.
+                dump_options.append('--exclude-extension=amcheck')
+            pg_tool('pg_dump', dump_options, DATABASE_URL)
             files={'database.dump':checksum(root/'database.dump')}
             # iterators avoid constructing a list of every attachment in RAM.
             if uploads.exists():
@@ -182,6 +204,8 @@ def backup(destination, key_path, prune=True, enforce_budget=True):
             (root/SETTINGS_NAME).write_bytes(serialize(settings))
             files[SETTINGS_NAME]=checksum(root/SETTINGS_NAME)
             manifest={'format':1,'created_at':datetime.now(timezone.utc).isoformat(),'files':files,'ui_settings_source':settings_source}
+            if amcheck:
+                manifest['amcheck_schema'] = amcheck[0]
             (root/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')
             if not uploads.exists():(root/'attachments').mkdir()
             name='minhduc-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+secrets.token_hex(4)+'.mdbackup'

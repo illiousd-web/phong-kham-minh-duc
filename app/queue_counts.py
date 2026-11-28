@@ -7,6 +7,8 @@ from fastapi import Depends
 from typing import Literal
 from .work_queues import visit_predicate,approval_predicate
 from .charge_queries import DUES_COUNT_SQL
+from .config import DATA, LAN
+from .startup_data_status import read_warning
 
 
 def install_queue_counts(app, peek, load_ui, db):
@@ -39,4 +41,8 @@ def install_queue_counts(app, peek, load_ui, db):
                 if ui['controlled_drugs'] and 'controlled_reviewer' in roles:
                     total+=count('controlled_receipts r WHERE '+approval_predicate('r'))
                 out['manager']=total
+        if LAN and 'admin' in roles:
+            warning = read_warning(DATA)
+            if warning:
+                out['startup_data_warning'] = warning
         return out

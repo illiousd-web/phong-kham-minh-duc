@@ -54,6 +54,7 @@ $fixture = @{ BootTaskEnabled = $true; IgnoreScmChange = $false; FailTasks = $fa
 function Get-MinhDucPaths {
     param($Code, $Data)
     @{
+        Data = $Data
         Journal = $Data
         ServiceStartModePending = Join-Path $Data 'service-startmode-pending.json'
         MaintenanceLockBase = Join-Path $Data 'service-startmode-pending.json'
@@ -104,6 +105,11 @@ function Get-Service {
 function Get-WindowsFacts { param($Paths) return @{} }
 function Invoke-Python {
     param($Paths, $Arguments, $OkCodes, [switch]$Quiet)
+    if ($Arguments[1] -eq 'scripts.check_startup_data') {
+        if ($Arguments[2] -ne '--data-dir' -or $Arguments[3] -ne $fixture.Paths.Data) { throw 'Đường dẫn kiểm tra dữ liệu không đúng.' }
+        $fixture.BootDataChecks++
+        return @{ Code = 0; Ok = $true }
+    }
     $output = $Arguments[[array]::IndexOf($Arguments, '--output') + 1]
     Set-Content -LiteralPath $output -Encoding UTF8 -Value @('[ĐẠT] Mục sẵn có', '', 'Tổng: 1/1 mục ĐẠT.')
     return @{ Code = 0 }
@@ -134,6 +140,7 @@ function Reset-BootFixture {
     $fixture.BootClock = [pscustomobject]@{ Elapsed = [timespan]::Zero }
     $fixture.BootSleeps = New-Object 'System.Collections.Generic.List[int]'
     $fixture.BootStartAttempts = 0
+    $fixture.BootDataChecks = 0
     $fixture.BootModeChanges = New-Object 'System.Collections.Generic.List[string]'
     $fixture.BootStartFailures = 0
     $fixture.BootHttpsFailures = 0
@@ -415,6 +422,8 @@ try {
         if ($bootExit -ne $boot.Exit -or $logLine -notlike "[[]*UTC+7] Phase=$phaseLog Status=$statusLog Mã=$($boot.Exit) *$($boot.Message)*") {
             throw "Sai kết quả tự gỡ ở $($boot.Phase)/$($boot.Status) (mã $bootExit): $logLine"
         }
+        $expectedChecks = if ($boot.Exit -eq 0) { 1 } else { 0 }
+        if ($fixture.BootDataChecks -ne $expectedChecks) { throw 'Gọi kiểm tra dữ liệu sai trạng thái bảo trì.' }
         $expectedCalls = if ($boot['Restore']) { 1 } else { 0 }
         if ($fixture.BootStartAttempts -ne $expectedCalls) { throw 'Số lần gọi Start-Service không khớp ca kiểm cũ.' }
         $expectedSleeps = if ($boot['Busy']) { '60,60,60,60,60' } else { '' }
