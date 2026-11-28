@@ -124,7 +124,7 @@ def inspect(urls, backup_dir, key):
         warnings.append('Chưa xác nhận được PostgreSQL đã hoàn tất phục hồi và nhận kết nối.')
     else:
         if not amcheck_schema:
-            warnings.append('Chưa kiểm được cấu trúc PostgreSQL vì phần mở rộng amcheck chưa được bật.')
+            warnings.append('Chưa kiểm được cấu trúc CSDL vì phần mở rộng amcheck chưa được bật.')
         else:
             try:
                 admin = with_db(urls['super'], urlsplit(urls['app']).path.lstrip('/'))
@@ -137,7 +137,7 @@ def inspect(urls, backup_dir, key):
             except psycopg.errors.DataCorrupted:
                 warnings.append('Kiểm tra cấu trúc PostgreSQL báo lỗi.')
             except (psycopg.Error, KeyError):
-                warnings.append('Chưa kiểm được cấu trúc PostgreSQL. Đề nghị người hỗ trợ xem nhật ký PostgreSQL.')
+                warnings.append('Chưa kiểm được cấu trúc CSDL. Đề nghị người hỗ trợ xem nhật ký PostgreSQL.')
         try:
             mismatches = stock_mismatches(urls['app'])
             if mismatches:

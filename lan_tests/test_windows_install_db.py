@@ -201,6 +201,12 @@ def test_grant_cli_moves_old_install_to_14_local(creds, tmp_path):
 
 
 def test_nightly_job_backup_verify_external_copy_and_rollback(creds, tmp_path):
+    # A live extension must not make restore require a superuser for the dump.
+    install_db.enable_amcheck(SOURCE, DB)
+    install_db.enable_amcheck(SOURCE, DB)
+    with psycopg.connect(app_url(creds)) as c:
+        assert c.execute("SELECT has_function_privilege('pg_catalog.bt_index_check(regclass,boolean)','EXECUTE')").fetchone() == (False,)
+
     # Hidden opt-in: external drive copies only when CLINIC_EXTERNAL_BACKUP=1.
     env = {**os.environ, **_lan_env(tmp_path, creds), 'CLINIC_MIN_FREE_MB': '256', 'CLINIC_BACKUP_KEEP': '30',
            'CLINIC_EXTERNAL_BACKUP': '1'}
@@ -267,6 +273,7 @@ def test_nightly_job_backup_verify_external_copy_and_rollback(creds, tmp_path):
     assert report['kept_database'].startswith(DB + '_loi_')
     with psycopg.connect(owner_url(creds)) as c:
         restored_acl = c.execute("SELECT proacl::text FROM pg_proc WHERE oid='s1_text_result_guard()'::regprocedure").fetchone()[0]
+        assert c.execute("SELECT count(*) FROM pg_extension WHERE extname='amcheck'").fetchone() == (1,)
     assert restored_acl == before_acl, 'Restore phải giữ ACL riêng của trigger S1b'
     assert install_db.fingerprint(owner_url(creds)) == before_fingerprint
     assert creds['app'] not in result.stdout + result.stderr

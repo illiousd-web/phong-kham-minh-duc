@@ -184,7 +184,15 @@ def backup(destination, key_path, prune=True, enforce_budget=True):
             current=sum(p.stat().st_size for p in destination.glob('minhduc-*.mdbackup'))
             if enforce_budget and current+estimate>LIMITS.backup_total_bytes:
                 raise StorageLimitError('Kho backup đạt ngân sách dung lượng. Giữ bản tốt cũ; quản trị kiểm tra bản ngoài máy trước khi giải phóng chỗ.')
-            pg_tool('pg_dump',['--format=custom','--no-owner','--no-acl','--file',str(root/'database.dump')],DATABASE_URL)
+            amcheck = c.execute("""
+                SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+                WHERE e.extname = 'amcheck'
+            """).fetchone()
+            dump_options = ['--format=custom', '--no-owner', '--no-acl', '--file', str(root/'database.dump')]
+            if amcheck:
+                # Khôi phục dữ liệu bằng tài khoản chủ CSDL không cần quyền cài phần mở rộng.
+                dump_options.append('--exclude-extension=amcheck')
+            pg_tool('pg_dump', dump_options, DATABASE_URL)
             files={'database.dump':checksum(root/'database.dump')}
             # iterators avoid constructing a list of every attachment in RAM.
             if uploads.exists():
@@ -196,6 +204,8 @@ def backup(destination, key_path, prune=True, enforce_budget=True):
             (root/SETTINGS_NAME).write_bytes(serialize(settings))
             files[SETTINGS_NAME]=checksum(root/SETTINGS_NAME)
             manifest={'format':1,'created_at':datetime.now(timezone.utc).isoformat(),'files':files,'ui_settings_source':settings_source}
+            if amcheck:
+                manifest['amcheck_schema'] = amcheck[0]
             (root/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')
             if not uploads.exists():(root/'attachments').mkdir()
             name='minhduc-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+secrets.token_hex(4)+'.mdbackup'

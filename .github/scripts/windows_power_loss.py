@@ -21,14 +21,27 @@ def super_url():
     return with_db(load(config)['super'], 'minhduc')
 
 
-def prepare(extension_marker):
-    # Tạo phần mở rộng trên CSDL giả lập nếu ca thử chưa có nó.
+def verify_amcheck():
+    with psycopg.connect(ENV['CLINIC_DATABASE_URL']) as con:
+        checks = con.execute("""
+            SELECT n.nspname, p.proname, has_function_privilege(p.oid, 'EXECUTE')
+            FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+            JOIN pg_proc p ON p.pronamespace = n.oid
+            WHERE e.extname = 'amcheck' AND p.proname IN ('verify_heapam', 'bt_index_check')
+        """).fetchall()
+    assert {name for _, name, _ in checks} == {'verify_heapam', 'bt_index_check'}, checks
+    assert all(schema == 'pg_catalog' and not allowed for schema, _, allowed in checks), checks
+
+
+def prepare_upgrade():
+    # Chỉ CSDL giả lập trên CI. Mô phỏng bản cũ chưa cài phần mở rộng.
+    verify_amcheck()
     with psycopg.connect(super_url()) as con:
-        installed = con.execute("SELECT 1 FROM pg_extension WHERE extname = 'amcheck'").fetchone()
-        if not installed:
-            con.execute('CREATE EXTENSION amcheck WITH SCHEMA pg_catalog')
-    if not installed:
-        extension_marker.touch()
+        con.execute('DROP EXTENSION IF EXISTS amcheck')
+
+
+def prepare():
+    verify_amcheck()
     call = session()
     status, _ = call('POST', '/api/catalog/services',
                      {'name': COMMITTED, 'price': 178000, 'category': 'procedure', 'code': 'R1-CI-DA-LUU'})
@@ -125,10 +138,14 @@ def verify_result(alert, abnormal):
         label = 'Bình thường'
     journal = (DATA / 'nhatky' / 'kiem-tra-sau-mat-dien.log').read_text(encoding='utf-8')
     assert f'] {label}' in journal and 'Kiểm tra cấu trúc PostgreSQL đạt.' in journal
-    print(f'R1 — {label}. Thời gian kiểm tra trên runner Windows: {result["duration_seconds"]:.3f} giây.')
+    timing = f'R1 — {label}. Thời gian kiểm tra trên runner Windows: {result["duration_seconds"]:.3f} giây.'
+    print(timing)
+    if summary := os.getenv('GITHUB_STEP_SUMMARY'):
+        with Path(summary).open('a', encoding='utf-8') as handle:
+            handle.write(f'- {timing}\n')
 
 
-def cleanup(extension_marker):
+def cleanup():
     clear_mismatch()
     with psycopg.connect(super_url()) as con:
         con.execute("""
@@ -137,25 +154,21 @@ def cleanup(extension_marker):
         """)
         con.execute('DROP TRIGGER IF EXISTS r1_ci_pause ON service_catalog')
         con.execute('DROP FUNCTION IF EXISTS r1_ci_pause()')
-        if extension_marker.exists():
-            con.execute('DROP EXTENSION amcheck')
 
 
 def main():
     if os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') != 'true':
         raise SystemExit('Chỉ dùng dữ liệu diễn tập mất điện trên Windows CI.')
-    commands = {'write': write_in_progress, 'waiting': wait_for_write,
+    commands = {'prepare': prepare, 'write': write_in_progress, 'waiting': wait_for_write,
                 'verify-transactions': verify_transactions, 'mismatch': insert_mismatch,
-                'clear': clear_mismatch}
+                'clear': clear_mismatch, 'cleanup': cleanup,
+                'prepare-upgrade': prepare_upgrade, 'verify-amcheck': verify_amcheck}
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=[*commands, 'prepare', 'cleanup', 'normal', 'abnormal'])
+    parser.add_argument('command', choices=[*commands, 'normal', 'abnormal'])
     parser.add_argument('--alert', type=Path)
-    parser.add_argument('--extension-marker', type=Path)
     args = parser.parse_args()
     if args.command in ('normal', 'abnormal'):
         verify_result(args.alert, args.command == 'abnormal')
-    elif args.command in ('prepare', 'cleanup'):
-        (prepare if args.command == 'prepare' else cleanup)(args.extension_marker)
     else:
         commands[args.command]()
 

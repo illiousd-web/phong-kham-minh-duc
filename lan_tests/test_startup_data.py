@@ -12,7 +12,7 @@ from app.startup_data_status import STATUS_FILE
 from lan_tests.conftest import SOURCE, client_for
 from scripts.backup_job import write_json
 from scripts.backup_lan import encrypt_archive, generate_key, key_bytes
-from scripts.check_startup_data import check_backup, check_structure, stock_mismatches, wait_ready
+from scripts.check_startup_data import check_backup, check_structure, inspect, stock_mismatches, wait_ready
 
 
 @pytest.fixture
@@ -60,6 +60,16 @@ def test_ready_and_check_structure_read_only(stock_db):
     schema = wait_ready(stock_db)
     assert schema == 'pg_catalog'
     assert check_structure(stock_db, schema)
+
+
+def test_missing_amcheck_still_reconciles_stock(stock_db, tmp_path):
+    with psycopg.connect(stock_db) as con:
+        con.execute('DROP EXTENSION IF EXISTS amcheck')
+        con.execute('UPDATE stock_lots SET quantity = 50 WHERE id = 1')
+    checks, warnings, _ = inspect({'app': stock_db}, tmp_path, tmp_path / 'key')
+    assert 'PostgreSQL đã hoàn tất phục hồi và nhận kết nối.' in checks
+    assert 'Chưa kiểm được cấu trúc CSDL vì phần mở rộng amcheck chưa được bật.' in warnings
+    assert 'Tồn kho không khớp sổ biến động hoặc có số lượng sai ở lô mã 1.' in warnings
 
 
 def test_backup_authenticates_entire_file_with_installed_key(tmp_path):

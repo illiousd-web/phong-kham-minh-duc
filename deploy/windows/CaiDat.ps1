@@ -278,6 +278,9 @@ function Step-Migration {
     if (-not $r.Ok) { Stop-CaiDat 'Migration thất bại.' ($r.Output | Select-Object -Last 6) 18 }
     $r = Invoke-Python -Paths $P -Quiet -Arguments @('-m', 'scripts.install_db', '--clinic-env', $P.ClinicEnv, '--owner-env', $P.OwnerEnv, 'grant')
     if (-not $r.Ok) { Stop-CaiDat 'Cấp quyền cho tài khoản ứng dụng thất bại.' $r.Output 19 }
+    $amcheck = Invoke-Python -Paths $P -Quiet -Arguments @('-m', 'scripts.install_db', '--clinic-env', $P.ClinicEnv, '--super-env', $P.SuperEnv, 'enable-amcheck')
+    if ($amcheck.Ok) { Write-Dat 'Đã bật kiểm tra cấu trúc CSDL sau khi bật máy.' }
+    else { Write-Luu 'Chưa bật được kiểm tra cấu trúc CSDL sau khi bật máy. Báo người hỗ trợ.' }
     $readers = if (Get-Service -Name $Names.Service -ErrorAction SilentlyContinue) { @($Names.ServiceAcct) } else { @() }
     Set-SecureAcl -Path $P.ClinicEnv -Readers $readers
     Set-SecureAcl -Path $P.OwnerEnv

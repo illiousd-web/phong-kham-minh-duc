@@ -10,11 +10,10 @@ $origin = (Read-EnvFile -Path $paths.ClinicEnv)['CLINIC_ORIGIN']
 $alert = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'CANH BAO DU LIEU - Phong kham Minh Duc.txt'
 $journal = Join-Path $paths.Journal 'kiem-tra-sau-mat-dien.log'
 $fixture = Join-Path $PSScriptRoot 'windows_power_loss.py'
-$extensionMarker = Join-Path $env:RUNNER_TEMP 'r1-ci-amcheck'
 $worker = $null
 
 function Invoke-R1([string]$Step) {
-    & $paths.VenvPython $fixture $Step --alert $alert --extension-marker $extensionMarker
+    & $paths.VenvPython $fixture $Step --alert $alert
     if ($LASTEXITCODE -ne 0) { throw "Ca thử mất điện thất bại ở bước $Step." }
 }
 
@@ -69,7 +68,7 @@ try {
     }
     # Dừng cứng tiến trình; không gửi lệnh dừng dịch vụ và không cho PostgreSQL checkpoint.
     Stop-Process -Id $engine -Force
-    $others = @($pgChildren.ProcessId + $pgService.ProcessId + $webService.ProcessId + $webChildren.ProcessId |
+    $others = @(@($pgChildren.ProcessId) + $pgService.ProcessId + $webService.ProcessId + @($webChildren.ProcessId) |
         Where-Object { $_ -ne $engine } | Sort-Object -Unique)
     Stop-Process -Id $others -Force -ErrorAction SilentlyContinue
     foreach ($processId in @($engine) + $others) {

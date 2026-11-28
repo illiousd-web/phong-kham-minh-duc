@@ -92,6 +92,13 @@ def grant(owner_url, app_role, db_name):
         c.execute(text)
 
 
+def enable_amcheck(super_url, db_name, schema='pg_catalog'):
+    """Install the checker with existing admin credentials, outside app migrations."""
+    with psycopg.connect(with_db(super_url, db_name), connect_timeout=5,
+                         options='-c lock_timeout=1000 -c statement_timeout=5000') as c:
+        c.execute(sql.SQL('CREATE EXTENSION IF NOT EXISTS amcheck WITH SCHEMA {}').format(sql.Identifier(schema)))
+
+
 def fingerprint(url):
     """Schema fingerprint to decide whether an update touched the database."""
     with psycopg.connect(url, connect_timeout=10) as c:
@@ -195,6 +202,8 @@ def rollback_database(super_url, owner_url, app_role, backup_file, key_file, upl
         _step('restore')
         # Cài đặt được khôi phục vào chỗ tạm, chưa đụng tệp đang dùng.
         restore(Path(backup_file), key_file, owner_url, staged, settings=staged_settings)
+        if manifest.get('amcheck_schema'):
+            enable_amcheck(super_url, db_name, manifest['amcheck_schema'])
         _step('attachments')
         if uploads.exists():
             os.replace(uploads, moved)
@@ -330,6 +339,7 @@ def main(argv=None):
     key.add_argument('--directory', type=Path, required=True)
     key.add_argument('--state', type=Path, required=True)
     sub.add_parser('grant')
+    sub.add_parser('enable-amcheck')
     sub.add_parser('fingerprint')
     sub.add_parser('admin-count')
     r = sub.add_parser('rollback')
@@ -352,6 +362,9 @@ def main(argv=None):
             from app.ui_settings import settings_path, ensure_default_settings
             uploads = Path(urls['uploads']) if urls['uploads'] else Path(os.environ.get('CLINIC_DATA_DIR', '.')) / 'attachments'
             result = {'granted': True, 'managed_changed': changed, 'ui_settings': ensure_default_settings(settings_path(uploads))}
+        elif args.command == 'enable-amcheck':
+            enable_amcheck(urls['super'], db_name)
+            result = {'amcheck': True}
         elif args.command == 'fingerprint':
             result = fingerprint(urls['owner'])
         elif args.command == 'admin-count':
