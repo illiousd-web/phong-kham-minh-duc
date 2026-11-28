@@ -83,9 +83,14 @@ if ($exitCode -eq 0) {
         }
     } catch {
         if ($_.Exception.Data['MinhDucExit'] -ne 52) {
-            Write-TuGoBaoTriLog 1 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.'
+            $warning = 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.'
+            $now = [datetime]::UtcNow.AddHours(7).ToString('dd/MM/yyyy HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+            $journal = Join-Path $ThuMucDuLieu 'nhatky\kiem-tra-sau-mat-dien.log'
+            try { Add-Content -LiteralPath $journal -Value "[$now] $warning" -Encoding UTF8 -ErrorAction Stop }
+            catch { Write-Warning $warning }
             if ($alert) {
-                Set-Content -LiteralPath $alert -Encoding UTF8 -Value 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.'
+                try { Set-Content -LiteralPath $alert -Encoding UTF8 -Value $warning -ErrorAction Stop }
+                catch { Write-Warning $warning }
             }
         }
     } finally {
