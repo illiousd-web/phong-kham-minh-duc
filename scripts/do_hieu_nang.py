@@ -161,6 +161,7 @@ def migrate_profile_schema(c):
     from app.s2d_migration import migrate_s2d
     from app.s2e_settlement_migration import migrate_settlements
     from app.stock_request_key_migration import migrate_stock_request_keys
+    from app.index_migration import migrate_indexes
     for _ in range(2):
         migrate_m0(c);migrate_administrative(c);migrate_public_catalog(c)
         migrate_m6(c,postgres=True);migrate_m5(c,postgres=True);migrate_d0(c,postgres=True);migrate_source_catalogs(c,postgres=True)
@@ -172,6 +173,7 @@ def migrate_profile_schema(c):
         migrate_s2d(c,postgres=True)
         migrate_settlements(c,postgres=True)
         migrate_stock_request_keys(c,postgres=True)
+        migrate_indexes(c,postgres=True)
 
 
 def database_state(url):

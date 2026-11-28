@@ -129,6 +129,6 @@ def test_c5_profile_upgrade_reaches_s2a_and_preserves_full_cohort(tmp_path):
         for table, count in before['tables'].items():
             if table not in ('schema_migrations', 'audit_log'):
                 assert after['tables'][table] == count, table
-        assert after['tables']['schema_migrations'] == before['tables']['schema_migrations'] + 16  # 5–17, 19–21
+        assert after['tables']['schema_migrations'] == before['tables']['schema_migrations'] + 17  # 5–17, 19–22
     finally:
         _drop(name)
