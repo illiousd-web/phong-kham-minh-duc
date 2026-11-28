@@ -61,7 +61,24 @@ def install_auth(app, db, lan, now):
                 if attempt and attempt['locked_until'] > instant.isoformat():
                     raise HTTPException(429, 'Tạm khóa đăng nhập, thử lại sau 15 phút', headers={'Retry-After': '900'})
             u = c.execute('SELECT * FROM users WHERE username=? AND active=1', (data.username,)).fetchone()
-            valid = valid and candidate and u and candidate['password_hash'] == u['password_hash'] and candidate['salt'] == u['salt']
+            valid = (valid and candidate and u and candidate['id'] == u['id']
+                     and candidate['password_hash'] == u['password_hash'] and candidate['salt'] == u['salt'])
+            if valid:
+                token = secrets.token_urlsafe(48)
+                digest = hashlib.sha256(token.encode()).hexdigest()
+                expires = (instant + timedelta(hours=8)).isoformat()
+                account = ' FROM users WHERE id=? AND active=1 AND salt=? AND password_hash=?'
+                verified = (u['id'], candidate['salt'], candidate['password_hash'])
+                if lan:
+                    # Giữ dòng tài khoản đến khi giao dịch kết thúc để lệnh đặt lại
+                    # mật khẩu chạy sau phải thu hồi được cả phiên vừa tạo.
+                    created = c.execute('INSERT INTO sessions(token_hash,user_id,expires_at,last_seen)'
+                                        ' SELECT ?,id,?,?' + account + ' FOR SHARE',
+                                        (digest, expires, instant.isoformat(), *verified))
+                else:
+                    created = c.execute('INSERT INTO sessions(token_hash,user_id,expires_at) SELECT ?,id,?' + account,
+                                        (digest, expires, *verified))
+                valid = created.rowcount == 1
             if not u or not valid:
                 denied = True
                 if lan:
@@ -73,17 +90,11 @@ def install_auth(app, db, lan, now):
                 if lan:
                     c.execute('DELETE FROM login_attempts WHERE key=?', (key,))
                 c.execute('DELETE FROM sessions WHERE expires_at<=?', (now(),))
-                token = secrets.token_urlsafe(48)
-                digest = hashlib.sha256(token.encode()).hexdigest()
-                expires = (instant + timedelta(hours=8)).isoformat()
                 if lan:
                     # Rotate the current browser session on each successful login.
                     previous = request.cookies.get(COOKIE)
                     if previous:
                         c.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(previous.encode()).hexdigest(),))
-                    c.execute('INSERT INTO sessions(token_hash,user_id,expires_at,last_seen) VALUES(?,?,?,?)', (digest,u['id'],expires,instant.isoformat()))
-                else:
-                    c.execute('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)', (digest,u['id'],expires))
                 roles = [r[0] for r in c.execute('SELECT role FROM user_roles WHERE user_id=? ORDER BY role', (u['id'],))]
                 log(c, u['id'], 'login_succeeded')
                 payload = {'user': {'id':u['id'],'username':u['username'],'name':u['full_name'],'roles':roles}}
