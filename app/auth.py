@@ -63,15 +63,20 @@ def install_auth(app, db, lan, now):
             u = c.execute('SELECT * FROM users WHERE username=? AND active=1', (data.username,)).fetchone()
             valid = (valid and candidate and u and candidate['id'] == u['id']
                      and candidate['password_hash'] == u['password_hash'] and candidate['salt'] == u['salt'])
+            if valid and lan:
+                # Rà #72: xếp hàng cùng khóa ghi toàn cục (LOCK_ID) của db(True) trước khi chạm dòng
+                # users/sessions. Đặt lại/đổi mật khẩu chạy trong db(True) và giữ khóa đó từ câu đầu,
+                # nên không thể đan xen với đoạn tạo phiên này -> không còn vòng chờ khóa chết nào.
+                # Đến đây giao dịch đăng nhập chưa giữ khóa dòng nào, nên chờ khóa này không tạo vòng.
+                import time
+                from .database import LOCK_ID
+                deadline = time.monotonic() + 5
+                while not c.execute('SELECT pg_try_advisory_xact_lock(?)', (LOCK_ID,)).fetchone()[0]:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise HTTPException(503, 'Hệ thống đang bận, vui lòng thử lại', headers={'Retry-After': '1'})
+                    time.sleep(min(.025, remaining))
             if valid:
-                # Xóa phiên hết hạn và xoay phiên cũ của trình duyệt TRƯỚC khi khóa dòng tài khoản
-                # (FOR SHARE bên dưới). Nếu xóa sau, có thể khóa chết với lệnh tự đặt lại mật khẩu:
-                # lệnh đó giữ khóa phiên cũ rồi chờ dòng users, còn đăng nhập giữ users rồi chờ phiên cũ.
-                c.execute('DELETE FROM sessions WHERE expires_at<=?', (now(),))
-                if lan:
-                    previous = request.cookies.get(COOKIE)
-                    if previous:
-                        c.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(previous.encode()).hexdigest(),))
                 token = secrets.token_urlsafe(48)
                 digest = hashlib.sha256(token.encode()).hexdigest()
                 expires = (instant + timedelta(hours=8)).isoformat()
@@ -97,6 +102,12 @@ def install_auth(app, db, lan, now):
             else:
                 if lan:
                     c.execute('DELETE FROM login_attempts WHERE key=?', (key,))
+                c.execute('DELETE FROM sessions WHERE expires_at<=?', (now(),))
+                if lan:
+                    # Rotate the current browser session on each successful login.
+                    previous = request.cookies.get(COOKIE)
+                    if previous:
+                        c.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(previous.encode()).hexdigest(),))
                 roles = [r[0] for r in c.execute('SELECT role FROM user_roles WHERE user_id=? ORDER BY role', (u['id'],))]
                 log(c, u['id'], 'login_succeeded')
                 payload = {'user': {'id':u['id'],'username':u['username'],'name':u['full_name'],'roles':roles}}
