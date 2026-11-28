@@ -755,6 +755,13 @@ jobs:
             Get-Content $log.FullName -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '(?i)pass|pwd|secret' } | Select-Object -Last 80
           }
           $global:LASTEXITCODE = 0
+      - name: Print installer and uninstaller logs on failure
+        if: failure()
+        run: |
+          Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Filter 'minhduc-*.log' -File |
+            ForEach-Object { Write-Output $_.Name; Get-Content -LiteralPath $_.FullName -Tail 40 }
+          Get-ChildItem -LiteralPath C:\ProgramData\MinhDuc\nhatky -Filter 'go-cai-dat-*.log' -File -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Output $_.Name; Get-Content -LiteralPath $_.FullName -Tail 40 }
       - name: Print rollback Python lock diagnostics
         if: failure()
         run: |

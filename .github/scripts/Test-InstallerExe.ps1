@@ -3,6 +3,10 @@
 $ErrorActionPreference = 'Stop'
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MinhDuc.Clinic.Windows_is1'
 $registration = Get-ItemProperty -LiteralPath $uninstallKey -Name UninstallString
+# Inno appends /LOG to the registered command when UninstallLogging is enabled.
+if ($registration.UninstallString -notmatch '^"([^"]+)"(?:\s|$)') { throw 'Invalid registered uninstall command' }
+$uninstaller = $Matches[1]
+if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw "Registered uninstaller is missing: $uninstaller" }
 $shortcutName = 'Phòng khám Minh Đức.lnk'
 $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
 $start = [Environment]::GetFolderPath('CommonPrograms')
@@ -44,7 +48,6 @@ foreach ($dir in "$data\attachments", "$code\data", "$code\du_lieu", "$code\back
     $keep += $fixture
 }
 $hashes = Get-FileHash -LiteralPath $keep
-$uninstaller = $registration.UninstallString.Trim('"')
 $log = Join-Path $env:RUNNER_TEMP 'minhduc-uninstall.log'
 $p = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$log`"" -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Uninstaller exit $($p.ExitCode)" }
