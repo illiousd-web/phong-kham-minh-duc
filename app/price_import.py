@@ -13,6 +13,7 @@ from openpyxl import load_workbook
 from starlette.concurrency import run_in_threadpool
 
 from .database import ROOT
+from .self_review import require_current_roles
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 2000
@@ -202,10 +203,12 @@ def install_price_import(app, db, principal, require, audit):
 
     def process(content, u, expected=None):
         rows = read_rows(content)
-        with db(expected is not None) as c:
+        if expected is None:
+            with db() as c:
+                return preview(c, rows)
+        with db(True) as c:
+            require_current_roles(c, u, 'admin', 'manager')
             result = preview(c, rows)
-            if expected is None:
-                return result
             if not result['can_confirm']:
                 raise HTTPException(422, 'Tệp có dòng lỗi; chưa nhập dòng nào. Hãy sửa và xem trước lại')
             if expected != result['preview_id']:

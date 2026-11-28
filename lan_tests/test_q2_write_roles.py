@@ -6,6 +6,12 @@ from tests.q2_cases import (
     STOCK_WRITE_CASES,
     VISIT_WRITE_CASES,
     check_account_write_after_restriction,
+    check_controlled_prescription_approval_after_role_removed,
+    check_controlled_receipt_after_role_removed,
+    check_dispense_after_role_removed,
+    check_excel_confirm_after_role_removed,
+    check_login_after_password_reset,
+    check_order_write_after_revocation,
     check_catalog_write_after_role_removed,
     check_stock_write_after_role_removed,
     check_visit_write_after_role_removed,
@@ -66,3 +72,36 @@ def test_q2_stock_write_after_role_removed(q2_context, operation):
 def test_q2_manager_review_after_session_invalid(q2_context, revocation):
     clients, anon, doctor_id, service_id = q2_context
     check_manager_review_after_session_invalid(clients, anon, db, doctor_id, service_id, revocation)
+
+
+@pytest.mark.parametrize('operation', ['cancel-review', 'authorize'])
+def test_q2_second_order_write_after_revocation(q2_context, operation):
+    clients, anon, doctor_id, service_id = q2_context
+    check_order_write_after_revocation(clients, anon, db, doctor_id, service_id, operation)
+
+
+def test_q2_second_excel_confirm_after_role_removed(q2_context):
+    clients, anon, _, _ = q2_context
+    check_excel_confirm_after_role_removed(clients['admin'], anon, db)
+
+
+@pytest.mark.parametrize('controlled', [False, True], ids=['regular', 'controlled'])
+def test_q2_second_dispense_after_role_removed(q2_context, controlled):
+    clients, anon, doctor_id, service_id = q2_context
+    check_dispense_after_role_removed(clients, anon, db, doctor_id, service_id, controlled)
+
+
+@pytest.mark.parametrize('operation', ['create', 'review'])
+def test_q2_second_controlled_receipt_after_role_removed(q2_context, operation):
+    clients, anon, _, _ = q2_context
+    check_controlled_receipt_after_role_removed(clients['admin'], anon, db, operation)
+
+
+def test_q2_second_controlled_prescription_approval_after_role_removed(q2_context):
+    clients, anon, doctor_id, service_id = q2_context
+    check_controlled_prescription_approval_after_role_removed(clients, anon, db, doctor_id, service_id)
+
+
+def test_q2_second_login_after_password_reset(q2_context):
+    clients, anon, _, _ = q2_context
+    check_login_after_password_reset(clients['admin'], anon, db)

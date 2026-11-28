@@ -53,7 +53,9 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
     @app.post('/api/orders/{oid}/authorize')
     def authorize(oid:int,u=Depends(principal)):
         require(u,'doctor','nurse')
-        with db(True) as c:return authorize_order(c,oid,u,audit,now)
+        with db(True) as c:
+            roles = require_current_roles(c, u, 'doctor', 'nurse')
+            return authorize_order(c, oid, {**u, 'roles': roles.intersection(u['roles'])}, audit, now)
 
     @app.get('/api/visits/{vid}/settlement')
     def settlement(vid:int,u=Depends(principal)):
@@ -223,6 +225,8 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
         require(u,'doctor')
         require(u,'controlled_reviewer')
         with db(True) as c:
+            roles = require_current_roles(c, u, 'doctor')
+            require({'roles': roles}, 'controlled_reviewer')
             rx=c.execute('SELECT * FROM prescriptions WHERE id=?',(rid,)).fetchone()
             if not rx or rx['status']!='draft':raise HTTPException(409,'Đơn không còn chờ duyệt')
             ensure_open(c.execute('SELECT * FROM visits WHERE id=?',(rx['visit_id'],)).fetchone())
@@ -239,6 +243,8 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
             if date.fromisoformat(data.expiry_date)<date.today():raise ValueError()
         except ValueError:raise HTTPException(422,'Hạn dùng không hợp lệ')
         with db(True) as c:
+            roles = require_current_roles(c, u, 'pharmacy')
+            require({'roles': roles}, 'controlled_pharmacy')
             if not c.execute('SELECT 1 FROM medicines WHERE id=? AND controlled=1 AND active=1',(data.medicine_id,)).fetchone():raise HTTPException(422,'Không phải thuốc kiểm soát có hiệu lực')
             old=c.execute('SELECT * FROM controlled_receipts WHERE request_key=?',(data.request_key,)).fetchone()
             if old:
@@ -257,6 +263,8 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
     def review_controlled_receipt(rid:int,data:Review,u=Depends(principal)):
         require(u,'manager');require(u,'controlled_reviewer')
         with db(True) as c:
+            roles = require_current_roles(c, u, 'manager')
+            require({'roles': roles}, 'controlled_reviewer')
             r=c.execute('SELECT * FROM controlled_receipts WHERE id=?',(rid,)).fetchone()
             if not r or r['status']!='pending':raise HTTPException(409,'Yêu cầu đã xử lý/không có')
             if r['requested_by']==u['id']:raise HTTPException(403,'Không tự duyệt nhập kiểm soát')

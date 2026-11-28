@@ -108,6 +108,7 @@ def install_workflows(app, db, principal, require, audit, visit_access, now):
     def review_order_cancel(request_id: int, data: Review, u=Depends(principal)):
         require(u,'manager')
         with db(True) as c:
+            require_current_roles(c, u, 'manager')
             r=c.execute('SELECT * FROM order_cancel_requests WHERE id=?',(request_id,)).fetchone()
             if not r: raise HTTPException(404,'Không có yêu cầu hủy')
             if r['status']!='pending':raise HTTPException(409,'Yêu cầu đã xử lý')
@@ -175,7 +176,9 @@ def install_workflows(app, db, principal, require, audit, visit_access, now):
     @app.post('/api/prescriptions/{prescription_id}/dispense',status_code=201)
     def dispense(prescription_id:int,u=Depends(principal)):
         require(u,'pharmacy')
-        with db(True) as c:return dispense_rx(c,prescription_id,u,audit,now)
+        with db(True) as c:
+            roles = require_current_roles(c, u, 'pharmacy')
+            return dispense_rx(c, prescription_id, {**u, 'roles': roles.intersection(u['roles'])}, audit, now)
 
     @app.get('/api/dispensations')
     def list_dispensations(u=Depends(principal)):

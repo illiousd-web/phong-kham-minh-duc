@@ -340,3 +340,197 @@ def check_manager_review_after_session_invalid(clients, anon, db, doctor_id, ser
             c.execute('UPDATE sessions SET expires_at=? WHERE token_hash=?', (past, manager['token_hash']))
     check_denied_write(db, manager, lambda: anon.post(f'/api/adjustments/{adj}/review', json={'approve': True}),
                        [('SELECT status,reviewed_by FROM adjustments WHERE id=?', adj)], 401, INVALID_SESSION)
+
+
+def check_order_write_after_revocation(clients, anon, db, doctor_id, service_id, operation):
+    admin = clients['admin']
+    sid = checked(clients['manager'].post('/api/catalog/services', json={
+        'name': 'Dịch vụ Q2 ' + secrets.token_hex(6), 'price': 45000, 'category': 'lab',
+    }), 201)['id']
+    vid = owing_visit(clients, db, doctor_id, service_id)
+    cancelling = operation == 'cancel-review'
+    oid = checked(clients['doctor'].post('/api/orders', json={
+        'visit_id': vid, 'service_id': sid, 'category': 'lab', 'request_key': secrets.token_hex(12),
+        'defer_approval': not cancelling,
+    }), 201)['id']
+    queries = [
+        ('SELECT status FROM visits WHERE id=?', vid),
+        ('SELECT status FROM orders WHERE id=?', oid),
+        ('SELECT * FROM charges WHERE visit_id=? ORDER BY id', vid),
+        ('SELECT * FROM order_authorizations WHERE order_id=?', oid),
+        ("SELECT * FROM charge_sources WHERE source_type='order' AND source_id=?", oid),
+    ]
+    if cancelling:
+        rid = checked(clients['doctor'].post(f'/api/orders/{oid}/request-cancel', json={'reason': REASON}), 201)['id']
+        actor = open_test_session(db, new_account(admin, ['manager', 'cashier']))
+        remove_role(db, actor, 'manager')
+        queries.extend([
+            ('SELECT status,reviewed_by,reviewed_at FROM order_cancel_requests WHERE id=?', rid),
+            ("""SELECT cv.* FROM charge_voids cv JOIN charge_sources cs ON cs.charge_id=cv.charge_id
+                WHERE cs.source_type='order' AND cs.source_id=?""", oid),
+        ])
+        check_denied_write(db, actor, lambda: anon.post(
+            f'/api/orders/cancellation-requests/{rid}/review', json={'approve': True}), queries)
+    else:
+        actor = open_test_session(db, new_account(admin, ['doctor']))
+        with db(True) as c:
+            c.execute('UPDATE visits SET doctor_id=? WHERE id=?', (actor['id'], vid))
+            assert c.execute('DELETE FROM sessions WHERE token_hash=?', (actor['token_hash'],)).rowcount == 1
+        check_denied_write(db, actor, lambda: anon.post(f'/api/orders/{oid}/authorize'),
+                           queries, 401, INVALID_SESSION)
+
+
+def check_excel_confirm_after_role_removed(admin, anon, db):
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    from app.price_import import HEADERS
+
+    actor = open_test_session(db, new_account(admin, ['manager', 'reception']))
+    code = 'Q2' + secrets.token_hex(6)
+    book = Workbook()
+    book.active.append(HEADERS)
+    book.active.append((code, 'Dịch vụ nhập Q2 ' + code, 'Xét nghiệm', 45000))
+    with BytesIO() as output:
+        book.save(output)
+        content = output.getvalue()
+    book.close()
+    headers = {'X-File-Name': 'BANG_GIA.xlsx'}
+    with authenticated_before_change(actor):
+        preview = checked(anon.post('/api/catalog/services/import/preview', headers=headers, content=content))
+    assert preview['can_confirm']
+    remove_role(db, actor, 'manager')
+    headers['X-Preview-Id'] = preview['preview_id']
+    check_denied_write(db, actor, lambda: anon.post(
+        '/api/catalog/services/import/confirm', headers=headers, content=content),
+        [('SELECT * FROM service_catalog WHERE code=?', code), ('SELECT COUNT(*) FROM service_categories',)])
+
+
+def q2_medicine(db, controlled):
+    with db(True) as c:
+        c.execute("INSERT INTO medicines(name,base_unit,controlled) VALUES(?,'viên',?)",
+                  ('Thuốc Q2 giả lập ' + secrets.token_hex(6), int(controlled)))
+        return c.execute('SELECT last_insert_rowid()').fetchone()[0]
+
+
+def q2_prescription(db, vid, doctor_id, mid):
+    with db(True) as c:
+        c.execute("INSERT INTO prescriptions(visit_id,doctor_id,drug_lines,created_at) VALUES(?,?,'',?)",
+                  (vid, doctor_id, datetime.now(timezone.utc).isoformat()))
+        rid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
+        c.execute('INSERT INTO prescription_items(prescription_id,medicine_id,quantity) VALUES(?,?,2)', (rid, mid))
+    return rid
+
+
+def stock_state_queries(mid):
+    return [
+        ('SELECT id,quantity FROM stock_lots WHERE medicine_id=? ORDER BY id', mid),
+        ('SELECT sm.* FROM stock_movements sm JOIN stock_lots sl ON sl.id=sm.stock_lot_id WHERE sl.medicine_id=?', mid),
+        ('SELECT * FROM controlled_ledger WHERE medicine_id=?', mid),
+    ]
+
+
+def check_dispense_after_role_removed(clients, anon, db, doctor_id, service_id, controlled):
+    roles = ['pharmacy', 'controlled_pharmacy'] if controlled else ['pharmacy', 'reception']
+    actor = open_test_session(db, new_account(clients['admin'], roles))
+    mid = q2_medicine(db, controlled)
+    vid = owing_visit(clients, db, doctor_id, service_id)
+    rid = q2_prescription(db, vid, doctor_id, mid)
+    expiry = (date.today() + timedelta(days=365)).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
+    reviewer = checked(clients['manager'].get('/api/me'))['id']
+    with db(True) as c:
+        c.execute('INSERT INTO medicine_prices(medicine_id,unit_price,updated_by,updated_at) VALUES(?,1000,?,?)',
+                  (mid, reviewer, now))
+        c.execute("INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity) VALUES(?,'Q2',?,5)", (mid, expiry))
+        if controlled:
+            c.execute("""INSERT INTO controlled_approvals(prescription_id,approved_by,reason,register_ref,created_at)
+                         VALUES(?,?,?,'Q2-TEST',?)""", (rid, reviewer, REASON, now))
+    remove_role(db, actor, 'controlled_pharmacy' if controlled else 'pharmacy')
+    check_denied_write(db, actor, lambda: anon.post(f'/api/prescriptions/{rid}/dispense'), [
+        ('SELECT status FROM prescriptions WHERE id=?', rid),
+        ('SELECT * FROM dispensations WHERE prescription_id=?', rid),
+        ('SELECT * FROM dispensation_items WHERE medicine_id=?', mid),
+        ('SELECT * FROM charges WHERE visit_id=? ORDER BY id', vid),
+        *stock_state_queries(mid),
+    ], detail='Cần quyền dược kiểm soát đặc biệt' if controlled else DENIED)
+
+
+def check_controlled_receipt_after_role_removed(admin, anon, db, operation):
+    pharmacy = open_test_session(db, new_account(admin, ['pharmacy', 'controlled_pharmacy']))
+    mid = q2_medicine(db, controlled=True)
+    body = {'medicine_id': mid, 'lot_number': 'Q2-' + secrets.token_hex(6), 'quantity': 5,
+            'expiry_date': (date.today() + timedelta(days=365)).isoformat(), 'reason': REASON,
+            'register_ref': 'Q2-TEST', 'request_key': secrets.token_hex(12)}
+    queries = [('SELECT * FROM controlled_receipts WHERE request_key=?', body['request_key']), *stock_state_queries(mid)]
+    if operation == 'create':
+        remove_role(db, pharmacy, 'controlled_pharmacy')
+        check_denied_write(db, pharmacy, lambda: anon.post('/api/controlled-receipts', json=body), queries)
+    else:
+        with authenticated_before_change(pharmacy):
+            rid = checked(anon.post('/api/controlled-receipts', json=body), 201)['id']
+        reviewer = open_test_session(db, new_account(admin, ['manager', 'controlled_reviewer']))
+        remove_role(db, reviewer, 'controlled_reviewer')
+        check_denied_write(db, reviewer, lambda: anon.post(
+            f'/api/controlled-receipts/{rid}/review', json={'approve': True}), queries)
+
+
+def check_controlled_prescription_approval_after_role_removed(clients, anon, db, doctor_id, service_id):
+    reviewer = open_test_session(db, new_account(clients['admin'], ['doctor', 'controlled_reviewer']))
+    vid = owing_visit(clients, db, doctor_id, service_id)
+    rid = q2_prescription(db, vid, doctor_id, q2_medicine(db, controlled=True))
+    remove_role(db, reviewer, 'controlled_reviewer')
+    check_denied_write(db, reviewer, lambda: anon.post(
+        f'/api/prescriptions/{rid}/controlled-approval', json={'reason': REASON, 'register_ref': 'Q2-TEST'}),
+        [('SELECT * FROM controlled_approvals WHERE prescription_id=?', rid)])
+
+
+def check_login_after_password_reset(admin, anon, db):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.accounts import password_digest
+    from app.auth import COOKIE, install_auth, pw_hash
+    from app.database import LAN
+
+    body = account_input(['reception'])
+    uid = checked(admin.post('/api/accounts', json=body), 201)['id']
+    new_password = secrets.token_urlsafe(18)
+    reset_at_insert = False
+
+    class LoginConnection:
+        def __init__(self, connection):
+            self.connection = connection
+
+        def execute(self, sql, params=()):
+            nonlocal reset_at_insert
+            if sql.startswith('INSERT INTO sessions') and not reset_at_insert:
+                reset_at_insert = True
+                if LAN:
+                    checked(admin.post(f'/api/accounts/{uid}/password', json={'password': new_password}))
+                else:
+                    # SQLite giữ khóa ghi trước khi đọc lại. Mô phỏng bản mật khẩu
+                    # mới ngay trong giao dịch để kiểm điều kiện tại câu tạo phiên.
+                    salt, digest = password_digest(new_password, pw_hash)
+                    self.connection.execute('UPDATE users SET salt=?,password_hash=? WHERE id=?', (salt, digest, uid))
+            return self.connection.execute(sql, params)
+
+    @contextmanager
+    def login_db(write=False):
+        with db(write) as c:
+            yield LoginConnection(c)
+
+    app = FastAPI()
+    install_auth(app, login_db, LAN, lambda: datetime.now(timezone.utc).isoformat(timespec='seconds'))
+    with TestClient(app, base_url=str(anon.base_url)) as browser:
+        credentials = {'username': body['username'], 'password': body['password']}
+        response = browser.post('/api/login', json=credentials)
+        assert reset_at_insert
+        assert response.status_code == 401
+        assert response.json()['detail'] == 'Sai tài khoản hoặc mật khẩu'
+        assert COOKIE not in browser.cookies
+        assert count(db, 'SELECT COUNT(*) FROM sessions WHERE user_id=?', uid) == 0
+        assert count(db, "SELECT COUNT(*) FROM audit_log WHERE user_id=? AND event='login_succeeded'", uid) == 0
+        checked(browser.post('/api/login', json={**credentials, 'password': new_password}))
+        assert count(db, 'SELECT COUNT(*) FROM sessions WHERE user_id=?', uid) == 1
