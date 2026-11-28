@@ -94,8 +94,8 @@ begin
         Log('Kết quả luồng cài/cập nhật: ' + IntToStr(ExitCode));
         case ExitCode of
           0: ;
-          108, 140: WarningMessage := 'Phần mềm đã được cài đặt hoặc cập nhật và còn mục cần kiểm tra.' +
-            #13#10 + 'Xem báo cáo trong ' + LogDir + '.';
+          108, 140: WarningMessage := 'Phần mềm đã được cài đặt hoặc cập nhật và còn mục cần kiểm tra.' + #13#10 +
+            'Xem báo cáo trong ' + LogDir + '.';
         else
           Result := 'Cài đặt hoặc cập nhật gặp lỗi (mã ' + IntToStr(ExitCode) + ').';
         end;
