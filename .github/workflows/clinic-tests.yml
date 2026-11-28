@@ -209,11 +209,23 @@ jobs:
       - name: Build CaiDat_PhongKhamMinhDuc.exe with Inno Setup
         shell: pwsh
         run: |
-          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $compiler) -or [version](Get-Item $compiler).VersionInfo.FileVersion -lt [version]'6.5.4') {
-            choco install innosetup --version=6.6.1 --yes --no-progress
-            if ($LASTEXITCODE) { throw "Inno Setup install exit $LASTEXITCODE" }
+          function Find-InnoCompiler {
+            $candidates = @(
+              (Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue).Path
+              (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+              (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe')
+            )
+            $candidates | Where-Object {
+              $_ -and (Test-Path -LiteralPath $_) -and (Get-Item -LiteralPath $_).VersionInfo.FileVersionRaw -ge [version]'6.5.4'
+            } | Select-Object -First 1
           }
+          $compiler = Find-InnoCompiler
+          if (-not $compiler) {
+            choco upgrade innosetup --yes --no-progress
+            if ($LASTEXITCODE) { throw "Inno Setup install exit $LASTEXITCODE" }
+            $compiler = Find-InnoCompiler
+          }
+          if (-not $compiler) { throw 'Inno Setup compiler 6.5.4 or later was not found' }
           $payload = Join-Path $env:RUNNER_TEMP 'minhduc-installer'
           python deploy/windows/installer/build_payload.py $payload
           if ($LASTEXITCODE) { throw "Payload build exit $LASTEXITCODE" }
