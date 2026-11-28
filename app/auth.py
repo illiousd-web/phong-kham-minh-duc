@@ -64,6 +64,14 @@ def install_auth(app, db, lan, now):
             valid = (valid and candidate and u and candidate['id'] == u['id']
                      and candidate['password_hash'] == u['password_hash'] and candidate['salt'] == u['salt'])
             if valid:
+                # Xóa phiên hết hạn và xoay phiên cũ của trình duyệt TRƯỚC khi khóa dòng tài khoản
+                # (FOR SHARE bên dưới). Nếu xóa sau, có thể khóa chết với lệnh tự đặt lại mật khẩu:
+                # lệnh đó giữ khóa phiên cũ rồi chờ dòng users, còn đăng nhập giữ users rồi chờ phiên cũ.
+                c.execute('DELETE FROM sessions WHERE expires_at<=?', (now(),))
+                if lan:
+                    previous = request.cookies.get(COOKIE)
+                    if previous:
+                        c.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(previous.encode()).hexdigest(),))
                 token = secrets.token_urlsafe(48)
                 digest = hashlib.sha256(token.encode()).hexdigest()
                 expires = (instant + timedelta(hours=8)).isoformat()
@@ -89,12 +97,6 @@ def install_auth(app, db, lan, now):
             else:
                 if lan:
                     c.execute('DELETE FROM login_attempts WHERE key=?', (key,))
-                c.execute('DELETE FROM sessions WHERE expires_at<=?', (now(),))
-                if lan:
-                    # Rotate the current browser session on each successful login.
-                    previous = request.cookies.get(COOKIE)
-                    if previous:
-                        c.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(previous.encode()).hexdigest(),))
                 roles = [r[0] for r in c.execute('SELECT role FROM user_roles WHERE user_id=? ORDER BY role', (u['id'],))]
                 log(c, u['id'], 'login_succeeded')
                 payload = {'user': {'id':u['id'],'username':u['username'],'name':u['full_name'],'roles':roles}}
