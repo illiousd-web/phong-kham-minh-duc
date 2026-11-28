@@ -57,7 +57,7 @@ end;
 
 procedure InitializeWizard;
 begin
-  ProgressPage := CreateMarqueeProgressPage('Đang cài đặt hoặc cập nhật',
+  ProgressPage := CreateOutputMarqueeProgressPage('Đang cài đặt hoặc cập nhật',
     'Hãy đợi bộ cài hoàn thành các bước trên máy chủ.');
   ProgressPage.SetText('Đang giải nén và chạy bộ cài Phòng khám Minh Đức.',
     'Khi cửa sổ PowerShell hiện câu hỏi, hãy trả lời trong cửa sổ đó.');
@@ -71,8 +71,11 @@ begin
   Result := '';
   TempDir := ExpandConstant('{tmp}');
   LogDir := JournalPath;
-  ProgressPage.Show;
+  if not WizardSilent then
+    ProgressPage.Show;
   try
+    if not WizardSilent then
+      ProgressPage.Animate;
     try
       ExtractTemporaryFile('ChayCaiDat.ps1');
       ExtractTemporaryFile('minhduc-payload.zip');
@@ -108,7 +111,8 @@ begin
       Result := Result + #13#10 + 'Gửi nhật ký trong ' + LogDir +
         ' cho người hỗ trợ. Nhật ký bộ cài Inno Setup nằm trong %TEMP%.';
   finally
-    ProgressPage.Hide;
+    if not WizardSilent then
+      ProgressPage.Hide;
   end;
 end;
 
