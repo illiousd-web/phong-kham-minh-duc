@@ -28,4 +28,4 @@ Chưa ấn định. Chỉ cài khi phần mềm làm xong, chạy ổn trên má
 
 ## Quyết định đã chốt
 - Chỉ mục CSDL cho H3 (`visits(created_at)`, phục vụ phần lọc lượt khám theo ngày còn quét toàn bảng sau PR #70) và H4 (`payments(visit_id)`): **đồng ý**, với điều kiện
-  làm bằng migration riêng, chạy thử trên máy test trước, không đụng dữ liệu cũ.
+  làm bằng migration riêng, chạy thử trên máy test trước (máy test = máy ảo GitHub CI, anh Tuấn xác nhận 28/11/2026), không đụng dữ liệu cũ.
