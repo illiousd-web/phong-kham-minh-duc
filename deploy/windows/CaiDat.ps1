@@ -5,6 +5,7 @@
 param(
     [switch]$KhongHoi,                     # chạy không hỏi (kiểm thử tự động)
     [switch]$ChapNhanIPDong,               # đã đặt giữ IP trên modem dù máy dùng DHCP
+    [switch]$GoiExe,
     [ValidateSet('Hoi', 'Doi', 'Giu')][string]$PageFile = 'Hoi',
     [string]$OSaoLuuNgoai = '',            # ví dụ E: — khai báo ổ USB/ổ ngoài
     [string]$ThuMucMa = 'C:\MinhDuc',
@@ -29,6 +30,11 @@ $Names = Get-MinhDucNames
 $Pins = Get-MinhDucPins
 $P = Get-MinhDucPaths -Code $ThuMucMa -Data $ThuMucDuLieu
 $SourceRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$exeCopyExclusions = @()
+if ($GoiExe) {
+    $exeCopyExclusions = @('du_lieu', 'attachments', 'uploads', 'exports',
+        '/XF', '.env', '.env.*', '*.env', '*.sqlite*', '*.db*', '*.mdbackup', '*.dump', '*.key', '*.pem', '*.pfx', '*.p12')
+}
 $Tong = 13
 $CanKhoiDongLai = $false
 
@@ -158,8 +164,8 @@ function Step-ChepMa {
     Write-Buoc "Bước 4/${Tong}: Chép mã vào $($P.Code), tạo môi trường Python và cài thư viện"
     if ($SourceRoot.TrimEnd('\') -ne $P.Code.TrimEnd('\')) {
         New-Item -ItemType Directory -Force -Path $P.Code | Out-Null
-        $r = Invoke-Native -FilePath 'robocopy.exe' -Quiet -OkCodes @(0, 1, 2, 3, 4, 5, 6, 7) -Arguments @($SourceRoot, $P.Code, '/MIR', '/R:2', '/W:2',
-            '/XD', '.venv', '.venv-cu', '.git', '__pycache__', 'test_evidence', 'data', 'backups', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+        $r = Invoke-Native -FilePath 'robocopy.exe' -Quiet -OkCodes @(0, 1, 2, 3, 4, 5, 6, 7) -Arguments (@($SourceRoot, $P.Code, '/MIR', '/R:2', '/W:2', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
+            '/XD', '.venv', '.venv-cu', '.git', '__pycache__', 'test_evidence', 'data', 'backups') + $exeCopyExclusions)
         if (-not $r.Ok) { Stop-CaiDat 'Không chép được mã nguồn.' $r.Output 11 }
         Write-Dat "Đã chép mã từ $SourceRoot."
     } else { Write-Dat 'Đang chạy từ chính thư mục cài đặt, không cần chép.' }

@@ -6,6 +6,7 @@
 param(
     [string]$TepZip = '',
     [switch]$KhongHoi,
+    [switch]$GoiExe,
     [string]$ThuMucMa = 'C:\MinhDuc',
     [string]$ThuMucDuLieu = 'C:\ProgramData\MinhDuc'
 )
@@ -22,6 +23,11 @@ Import-Module (Join-Path $PSScriptRoot 'MinhDuc.Install.psm1') -Force -DisableNa
 $Names = Get-MinhDucNames
 $ThuMucMa = [IO.Path]::GetFullPath($ThuMucMa)
 $P = Get-MinhDucPaths -Code $ThuMucMa -Data $ThuMucDuLieu
+$exeCopyExclusions = @()
+if ($GoiExe) {
+    $exeCopyExclusions = @('du_lieu', 'attachments', 'uploads', 'exports',
+        '/XF', '.env', '.env.*', '*.env', '*.sqlite*', '*.db*', '*.mdbackup', '*.dump', '*.key', '*.pem', '*.pfx', '*.p12')
+}
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $OldCode = Join-Path $P.Updates ('ma-cu-' + $Stamp)
 $NewDir = Join-Path $P.Updates ('moi-' + $Stamp)
@@ -124,7 +130,7 @@ function Invoke-QuayVe {
             if ($State.code_replaced) {
                 if (-not (Test-Path -LiteralPath $OldCode -PathType Container)) { throw 'Thiếu thư mục mã nguồn cũ.' }
                 $r = Invoke-MinhDucAccessRetry -Action {
-                    Invoke-Native -FilePath 'robocopy.exe' -Quiet -OkCodes @(0, 1, 2, 3, 4, 5, 6, 7) -Arguments @($OldCode, $P.Code, '/MIR', '/R:0', '/W:0', '/XD', '.venv', '.venv-cu', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                    Invoke-Native -FilePath 'robocopy.exe' -Quiet -OkCodes @(0, 1, 2, 3, 4, 5, 6, 7) -Arguments (@($OldCode, $P.Code, '/MIR', '/R:0', '/W:0', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', '.venv', '.venv-cu') + $exeCopyExclusions)
                 } -RetryResult { param($result) $result.Code -ge 8 }
                 if (-not $r.Ok) { throw ('Chép trả mã nguồn thất bại, mã ' + $r.Code) }
                 foreach ($file in Get-ChildItem -LiteralPath $OldCode -Recurse -File -Force -ErrorAction Stop) {
@@ -317,14 +323,15 @@ try {
     }
 
     Write-Buoc 'Bước 5/8: Thay mã nguồn'
-    $r = Invoke-Native -FilePath 'robocopy.exe' -Quiet -OkCodes @(0, 1, 2, 3, 4, 5, 6, 7) -Arguments @($P.Code, $OldCode, '/MIR', '/R:2', '/W:2', '/XD', '.venv', '.venv-cu', '__pycache__', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+    $r = Invoke-Native -FilePath 'robocopy.exe' -Quiet -OkCodes @(0, 1, 2, 3, 4, 5, 6, 7) -Arguments (@($P.Code, $OldCode, '/MIR', '/R:2', '/W:2', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', '.venv', '.venv-cu', '__pycache__') + $exeCopyExclusions)
     if (-not $r.Ok) { throw 'Không sao chép được mã cũ để dự phòng.' }
     Set-MinhDucUpdatePhase -Window $window -Phase da_doi_du_lieu
     if (Test-Path -LiteralPath $OldVenv) { Remove-Item -LiteralPath $OldVenv -Recurse -Force -ErrorAction Stop }
     Rename-Item -LiteralPath $P.Venv -NewName '.venv-cu' -ErrorAction Stop
     $State.venv_moved = $true
     $State.code_replaced = $true
-    $r = Invoke-Native -FilePath 'robocopy.exe' -Quiet -OkCodes @(0, 1, 2, 3, 4, 5, 6, 7) -Arguments @($newRoot, $P.Code, '/MIR', '/R:2', '/W:2', '/XD', '.venv', '.venv-cu', '.git', '__pycache__', 'test_evidence', 'data', 'backups', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+    $r = Invoke-Native -FilePath 'robocopy.exe' -Quiet -OkCodes @(0, 1, 2, 3, 4, 5, 6, 7) -Arguments (@($newRoot, $P.Code, '/MIR', '/R:2', '/W:2', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
+        '/XD', '.venv', '.venv-cu', '.git', '__pycache__', 'test_evidence', 'data', 'backups') + $exeCopyExclusions)
     if (-not $r.Ok) { throw 'Không chép được mã mới.' }
     Copy-D0PublicCatalogs -SourceRoot $newRoot -DestinationRoot $P.Code
     Copy-S2dPublicTemplate -SourceRoot $newRoot -DestinationRoot $P.Code
