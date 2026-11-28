@@ -505,7 +505,10 @@ def check_login_after_password_reset(admin, anon, db):
 
         def execute(self, sql, params=()):
             nonlocal reset_at_insert
-            if sql.startswith('INSERT INTO sessions') and not reset_at_insert:
+            # LAN (sau rà #72): đoạn tạo phiên xếp hàng khóa ghi toàn cục, nên đặt lại mật khẩu chỉ
+            # còn chen được ngay TRƯỚC khi đăng nhập lấy khóa đó. SQLite: ngay trước câu tạo phiên.
+            point = 'SELECT pg_try_advisory_xact_lock' if LAN else 'INSERT INTO sessions'
+            if sql.startswith(point) and not reset_at_insert:
                 reset_at_insert = True
                 if LAN:
                     checked(admin.post(f'/api/accounts/{uid}/password', json={'password': new_password}))
