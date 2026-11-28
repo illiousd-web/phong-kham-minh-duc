@@ -60,6 +60,10 @@ if ((Get-Service -Name 'postgresql-x64-17').Status -ne 'Running') { throw 'Unins
 foreach ($file in $hashes) {
     if ((Get-FileHash -LiteralPath $file.Path).Hash -ne $file.Hash) { throw "Uninstaller changed data: $($file.Path)" }
 }
+# The uninstaller removed scripts/install_env.py from C:\MinhDuc. Use the CI
+# checkout for that helper while querying the same live PostgreSQL database.
+$env:MINHDUC_CODE = $env:GITHUB_WORKSPACE
 $databaseAfter = & $py .github\scripts\windows_e2e.py count | Select-Object -Last 1
-if ($LASTEXITCODE -or $databaseAfter -ne $databaseBefore) { throw 'Uninstaller changed the live PostgreSQL database' }
+if ($LASTEXITCODE -or -not $databaseAfter) { throw 'Could not read the live PostgreSQL database after uninstall' }
+if ($databaseAfter -ne $databaseBefore) { throw 'Uninstaller changed the live PostgreSQL database' }
 Write-Output 'PASS: uninstalled program and both links; preserved live PostgreSQL, clinic files and encrypted backups'
