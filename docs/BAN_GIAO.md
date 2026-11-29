@@ -1,0 +1,109 @@
+# Gói bàn giao — đưa phần mềm Minh Đức vào dùng thật
+
+Tài liệu cho **người cài và bảo trì (anh Tuấn)**. In ra giấy, tích từng ô. Không cần gõ lệnh.
+Bối cảnh máy móc và các quyết định đã chốt: [BOI_CANH_TRIEN_KHAI.md](BOI_CANH_TRIEN_KHAI.md).
+
+Tài liệu này **không thay** các hướng dẫn chi tiết. Nó gom thứ tự việc và chỉ tới đúng hướng dẫn:
+- Cài bằng `.exe`, cập nhật, gỡ, sau mất điện: [HUONG_DAN_CAI_DAT_WINDOWS.md](../HUONG_DAN_CAI_DAT_WINDOWS.md)
+- Chuẩn bị máy, máy trạm Windows 7, xử lý lỗi, nghiệm thu sau cài: [CAI_DAT_TUNG_BUOC.md](CAI_DAT_TUNG_BUOC.md)
+- Dùng phần mềm theo từng vai trò: [HUONG_DAN_SU_DUNG.md](HUONG_DAN_SU_DUNG.md)
+
+---
+
+## 1. Chỉ cài thật khi đủ cả 4 điều kiện
+
+- [ ] Các đợt sửa còn lại (R2b) đã merge, CI xanh hết.
+- [ ] Đã thử một buổi với người dùng thật trên bản demo: 1 bác sĩ, 1 lễ tân, 1 dược, 1 thu ngân, có máy Windows 7.
+- [ ] Đã chuẩn bị đủ dữ liệu thật ở mục 2.
+- [ ] Chọn được một ngày vắng khách (ví dụ chiều Chủ nhật), có ít nhất 3 tiếng.
+
+Thiếu một điều kiện thì **dời ngày**, không cài thử trên máy chủ thật.
+
+---
+
+## 2. Chuẩn bị trước ngày cài (làm trên giấy hoặc Excel)
+
+- [ ] **Giữ IP máy chủ** trên modem (DHCP Reservation). Cách làm: mục 1 của CAI_DAT_TUNG_BUOC.
+- [ ] **USB riêng** để cất khóa sao lưu `backup.key` và khóa chứng chỉ `ca.key`. Cất USB tách khỏi máy chủ.
+- [ ] **Thông tin phòng khám** in trên phiếu: tên, cơ quan chủ quản, địa chỉ, điện thoại, email.
+- [ ] **Danh sách nhân viên**: họ tên, tên đăng nhập, vai trò (lễ tân, bác sĩ, kỹ thuật viên, điều dưỡng, dược, thu ngân, quản lý, quản trị). Người kiêm hai việc ghi cả hai vai. Chỉ **một** người giữ vai Quản lý.
+- [ ] **Ảnh chữ ký** của từng người ký phiếu (Phan Văn Hà, BSCKI Hà Hữu Thiện, Mai Thị Thu Hạnh…): ảnh PNG hoặc JPG, nền trắng, dưới 300 KB.
+- [ ] **Bảng giá dịch vụ** điền theo mẫu `BANG_GIA.xlsx`: tên, nhóm (Khám, Xét nghiệm, Siêu âm, X-quang, Điện tim, Thủ thuật), giá. Dịch vụ do thu ngân tự nhập giá thì **để trống** ô giá, không ghi 0.
+- [ ] **Danh mục thuốc**: tên, hàm lượng, đơn vị bán, đơn vị quy đổi (ví dụ vỉ = 10 viên), giá bán.
+- [ ] **Tồn kho đầu** theo **từng lô**, đếm thực tế vào ngày cài: thuốc, số lô, hạn dùng, số lượng, giá nhập, VAT, nhà cung cấp, số và ngày hóa đơn.
+
+---
+
+## 3. Ngày cài — danh sách kiểm (in trang này)
+
+| # | Việc | Ghi chú | Xong |
+|---|---|---|---|
+| 1 | Tải `.exe` mới nhất theo đường dẫn người hỗ trợ gửi | Giải nén ZIP | [ ] |
+| 2 | Chạy `CaiDat_PhongKhamMinhDuc.exe` trên máy chủ | Cảnh báo xanh: **More info → Run anyway**. Hỏi quyền: **Yes** | [ ] |
+| 3 | Chờ đến khi cửa sổ báo **HOÀN TẤT** | 15–30 phút, không tắt cửa sổ | [ ] |
+| 4 | Ghi ra giấy: địa chỉ `https://IP:8443` và **8 ký tự vân tay** | | [ ] |
+| 5 | Chép `backup.key` (và `ca.key`) sang USB, cất USB đi | Bắt buộc | [ ] |
+| 6 | Bấm biểu tượng **Phòng khám Minh Đức** trên màn hình, đăng nhập quản trị | | [ ] |
+| 7 | Chạy `KIEM_TRA.bat`, đọc kết quả | Máy mới cài: *Sao lưu* báo "mới có 1 bản" là bình thường | [ ] |
+| 8 | Cài từng máy trạm bằng `CAI_MAY_TRAM.bat`, kiểm vân tay khớp | Mục 4 và 4a của CAI_DAT_TUNG_BUOC | [ ] |
+| 9 | Nhập dữ liệu thật **theo đúng thứ tự ở mục 4** | | [ ] |
+| 10 | Mỗi vai đăng nhập thử bằng tài khoản của mình | Đổi mật khẩu bằng nút **Đổi mật khẩu** | [ ] |
+| 11 | In thử: tạo lượt cho bệnh nhân tên "THỬ – HỦY", bác sĩ in một phiếu có chữ ký, rồi quản lý **hủy lượt** | **Không thu tiền, không cấp thuốc** trên lượt thử: phiếu thu và xuất kho không xóa được | [ ] |
+| 12 | Tắt hẳn máy chủ rồi bật lại, **không** đăng nhập Windows; từ máy trạm vẫn mở được phần mềm | Thử luôn việc tự kiểm tra sau khi bật máy | [ ] |
+| 13 | Để máy chủ bật qua **20:00** để sao lưu tự chạy | | [ ] |
+| 14 | Sáng hôm sau chạy lại `KIEM_TRA.bat`, gửi tệp báo cáo cho người hỗ trợ | | [ ] |
+
+Sau 3 đêm, làm tiếp danh sách nghiệm thu ở mục 9 của CAI_DAT_TUNG_BUOC.
+
+---
+
+## 4. Thứ tự nhập dữ liệu thật
+
+Theo đúng thứ tự này, vì việc sau dùng kết quả của việc trước.
+
+1. **Cài đặt → Thông tin phòng khám** (quản trị). Phiếu in lấy thông tin từ đây.
+2. **Quản trị → Tài khoản**: tạo từng nhân viên, đánh dấu đúng vai. Không dùng chung tài khoản.
+3. **Cài đặt → Ảnh chữ ký**: chọn đúng tài khoản rồi tải ảnh.
+4. **Quản lý → Nhập bảng giá**: tải tệp Excel, bấm **Xem trước**, sửa hết dòng **LỖI**, rồi mới **Xác nhận**.
+5. **Quản lý → Danh mục**: thêm thuốc, đơn vị quy đổi, giá bán.
+6. **Nhà thuốc → Kho thuốc → Nhập lô**: nhập **tồn đầu** từng lô, có giá nhập và hóa đơn. Lô đã hết hạn **không** nhập (phần mềm chặn).
+7. **Cài đặt → các công tắc**: để mặc định, trừ khi phòng khám đã quyết khác (ứng trước tiền đang tắt, thuốc kiểm soát đang bật).
+
+Xong bước 6, mở **Quản lý → Báo cáo**, xem tồn kho. Đối chiếu với bảng đếm thực tế ở mục 2 trước khi mở cửa đón bệnh nhân.
+
+---
+
+## 5. Tuần đầu: chạy song song với sổ giấy
+
+- Giữ **sổ giấy và cách thu tiền cũ** song song trong **1 tuần**.
+- Cuối mỗi ngày, quản lý mở **Báo cáo** và đối chiếu:
+  - **Sổ thu tiền** với tiền mặt thực thu;
+  - **tồn kho** của 5 thuốc bán chạy với đếm thực tế.
+- Ghi số lệch (nếu có) vào sổ, gửi người hỗ trợ ngay trong ngày.
+- **Bỏ sổ giấy** khi đủ **5 ngày làm việc liền không lệch tiền và không lệch kho**.
+
+---
+
+## 6. Khi có sự cố nặng (đường lùi)
+
+- **Không gỡ cài, không xóa thư mục, không cài lại** khi chưa hỏi người hỗ trợ. Gỡ cài vẫn giữ dữ liệu, nhưng không giải quyết được lỗi.
+- Trong lúc chờ: quay về **sổ giấy** (tuần đầu vẫn đang chạy song song nên không gián đoạn việc khám).
+- Chạy `KIEM_TRA.bat`, gửi tệp báo cáo và thư mục `C:\ProgramData\MinhDuc\nhatky` cho người hỗ trợ.
+- Mất điện: bật máy lại, làm theo mục **Sau khi mất điện** của HUONG_DAN_CAI_DAT_WINDOWS.
+- Cập nhật lỗi: bộ cập nhật **tự quay về bản cũ** và khôi phục dữ liệu như trước khi cập nhật.
+
+---
+
+## 7. Lưu ý về dung lượng máy chủ
+
+- **Không chép ảnh DICOM, ảnh X-quang, thư mục ảnh của máy chụp lên máy chủ.** Ảnh vẫn lưu trên máy siêu âm và máy X-quang như hiện nay. Ổ SSD 256 GB của máy chủ dành cho cơ sở dữ liệu và **14 bản sao lưu**.
+- Không cài thêm phần mềm khác lên máy chủ. Không tắt Defender hay tường lửa.
+- **Không có bản sao lưu ngoài máy chủ** (quyết định của phòng khám): nếu máy chủ hỏng hoặc bị mất thì mất toàn bộ dữ liệu. Nếu muốn giảm rủi ro này, cách rẻ nhất là thêm một ổ USB sao lưu định kỳ; cần quyết định riêng.
+
+---
+
+## 8. Việc của nhóm sau khi nghiệm thu xong
+
+Khi anh Tuấn chốt **nghiệm thu, dùng thật**, nhóm làm một PR nhỏ:
+- bỏ dòng "Bản thử nghiệm. Chỉ nhập dữ liệu giả lập" trong HUONG_DAN_SU_DUNG.md và CAI_DAT_TUNG_BUOC.md;
+- ghi ngày dùng thật, phiên bản đã cài vào BOI_CANH_TRIEN_KHAI.md.
