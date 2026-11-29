@@ -385,6 +385,26 @@ jobs:
         run: |
           & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py measure-price-import
           if ($LASTEXITCODE) { throw 'R2b: kiem tra ket qua do nhap bang gia' }
+      - name: R2b — đo tài nguyên với 10 phiên trình duyệt và một bản sao lưu
+        id: r2b-resources
+        run: |
+          $py = 'C:\MinhDuc\.venv\Scripts\python.exe'
+          & $py -m pip install -r requirements-test.lock
+          if ($LASTEXITCODE) { throw 'R2b: test dependencies' }
+          & $py -m playwright install chromium
+          if ($LASTEXITCODE) { throw 'R2b: Chromium' }
+          $servicePid = (Get-CimInstance Win32_Service -Filter "Name='MinhDuc'").ProcessId
+          $postgresPid = (Get-CimInstance Win32_Service -Filter "Name='postgresql-x64-17'").ProcessId
+          $cpu = ((Get-CimInstance Win32_Processor).Name | Select-Object -Unique) -join ', '
+          & $py .github\scripts\windows_resource_e2e.py --service-pid $servicePid --postgres-pid $postgresPid --cpu "$cpu" --output test_evidence/r2b/windows-resources.json
+          if ($LASTEXITCODE) { throw 'R2b: resource-light measurement failed' }
+      - uses: actions/upload-artifact@v4
+        if: steps.r2b-resources.outcome == 'success'
+        with:
+          name: r2b-windows-resources
+          path: test_evidence/r2b/windows-resources.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Backup job, verification and restore into a separate empty database
         run: |
           $py = 'C:\MinhDuc\.venv\Scripts\python.exe'
