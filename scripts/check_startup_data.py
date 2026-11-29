@@ -22,21 +22,16 @@ PG_OPTIONS = ('-c default_transaction_read_only=on -c lock_timeout=1000 '
 READY_SECONDS = 15
 BACKUP_SECONDS = 12
 STRUCTURE_QUERY = """
-    WITH tables AS (
-        SELECT c.oid, c.reltoastrelid FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'm')
-    ), indexed_relations AS (
-        SELECT oid FROM tables
-        UNION ALL SELECT reltoastrelid FROM tables WHERE reltoastrelid <> 0
-    )
     SELECT EXISTS (
-        SELECT FROM tables t, {amcheck}.verify_heapam(t.oid, on_error_stop => true, check_toast => true)
+        SELECT FROM pg_class c JOIN pg_am a ON a.oid = c.relam,
+            LATERAL {amcheck}.verify_heapam(c.oid, on_error_stop => true, check_toast => true)
+        WHERE a.amname = 'heap' AND c.relkind IN ('r', 'S', 'm', 't') AND c.relpersistence <> 't'
     ), (
         SELECT count({amcheck}.bt_index_check(i.indexrelid, false))
-        FROM indexed_relations r JOIN pg_index i ON i.indrelid = r.oid
+        FROM pg_index i
         JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_am a ON a.oid = c.relam
-        WHERE a.amname = 'btree' AND c.relkind = 'i' AND i.indisvalid AND i.indisready AND i.indislive
+        WHERE a.amname = 'btree' AND c.relkind = 'i' AND c.relpersistence <> 't'
+          AND i.indisvalid AND i.indisready AND i.indislive
     )
 """
 STOCK_QUERY = """
