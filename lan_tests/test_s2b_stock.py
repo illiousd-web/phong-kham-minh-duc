@@ -44,6 +44,12 @@ def test_s2b_lot_quantity_ceiling(clients):
         check_lot_quantity_ceiling(clients, db, owner)
 
 
+def test_receipt_retry_after_expiry(clients, monkeypatch):
+    from tests.s2b_cases import check_receipt_retry_after_expiry
+    with owner_sessions(clients)() as owner:
+        check_receipt_retry_after_expiry(clients, db, owner, monkeypatch)
+
+
 @pytest.mark.parametrize('quantities', [[1], [1, 1], [4]])
 def test_reprice_denied_after_approved_return_with_zero_credit(clients, visit, quantities):
     with owner_sessions(clients)() as owner:

@@ -70,6 +70,12 @@ def test_t4_resent_stock_documents_are_not_duplicated():
         check_missing_request_key_rejected(clients, owner)
 
 
+def test_receipt_retry_after_expiry(monkeypatch):
+    from tests.s2b_cases import check_receipt_retry_after_expiry
+    clients = actors()
+    with owner_sessions(clients)() as owner:
+        check_receipt_retry_after_expiry(clients, db, owner, monkeypatch)
+
 
 def test_h2_stock_report_reads_period_only_with_same_results():
     from tests.h2_cases import check_stock_report_reads_period_only

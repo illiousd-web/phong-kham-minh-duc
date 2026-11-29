@@ -33,6 +33,12 @@ def test_sqlite_022_indexes_up_down_keep_data(tmp_path):
         assert c.execute('SELECT 1 FROM schema_migrations WHERE version=22').fetchone()
         assert 'idx_visits_created_at' in plan(c, by_day, ('2026-11-01', '2026-11-02'))
         assert 'idx_payments_visit' in plan(c, by_visit, (1,))
+        # Bộ lọc kỳ thật của báo cáo (H1/H2) phải dùng được chỉ mục H3, không quét toàn bảng
+        # (rà #77: bọc TRIM quanh cột làm mất chỉ mục).
+        from app.stock import text_bounds
+        bounds, bound_args = text_bounds('created_at', '2026-11-01', '2026-11-30')
+        report_plan = plan(c, 'SELECT id FROM visits WHERE ' + bounds, bound_args)
+        assert 'idx_visits_created_at' in report_plan and 'SCAN visits' not in report_plan, report_plan
         assert old_snapshot(c) == before  # không đổi dòng dữ liệu nào
 
         with pytest.raises(ValueError, match='quay lui migration 022'):

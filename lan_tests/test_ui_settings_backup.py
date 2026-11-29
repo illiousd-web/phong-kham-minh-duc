@@ -4,6 +4,8 @@ import logging
 import os
 import secrets
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -24,6 +26,56 @@ def _new_db():
 def _drop(name):
     with psycopg.connect(URL, autocommit=True) as c:
         c.execute(sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(name)))
+
+
+def test_restore_cli_reinstalls_amcheck_or_warns_for_database_owner(tmp_path, visit):
+    from scripts.backup_lan import backup, generate_key
+    from scripts.check_startup_data import check_structure, wait_ready
+
+    schema = 'kiem tra r2a'
+    role = 'restore_' + secrets.token_hex(6)
+    password = secrets.token_hex(16)
+    key = tmp_path / 'key'
+    generate_key(key)
+    targets = []
+    with psycopg.connect(URL) as c:
+        c.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
+        c.execute(sql.SQL('CREATE EXTENSION amcheck SCHEMA {}').format(sql.Identifier(schema)))
+        c.execute(sql.SQL('CREATE ROLE {} LOGIN PASSWORD {}').format(sql.Identifier(role), sql.Literal(password)))
+    try:
+        archive = backup(tmp_path / 'backups', key)
+        for privileged in (True, False):
+            name, target = _new_db()
+            targets.append(name)
+            if not privileged:
+                with psycopg.connect(URL) as c:
+                    c.execute(sql.SQL('ALTER DATABASE {} OWNER TO {}').format(sql.Identifier(name), sql.Identifier(role)))
+                parts = urlsplit(target)
+                target = urlunsplit(parts._replace(netloc=f'{role}:{password}@{parts.hostname}:{parts.port or 5432}'))
+            uploads = tmp_path / name / 'attachments'
+            result = subprocess.run([sys.executable, '-m', 'scripts.backup_lan', 'restore', '--key', str(key),
+                                     '--file', str(archive), '--target-uploads', str(uploads)],
+                                    env={**os.environ, 'CLINIC_RESTORE_DATABASE_URL': target, 'PYTHONUTF8': '1'},
+                                    capture_output=True, encoding='utf-8')
+            assert result.returncode == 0, result.stderr
+            assert uploads.is_dir()
+            assert wait_ready(target) == (schema if privileged else None)
+            if privileged:
+                assert 'amcheck' not in result.stderr
+                assert check_structure(target, schema)
+            else:
+                assert 'Tài khoản khôi phục không có quyền bật amcheck.' in result.stderr
+            with psycopg.connect(target) as c:
+                assert c.execute('SELECT id FROM visits WHERE id=%s', (visit,)).fetchone() == (visit,)
+                assert c.execute('SELECT count(*) FROM sessions').fetchone() == (0,)
+                assert c.execute("SELECT 1 FROM audit_log WHERE event='backup_restored'").fetchone()
+    finally:
+        for name in targets:
+            _drop(name)
+        with psycopg.connect(URL) as c:
+            c.execute('DROP EXTENSION amcheck')
+            c.execute(sql.SQL('DROP SCHEMA {}').format(sql.Identifier(schema)))
+            c.execute(sql.SQL('DROP ROLE {}').format(sql.Identifier(role)))
 
 
 def test_backup_restore_keeps_ui_settings_and_defaults_on_bad_file(tmp_path, clients, caplog, monkeypatch):

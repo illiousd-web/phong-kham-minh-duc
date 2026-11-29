@@ -62,6 +62,45 @@ def test_ready_and_check_structure_read_only(stock_db):
     assert check_structure(stock_db, schema)
 
 
+@pytest.mark.parametrize('target', ['catalog', 'other-schema', 'toast', 'toast-index'])
+def test_structure_checks_relations_outside_public(stock_db, target):
+    with psycopg.connect(stock_db) as con:
+        con.execute('CREATE SCHEMA r2a; CREATE TABLE r2a.payload (body text)')
+        toast, toast_index = con.execute('''
+            SELECT t.reltoastrelid, i.indexrelid FROM pg_class t
+            JOIN pg_index i ON i.indrelid = t.reltoastrelid WHERE t.oid = 'r2a.payload'::regclass
+        ''').fetchone()
+        catalog, payload = con.execute("SELECT 'pg_catalog.pg_class'::regclass::oid, 'r2a.payload'::regclass::oid").fetchone()
+        heap = {'catalog': catalog, 'other-schema': payload, 'toast': toast}.get(target, 0)
+        btree = toast_index if target == 'toast-index' else 0
+        # Móc kiểm thử báo lỗi ở đúng quan hệ được chọn, không làm hỏng trang dữ liệu.
+        con.execute(sql.SQL('''
+            CREATE FUNCTION r2a.verify_heapam(relation regclass, on_error_stop boolean, check_toast boolean)
+            RETURNS SETOF text LANGUAGE plpgsql AS $$
+            BEGIN
+                ASSERT current_setting('transaction_read_only') = 'on';
+                IF relation = {heap}::oid THEN
+                    RETURN NEXT 'Lỗi cấu trúc giả lập';
+                END IF;
+            END $$;
+            CREATE FUNCTION r2a.bt_index_check(relation regclass, heapallindexed boolean)
+            RETURNS void LANGUAGE plpgsql AS $$
+            BEGIN
+                ASSERT current_setting('transaction_read_only') = 'on';
+                IF relation = {btree}::oid THEN
+                    RAISE EXCEPTION 'Lỗi chỉ mục TOAST giả lập' USING ERRCODE = 'XX001';
+                END IF;
+            END $$
+        ''').format(heap=sql.Literal(heap), btree=sql.Literal(btree)))
+
+    assert check_structure(stock_db, 'pg_catalog')
+    if btree:
+        with pytest.raises(psycopg.errors.DataCorrupted, match='Lỗi chỉ mục TOAST giả lập'):
+            check_structure(stock_db, 'r2a')
+    else:
+        assert not check_structure(stock_db, 'r2a')
+
+
 def test_missing_amcheck_still_reconciles_stock(stock_db, tmp_path):
     with psycopg.connect(stock_db) as con:
         con.execute('DROP EXTENSION IF EXISTS amcheck')
