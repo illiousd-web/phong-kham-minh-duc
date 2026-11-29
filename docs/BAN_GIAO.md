@@ -79,8 +79,12 @@ Xong bước 6, mở **Quản lý → Báo cáo**, xem tồn kho. Đối chiếu
 - Cuối mỗi ngày, quản lý mở **Báo cáo** và đối chiếu:
   - menu **Báo cáo quản lý → Sổ thu tiền** với tiền mặt thực thu;
   - **Quản lý → Báo cáo**, phần tồn kho của 5 thuốc bán chạy, với đếm thực tế.
-- Ghi số lệch (nếu có) vào sổ, gửi người hỗ trợ ngay trong ngày.
-- **Bỏ sổ giấy** khi đủ **5 ngày làm việc liền không lệch tiền và không lệch kho**.
+- Ghi mọi số lệch vào sổ, kể cả lệch nhỏ, để thấy được lệch nhỏ có cộng dồn hay không.
+- **Lệch nhỏ, không tính là lệch:** lệch tiền **dưới 10.000 đồng**; hoặc lệch kho **1 đơn vị** của một thuốc (1 viên hoặc 1 hộp, tùy đơn vị của thuốc đó).
+- **Tính là lệch:** lệch tiền **từ 10.000 đồng trở lên**; hoặc lệch kho **từ 2 đơn vị trở lên**. Gửi người hỗ trợ ngay trong ngày, và **đếm lại số ngày từ 0**.
+- **Bỏ sổ giấy** khi đủ **3 ngày làm việc liền** không có lệch nào được tính là lệch.
+
+(Chủ dự án chốt tiêu chí này ngày 29/11/2026.)
 
 ---
 
