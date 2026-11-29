@@ -65,7 +65,7 @@ function t(rows,headers){return `<div class="tablebox"><table class="table"><the
 function role(){return selectedRole||auth?.user.roles.find(r=>menus[r])||'reception'}
 const cap=r=>!!auth?.user.roles.includes(r);
 // Nhãn tiếng Việt cho mã trạng thái lưu trong CSDL; không để mã tiếng Anh lọt ra màn hình.
-const LABEL={ksk_contract_status:'Đổi trạng thái hợp đồng KSK',ksk_contract:'Hợp đồng KSK',ksk_group:'Đoàn khám sức khỏe',ksk_roster_imported:'Nhập danh sách đoàn',ksk_admitted:'Tiếp nhận đoàn khám',restricted:'Theo phân quyền',requested:'Chờ bác sĩ duyệt chỉ định',waiting_results:'Chờ kết quả',returned:'Đã trả thuốc',partially_returned:'Đã trả một phần',not_prescribed:'Chưa kê đơn',not_dispensed:'Chưa cấp thuốc',waiting:'Chờ khám',in_progress:'Đang khám',completed:'Đã hoàn tất',dispensed:'Đã cấp phát',done:'Đã khám xong',cancelled:'Đã hủy',booked:'Đã đặt lịch',arrived:'Đã đến khám',
+const LABEL={ksk_contract_status:'Đổi trạng thái hợp đồng KSK',ksk_contract:'Hợp đồng KSK',ksk_group:'Đoàn khám sức khỏe',ksk_roster_imported:'Nhập danh sách đoàn',ksk_member_added:'Thêm người vào đoàn KSK',ksk_member_removed:'Bỏ người khỏi đoàn KSK',ksk_member:'Người khám đoàn',ksk_admitted:'Tiếp nhận đoàn khám',restricted:'Theo phân quyền',requested:'Chờ bác sĩ duyệt chỉ định',waiting_results:'Chờ kết quả',returned:'Đã trả thuốc',partially_returned:'Đã trả một phần',not_prescribed:'Chưa kê đơn',not_dispensed:'Chưa cấp thuốc',waiting:'Chờ khám',in_progress:'Đang khám',completed:'Đã hoàn tất',dispensed:'Đã cấp phát',done:'Đã khám xong',cancelled:'Đã hủy',booked:'Đã đặt lịch',arrived:'Đã đến khám',
  ordered:'Chờ thực hiện',pending_review:'Chờ duyệt kết quả',approved:'Đã duyệt',draft:'Đơn nháp',pending:'Chờ quản lý duyệt',rejected:'Bị từ chối',
  clinic_profile_changed:'Đổi thông tin phòng khám',user_signature_changed:'Đổi ảnh chữ ký',clinic_profile:'Thông tin phòng khám',manual_price_entered:'Nhập giá khoản phải thu',manual_price_change_requested:'Đề nghị sửa giá nhập tay',manual_price_change_approved:'Duyệt sửa giá nhập tay',manual_price_change_rejected:'Từ chối sửa giá nhập tay',charge:'Khoản phải thu',procedure:'Thủ thuật',unpriced:'CHƯA CÓ GIÁ',consultation:'Khám',service:'Dịch vụ',service_import:'Lần nhập bảng giá',service_price_imported:'Đổi giá từ Excel',service_prices_imported:'Nhập bảng giá từ Excel',
  lab:'Xét nghiệm',ultrasound:'Siêu âm',xray:'X-quang',ecg:'Điện tim',cash:'Tiền mặt',transfer:'Chuyển khoản',discount:'Giảm phí',refund:'Hoàn tiền'};
@@ -867,12 +867,15 @@ async function managerScreen(){
 
 // ---------- Quản trị và cài đặt ----------
 function auditDetails(entry){
- if(['ksk_contract_status','ksk_roster_imported','ksk_admitted'].includes(entry.event)){
+ if(['ksk_contract_status','ksk_roster_imported','ksk_admitted','ksk_member_added','ksk_member_removed'].includes(entry.event)){
   try{
    const data=JSON.parse(entry.details);
    if(entry.event==='ksk_contract_status'){
     const statuses={draft:'Nháp',active:'Đang thực hiện',done:'Đã xong',liquidated:'Đã thanh lý'};
     return statuses[data.from]+' → '+statuses[data.to];
+   }
+   if(entry.event==='ksk_member_added'||entry.event==='ksk_member_removed'){
+    return `Đoàn #${data.group_id}`+(data.source==='excel'?' · từ Excel':data.source==='tay'?' · nhập tay':'');
    }
    if(entry.event==='ksk_roster_imported'){
     return `${data.rows} dòng · ${data['THÊM']} thêm · ${data['TRÙNG']} trùng`;

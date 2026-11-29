@@ -422,7 +422,10 @@ def install_ksk(app, db, principal, require, audit, now, ensure_doctor):
             row = roster_preview(c, group, [{'row': 1, 'data': data.model_dump(), 'reasons': []}])['rows'][0]
             if row['status'] != 'THÊM':
                 raise HTTPException(409 if row['status'] == 'TRÙNG' else 422, '; '.join(row['reasons']))
-            return {'id': insert_member(c, group, row, now), 'differences': row['differences']}
+            member_id = insert_member(c, group, row, now)
+            audit(c, u, 'ksk_member_added', 'ksk_member', member_id,
+                  json.dumps({'group_id': group_id, 'source': 'tay'}))
+            return {'id': member_id, 'differences': row['differences']}
 
     @app.delete(prefix + '/groups/{group_id}/members/{member_id}')
     def remove_member(group_id: int, member_id: int, u=Depends(principal)):
@@ -433,6 +436,7 @@ def install_ksk(app, db, principal, require, audit, now, ensure_doctor):
                 raise HTTPException(409, 'Người đã tiếp nhận không thể bỏ khỏi danh sách')
             if not c.execute('DELETE FROM ksk_members WHERE id=? AND group_id=?', (member_id, group_id)).rowcount:
                 raise HTTPException(404, 'Không tìm thấy người trong đoàn')
+            audit(c, u, 'ksk_member_removed', 'ksk_member', member_id, json.dumps({'group_id': group_id}))
             return {'id': member_id}
 
     @app.post(prefix + '/groups/{group_id}/admit')

@@ -1,3 +1,4 @@
+import json
 """Shared SQLite and PostgreSQL contract and reception checks with synthetic data."""
 from datetime import datetime
 from io import BytesIO
@@ -146,6 +147,16 @@ def check_ksk(clients, db, doctor_id):
     member_id = id_of(operator.post(group + '/members', json=member))
     assert operator.post(group + '/members', json=member).status_code == 409
     assert ok(operator.delete(f'{group}/members/{member_id}')) == {'id': member_id}
+    # Rà #81: mọi thay đổi danh sách đoàn đều có nhật ký, ghi cùng giao dịch với thao tác.
+    with db() as c:
+        events = [(r[0], json.loads(r[1])) for r in c.execute(
+            "SELECT event,details FROM audit_log WHERE object_type='ksk_member' AND object_id=? ORDER BY id",
+            (member_id,))]
+        assert [e for e, _ in events] == ['ksk_member_added', 'ksk_member_removed']
+        assert events[0][1]['source'] == 'tay'
+        excel = [json.loads(r[0]) for r in c.execute(
+            "SELECT details FROM audit_log WHERE event='ksk_member_added' AND object_type='ksk_member'")]
+        assert sum(1 for d in excel if d['source'] == 'excel' and d['preview_id'] == preview['preview_id']) == 300
     assert operator.post(group + '/admit', json={'member_ids': [member_id]}).status_code == 422
 
     started = perf_counter()

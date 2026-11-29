@@ -228,7 +228,9 @@ def install_import(app, db, principal, require, write, audit, now):
                 raise HTTPException(409, 'Tệp hoặc dữ liệu đã thay đổi. Hãy xem trước lại')
             for row in result['rows']:
                 if row['status'] == 'THÊM':
-                    insert_member(c, group, row, now)
+                    member_id = insert_member(c, group, row, now)
+                    audit(c, u, 'ksk_member_added', 'ksk_member', member_id,
+                          json.dumps({'group_id': group['id'], 'source': 'excel', 'preview_id': expected}))
             audit(c, u, 'ksk_roster_imported', 'ksk_group', group_id,
                   json.dumps({'rows': len(rows), 'preview_id': expected, **result['counts']}, ensure_ascii=False))
             return {'added': result['counts']['THÊM'], 'duplicates': result['counts']['TRÙNG']}
