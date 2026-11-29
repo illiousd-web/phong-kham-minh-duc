@@ -250,7 +250,7 @@ def unpack_verified(source, key_path, root):
     return manifest
 
 
-def restore(source, key_path, url, uploads, settings=None):
+def restore(source, key_path, url, uploads, settings=None, *, restore_amcheck=False):
     """settings: nơi ghi ui_settings.json; mặc định <cha thư mục đính kèm đích>/caidat/,
     đúng chỗ ứng dụng đọc khi CLINIC_UPLOAD_DIR chuyển sang đích này."""
     # No in-place overwrites: operator must create a separate empty target.
@@ -290,6 +290,15 @@ def restore(source, key_path, url, uploads, settings=None):
             c.execute('DELETE FROM sessions')
             c.execute('INSERT INTO audit_log(event,object_type,created_at) VALUES(%s,%s,%s)',
                       ('backup_restored','system',datetime.now(timezone.utc).isoformat()))
+            if restore_amcheck and manifest.get('amcheck_schema'):
+                from scripts.install_db import enable_amcheck
+
+                try:
+                    enable_amcheck(url, urlsplit(url).path.lstrip('/'), manifest['amcheck_schema'])
+                except psycopg.errors.InsufficientPrivilege:
+                    print('CẢNH BÁO: Tài khoản khôi phục không có quyền bật amcheck.', file=sys.stderr)
+                except psycopg.Error:
+                    print('CẢNH BÁO: Chưa bật được amcheck. Đề nghị người hỗ trợ xem nhật ký PostgreSQL.', file=sys.stderr)
     return uploads
 
 
@@ -380,7 +389,8 @@ def main():
             print('Authenticated backup and checksums verified:',result['created_at'])
     else:
         if not args.file or not args.target_uploads:parser.error('--file and --target-uploads required')
-        restore(args.file,args.key,os.environ[args.target_url_env],args.target_uploads,args.target_settings)
+        restore(args.file,args.key,os.environ[args.target_url_env],args.target_uploads,args.target_settings,
+                restore_amcheck=True)
         print('Restored into separate empty destination; sessions revoked. Validate before switching server configuration.')
 
 
