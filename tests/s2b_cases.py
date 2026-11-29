@@ -1,6 +1,6 @@
 """S2b contracts shared by SQLite and real PostgreSQL; synthetic values only."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from io import BytesIO
 import json
 import secrets
@@ -337,6 +337,31 @@ def stock_totals(db, mid):
         moves = c.execute('''SELECT COUNT(*) AS n,COUNT(DISTINCT m.receipt_id) AS receipts,COUNT(DISTINCT m.issue_id) AS issues FROM stock_movements m
             JOIN stock_lots l ON l.id=m.stock_lot_id WHERE l.medicine_id=?''', (mid,)).fetchone()
         return quantity, (moves[0], moves[1], moves[2])
+
+
+def check_receipt_retry_after_expiry(clients, db, owner, monkeypatch):
+    from app import stock
+
+    class StockDate(date):
+        current = date(2033, 5, 20)
+
+        @classmethod
+        def today(cls):
+            return cls.current
+
+    monkeypatch.setattr(stock, 'date', StockDate)
+    mid = med(clients)
+    payload = {'medicine_id': mid, 'quantity': 10, 'lot_number': 'R2A-' + secrets.token_hex(6),
+               'expiry_date': StockDate.current.isoformat(), 'request_key': secrets.token_hex(12)}
+    first = checked(owner.post('/api/stock/receipts', json=payload), 201)
+    StockDate.current += timedelta(days=1)
+
+    replay = checked(owner.post('/api/stock/receipts', json=payload), 201)
+    assert replay == {**first, 'status': 'already_recorded'}
+    new = owner.post('/api/stock/receipts', json={**payload, 'request_key': secrets.token_hex(12)})
+    assert new.status_code == 422, new.text
+    assert new.json()['detail'] == 'Không nhận thuốc đã hết hạn'
+    assert stock_totals(db, mid) == (10, (1, 1, 0))
 
 
 def check_resent_documents_are_not_duplicated(clients, db, owner_factory):
