@@ -153,6 +153,7 @@ def check_mau03(clients, db, doctor_id, conclusion_id, passwords, *, postgres=Fa
     male = sign_section(doctor, male, 'classification', passwords['doctor'])
     male_print, male_images = pdf_text(doctor, male_url + '/pdf')
     assert male_images == 1 and 'Khám phân loại sức khỏe để đi học, đi làm' in male_print
+    assert 'đi làm thực hiện khám cận lâm sàng sau:' in ' '.join(male_print.split())
     assert all(label in male_print for label in ('Đường máu', 'Urê', 'Creatinin', 'ASAT', 'ALAT', 'XQ tim phổi thẳng'))
     assert all(label not in male_print for label in ('Tiền sử thai sản', 'Sản phụ khoa', 'cận lâm sàng thực hiện theo chỉ định'))
 
@@ -183,6 +184,10 @@ def check_mau03(clients, db, doctor_id, conclusion_id, passwords, *, postgres=Fa
     offsets = [original.index(mark) for mark in marks]
     assert offsets == sorted(offsets)
     assert original.count('Chỗ đóng dấu') == 1
+    # Rà #82: phần I in đúng cách trình bày của Mẫu 03 (huyết áp một dòng …/… mmHg).
+    flat = ' '.join(original.split())
+    assert 'Mạch: 72 lần/phút; - Huyết áp: 120/80 mmHg' in flat
+    assert 'Chiều cao: 160 cm; - Cân nặng: 56 kg; - Chỉ số BMI: 21.9' in flat
     assert image_count == len(CLINICAL) + 2
     assert all(text not in original for text in ('Kết quả nháp', 'Lời khuyên', '4×6', 'Khám phân loại sức khỏe để đi học, đi làm'))
     paper, images = pdf_text(doctor, female_url + '/pdf?paper=true')

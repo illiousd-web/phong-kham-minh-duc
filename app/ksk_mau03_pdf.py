@@ -121,8 +121,13 @@ def render(model, signatures, notices, *, paper):
         par('…… ngày …… tháng …… năm ……', center), bold('Người đề nghị khám sức khỏe', center),
         par('(Ký và ghi rõ họ, tên)', center), Spacer(1, 26)]
     story += [grid([[par(PLEDGE), pledge]], [width*.54, width*.46]), bold(HEADINGS[0].upper(), heading)]
-    physical = model['physical']
-    story += [par(pairs(physical[:3])), par(pairs(physical[3:6])), par(pairs(physical[6:]))]
+    # In đúng cách trình bày của Mẫu 03: hai trường nhập tâm thu/tâm trương in chung "Huyết áp: …/… mmHg".
+    p = dict(zip((f['key'] for f in SECTIONS['physical']), (v for _, v in model['physical'])))
+    story += [par(f"- Chiều cao: {p['height'] or dots} cm; - Cân nặng: {p['weight'] or dots} kg; "
+                  f"- Chỉ số BMI: {p['bmi'] or dots}"),
+              par(f"- Mạch: {p['pulse'] or dots} lần/phút; - Huyết áp: {p['systolic'] or dots}/"
+                  f"{p['diastolic'] or dots} mmHg"),
+              par(f"- Phân loại thể lực: {p['grade'] or dots}")]
     story.append(bold(HEADINGS[1].upper(), ParagraphStyle('GKSKClinical', parent=heading, keepWithNext=False)))
     widths = [width*.77, width*.23]
     rows = [[bold('Nội dung khám'), bold('Họ tên và chữ ký của Bác sỹ', small)]]

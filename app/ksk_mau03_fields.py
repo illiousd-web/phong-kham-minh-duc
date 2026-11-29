@@ -36,7 +36,7 @@ INTERNAL = tuple(CLINICAL)[:8]
 HISTORY_TITLE = 'Tiền sử bệnh của đối tượng khám sức khỏe'
 HEADINGS = ('I. Khám thể lực', 'II. Khám lâm sàng', 'III. Khám cận lâm sàng', 'IV. Kết luận')
 ANCILLARY_TITLES = {
-    'classification': '1. Khám phân loại sức khỏe để đi học, đi làm',
+    'classification': '1. Khám phân loại sức khỏe để đi học, đi làm thực hiện khám cận lâm sàng sau:',
     'periodic': '2. Khám sức khỏe định kỳ (cận lâm sàng thực hiện theo chỉ định của bác sỹ)',
 }
 FAMILY_PROMPT = ('Có ai trong gia đình ông (bà) mắc một trong các bệnh: truyền nhiễm, tim mạch, đái tháo đường, '
