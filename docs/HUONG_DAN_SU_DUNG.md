@@ -101,6 +101,18 @@ CSDL được nâng cấp bằng bộ cập nhật trước khi dùng tính năn
 
 Giá mới áp dụng cho khoản phát sinh mới. Khoản phải thu, phiếu thu, chỉ định đã lập (kể cả chỉ định nháp) giữ giá cũ. Không có dịch vụ nào bị xóa hoặc tự bật lại nếu đã ngừng dùng.
 
+## Khám sức khỏe đoàn
+
+Tài khoản có vai **Khám sức khỏe đoàn**, **Quản lý** hoặc **Quản trị** mở menu **Khám sức khỏe đoàn**.
+
+1. Thêm doanh nghiệp, rồi lập hợp đồng với số hợp đồng, thời hạn, số người dự kiến và điều khoản thanh toán. Hợp đồng mới ở trạng thái **Nháp**.
+2. Mở hợp đồng, thêm từng gói và nhập đơn giá bằng số nguyên đồng. Chọn dịch vụ từ danh mục. Với dịch vụ khám phụ sản, chọn giới **Nữ**. Để trống giới hoặc giới hạn tuổi nếu áp dụng cho mọi người về điều kiện đó. Hệ thống tính tuổi vào ngày khám.
+3. Thêm đoàn, chọn ngày khám trong hạn hợp đồng và bác sĩ trưởng đoàn. Địa điểm mặc định là **Tại doanh nghiệp**. Khi đã chốt nội dung và gói, chuyển hợp đồng sang **Đang thực hiện**. Các bước tiếp theo là **Đã xong** và **Đã thanh lý**. Nhật ký lưu các lần chuyển trạng thái.
+4. Mở danh sách đoàn, bấm **Tải tệp mẫu**. Điền từ dòng 3, tối đa 2.000 dòng mỗi tệp, ghi đúng tên gói trong hợp đồng. Dùng ô văn bản cho CCCD/định danh, điện thoại và mã nhân viên để giữ số 0 đầu. Họ tên, ngày sinh, giới, số định danh và tên gói là các trường bắt buộc.
+5. Chọn tệp rồi bấm **Xem trước**. Kiểm các dòng **THÊM / TRÙNG / LỖI** và cột lý do. Sửa tệp nếu còn lỗi. Khi xác nhận, phần mềm thêm các dòng hợp lệ và bỏ qua dòng trùng. Nếu số định danh khớp một hồ sơ, phần mềm dùng hồ sơ đó và đánh dấu các thông tin khác nhau để đối chiếu. Anh chị cũng có thể thêm hoặc bỏ từng người chưa tiếp nhận ngay trên màn hình.
+6. Khi hợp đồng **Đang thực hiện**, đánh dấu người đã đến và bấm **Tiếp nhận đã chọn**, hoặc bấm **Tiếp nhận cả đoàn**. Mỗi người trong đoàn có một lượt do bác sĩ trưởng đoàn phụ trách, kèm các chỉ định phù hợp trong gói. Khi đối chiếu thấy sai ngày sinh hoặc giới, kiểm tra lại danh sách trước khi tiếp nhận vì hai trường này quyết định dịch vụ áp dụng.
+7. Xem **Công nợ hợp đồng** ngay trên trang hợp đồng. **Báo cáo quản lý → Doanh thu** có cột **Gói KSK doanh nghiệp** trong kỳ có tiếp nhận. Doanh thu ghi theo ngày tiếp nhận (giờ Việt Nam). Dịch vụ chỉ định thêm được tính cho cá nhân và thu theo quy trình hiện có. [Thiết kế và quay lui](K1_KSK_HOP_DONG.md).
+
 ## Quản trị — menu Quản trị và Cài đặt
 
 - **Quản trị**: tạo tài khoản, sửa tài khoản, xem nhật ký, sửa danh mục.

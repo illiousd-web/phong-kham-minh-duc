@@ -87,12 +87,16 @@ def revenue_report(c, start, end):
                                          refund=0, paid=0, outstanding=0, unpriced_count=0))
 
     window, args = text_window('ch.created_at', start, end)
-    for ch in c.execute(f"""SELECT ch.amount,ch.created_at,cs.source_type,o.category
+    ksk_window, ksk_args = text_window('a.admitted_at', start, end)
+    has_ksk = False
+    for ch in c.execute(f"""SELECT ch.amount,ch.created_at AS created_at,cs.source_type,o.category,ch.id AS sort_id
         FROM effective_charges ch
         LEFT JOIN charge_sources cs ON cs.charge_id=ch.id
         LEFT JOIN orders o ON cs.source_type='order' AND o.id=cs.source_id
         WHERE {window} AND NOT EXISTS (SELECT 1 FROM charge_voids cv WHERE cv.charge_id=ch.id)
-        ORDER BY ch.created_at,ch.id""", args):
+        UNION ALL
+        SELECT a.package_price,a.admitted_at,'ksk',NULL,a.member_id FROM ksk_admissions a WHERE {ksk_window}
+        ORDER BY created_at,sort_id""", (*args, *ksk_args)):
         if not in_period(ch['created_at'], start, end):
             continue
         row = bucket(day(ch['created_at']))
@@ -100,7 +104,11 @@ def revenue_report(c, start, end):
         if value is None:
             row['unpriced_count'] += 1
             continue
-        if ch['source_type'] == 'dispense_item':
+        if ch['source_type'] == 'ksk':
+            has_ksk = True
+            group = 'ksk'
+            row.setdefault('ksk', 0)
+        elif ch['source_type'] == 'dispense_item':
             group = 'medicine'
         elif ch['source_type'] == 'order' and ch['category'] in ('lab', 'ultrasound', 'xray', 'ecg'):
             group = 'clinical'
@@ -129,12 +137,16 @@ def revenue_report(c, start, end):
 
     rows = [days[key] for key in sorted(days)]
     for row in rows:
+        if has_ksk:
+            row.setdefault('ksk', 0)
         row['revenue'] = row['gross'] - row['discount']
         row['paid'] = row['payments'] - row['refund']
         row['outstanding'] = row['revenue'] - row['paid']
     totals = {key: sum(row[key] for row in rows) for key in
               ('medicine','clinical','procedure','other','gross','discount','revenue',
                'payments','refund','paid','outstanding','unpriced_count')}
+    if has_ksk:
+        totals['ksk'] = sum(row['ksk'] for row in rows)
 
     # Vietnamese midnight starts at 17:00 UTC on the preceding day.
     # Compare the raw UTC ISO timestamp so the partial index remains usable.
@@ -420,11 +432,14 @@ def xlsx(kind, data):
                     cell.alignment = Alignment(vertical='top')
 
     sheet.title = {'revenue':'Doanh thu','visits':'Lượt khám','cashier':'Sổ thu tiền','corrections':'Sửa và hủy'}[kind]
-    add_sheet(sheet, COLS[kind], data['rows'])
+    columns = COLS[kind]
+    if kind == 'revenue' and 'ksk' in data['totals']:
+        columns = [*columns, ('ksk', 'Gói KSK doanh nghiệp', 'n')]
+    add_sheet(sheet, columns, data['rows'])
     if kind == 'revenue':
         total = dict(data['totals'], day='TỔNG KỲ')
         total_columns = [(key, 'Chênh lệch thu – phát sinh trong kỳ' if key == 'outstanding'
-                          else label, fmt) for key, label, fmt in COLS[kind]]
+                          else label, fmt) for key, label, fmt in columns]
         total_columns.extend([('known_due', 'Chưa thu', 'n'),
                               ('waived_amount', 'Miễn thu đã duyệt', 'n'),
                               ('waived_visits', 'Số lượt miễn thu', 'n'),

@@ -9,6 +9,7 @@ import uuid
 from .domain import authorize_order, revision, status_refresh, invoice
 from .charge_queries import FINANCIAL_DUES_SQL,orders_sql
 from .financial_state import ensure_financial_open
+from .ksk_migration import VERSION as KSK_VERSION
 from .self_review import (FinancialReview, audit_self_review, mark_self_review,
                           require_current_roles, self_review_reason)
 from .work_queues import visit_predicate, ACTIVE_ORDERS, approval_predicate, history_limit
@@ -58,7 +59,7 @@ def row(x):return dict(x) if x is not None else None
 def init_db():
     if LAN:
         with db() as c:
-            if not c.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
+            if not c.execute('SELECT 1 FROM schema_migrations WHERE version=?', (KSK_VERSION,)).fetchone():
                 raise RuntimeError("Run python -m scripts.manage migrate first")
         return
     DB.parent.mkdir(parents=True,exist_ok=True)
@@ -103,6 +104,8 @@ def init_db():
         migrate_stock_request_keys(c)
         from .index_migration import migrate_indexes
         migrate_indexes(c)
+        from .ksk_migration import migrate_ksk
+        migrate_ksk(c)
     with db(True) as c:
         if c.execute('SELECT COUNT(*) FROM users').fetchone()[0]:return
         for user,full,roles in DEMO_USERS:
@@ -1132,6 +1135,8 @@ from .catalog import install_catalog
 install_catalog(app, db, principal, require, audit)
 from .price_import import install_price_import
 install_price_import(app, db, principal, require, audit)
+from .ksk import install_ksk
+install_ksk(app, db, principal, require, audit, NOW, ensure_doctor)
 from .manual_prices import install_manual_prices
 install_manual_prices(app, db, principal, require, audit, NOW)
 install_workflows(app, db, principal, require, audit, visit_access, NOW)

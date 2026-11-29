@@ -14,6 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('migrate')
+    sub.add_parser('rollback-ksk', help='Quay lui migration 023 khi chưa có dữ liệu khám sức khỏe đoàn')
     sub.add_parser('rollback-manual-prices', help='Quay lui migration giá nhập tay nếu chưa có dữ liệu của chức năng này')
     sub.add_parser('rollback-s2a', help='Quay lui S2a khi chưa có thông tin phòng khám hoặc chữ ký')
     sub.add_parser('rollback-s2c', help='Quay lui migration 017 khi chưa có bản ký')
@@ -26,6 +27,15 @@ def main():
     user.add_argument('--password-env', help='Unattended install only: read the password from this '
                       'environment variable (removed immediately), never from the command line')
     args = parser.parse_args()
+    if args.command == 'rollback-ksk':
+        from app.ksk_migration import migrate_ksk
+        try:
+            with db(True) as c:
+                migrate_ksk(c, postgres=LAN, down=True)
+        except ValueError as exc:
+            parser.exit(1, f'{exc}\n')
+        print('Đã quay lui migration 023.')
+        return
     if not LAN:
         parser.error('This command requires CLINIC_MODE=lan')
     if args.command == 'migrate':

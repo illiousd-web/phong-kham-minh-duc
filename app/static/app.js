@@ -6,7 +6,7 @@ const moneyFormat=new Intl.NumberFormat('vi-VN');
 const money=n=>n===null?'CHƯA CÓ GIÁ':moneyFormat.format(Number(n||0))+' đ';
 const servicePrice=s=>s.price_at_collection?'Giá nhập khi thu':money(s.price);
 function requestId(){if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();if(globalThis.crypto?.getRandomValues){const b=new Uint8Array(16);crypto.getRandomValues(b);return [...b].map(v=>v.toString(16).padStart(2,'0')).join('');}return 'demo-'+Date.now()+'-'+Math.random().toString(36).slice(2);}
-const roles={stock_owner:'Chủ kho thuốc',controlled_prescriber:'Bác sĩ thuốc kiểm soát',controlled_pharmacy:'Dược kiểm soát',controlled_reviewer:'Duyệt kiểm soát',admin:'Quản trị',manager:'Quản lý',reception:'Lễ tân',doctor:'Bác sĩ',technician:'Kỹ thuật viên',nurse:'Điều dưỡng',pharmacy:'Dược',cashier:'Thu ngân'};
+const roles={ksk:'Khám sức khỏe đoàn',stock_owner:'Chủ kho thuốc',controlled_prescriber:'Bác sĩ thuốc kiểm soát',controlled_pharmacy:'Dược kiểm soát',controlled_reviewer:'Duyệt kiểm soát',admin:'Quản trị',manager:'Quản lý',reception:'Lễ tân',doctor:'Bác sĩ',technician:'Kỹ thuật viên',nurse:'Điều dưỡng',pharmacy:'Dược',cashier:'Thu ngân'};
 // Mỗi vai trò chỉ thấy menu công việc của mình; mỗi menu là một màn hình bắt đầu bằng hàng chờ.
 const menus={
  reception:[['reception','Tiếp đón'],['prices','Bảng giá']],
@@ -65,7 +65,7 @@ function t(rows,headers){return `<div class="tablebox"><table class="table"><the
 function role(){return selectedRole||auth?.user.roles.find(r=>menus[r])||'reception'}
 const cap=r=>!!auth?.user.roles.includes(r);
 // Nhãn tiếng Việt cho mã trạng thái lưu trong CSDL; không để mã tiếng Anh lọt ra màn hình.
-const LABEL={restricted:'Theo phân quyền',requested:'Chờ bác sĩ duyệt chỉ định',waiting_results:'Chờ kết quả',returned:'Đã trả thuốc',partially_returned:'Đã trả một phần',not_prescribed:'Chưa kê đơn',not_dispensed:'Chưa cấp thuốc',waiting:'Chờ khám',in_progress:'Đang khám',completed:'Đã hoàn tất',dispensed:'Đã cấp phát',done:'Đã khám xong',cancelled:'Đã hủy',booked:'Đã đặt lịch',arrived:'Đã đến khám',
+const LABEL={ksk_contract_status:'Đổi trạng thái hợp đồng KSK',ksk_contract:'Hợp đồng KSK',ksk_group:'Đoàn khám sức khỏe',ksk_roster_imported:'Nhập danh sách đoàn',ksk_admitted:'Tiếp nhận đoàn khám',restricted:'Theo phân quyền',requested:'Chờ bác sĩ duyệt chỉ định',waiting_results:'Chờ kết quả',returned:'Đã trả thuốc',partially_returned:'Đã trả một phần',not_prescribed:'Chưa kê đơn',not_dispensed:'Chưa cấp thuốc',waiting:'Chờ khám',in_progress:'Đang khám',completed:'Đã hoàn tất',dispensed:'Đã cấp phát',done:'Đã khám xong',cancelled:'Đã hủy',booked:'Đã đặt lịch',arrived:'Đã đến khám',
  ordered:'Chờ thực hiện',pending_review:'Chờ duyệt kết quả',approved:'Đã duyệt',draft:'Đơn nháp',pending:'Chờ quản lý duyệt',rejected:'Bị từ chối',
  clinic_profile_changed:'Đổi thông tin phòng khám',user_signature_changed:'Đổi ảnh chữ ký',clinic_profile:'Thông tin phòng khám',manual_price_entered:'Nhập giá khoản phải thu',manual_price_change_requested:'Đề nghị sửa giá nhập tay',manual_price_change_approved:'Duyệt sửa giá nhập tay',manual_price_change_rejected:'Từ chối sửa giá nhập tay',charge:'Khoản phải thu',procedure:'Thủ thuật',unpriced:'CHƯA CÓ GIÁ',consultation:'Khám',service:'Dịch vụ',service_import:'Lần nhập bảng giá',service_price_imported:'Đổi giá từ Excel',service_prices_imported:'Nhập bảng giá từ Excel',
  lab:'Xét nghiệm',ultrasound:'Siêu âm',xray:'X-quang',ecg:'Điện tim',cash:'Tiền mặt',transfer:'Chuyển khoản',discount:'Giảm phí',refund:'Hoàn tiền'};
@@ -867,6 +867,19 @@ async function managerScreen(){
 
 // ---------- Quản trị và cài đặt ----------
 function auditDetails(entry){
+ if(['ksk_contract_status','ksk_roster_imported','ksk_admitted'].includes(entry.event)){
+  try{
+   const data=JSON.parse(entry.details);
+   if(entry.event==='ksk_contract_status'){
+    const statuses={draft:'Nháp',active:'Đang thực hiện',done:'Đã xong',liquidated:'Đã thanh lý'};
+    return statuses[data.from]+' → '+statuses[data.to];
+   }
+   if(entry.event==='ksk_roster_imported'){
+    return `${data.rows} dòng · ${data['THÊM']} thêm · ${data['TRÙNG']} trùng`;
+   }
+   return `Đã tiếp nhận ${data.admitted} người`;
+  }catch{return vi(entry.event);}
+ }
  if(entry.event==='account_updated'){
   try{return JSON.parse(entry.details).summary??entry.details;}
   catch{return entry.details;}
