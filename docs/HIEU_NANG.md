@@ -1,9 +1,29 @@
-# Hiệu năng C5 — dữ liệu hai năm
+# Hiệu năng Minh Đức LAN
+
+## R2b — nhập bảng giá trên bộ cài Windows
+
+`windows-install-e2e` đo lần xác nhận tệp XLSX gồm 2.000 dịch vụ giả lập
+có mã mới. Thời gian bao gồm gửi và nhận phản hồi HTTPS của
+`POST /api/catalog/services/import/confirm`; bước xem trước chạy riêng.
+Khi PostgreSQL báo giao dịch nhập đã lấy khóa ghi `LOCK_ID`, máy đo gửi
+một yêu cầu đăng nhập từ phiên khác và ghi thời gian cùng mã HTTP. Đăng nhập
+xếp hàng khóa ghi tối đa 5 giây theo PR #72. Nếu lần xác nhận vượt 4 giây,
+job ghi kết quả rồi dừng.
+
+| Thao tác | Thời gian | HTTP |
+|---|---:|---:|
+| Xác nhận thêm 2.000 dòng | 1,055 giây | 200 |
+| Đăng nhập gửi trong lúc đang nhập | 0,929 giây | 200 |
+
+Đo ngày 29/11/2026 trên runner Windows với dữ liệu giả lập.
+[Nhật ký `R2B_IMPORT` của CI #394](https://github.com/illiousd-web/phong-kham-minh-duc/actions/runs/46231252953/job/141247414192)
+
+## C5 — dữ liệu hai năm
 
 Chỉ dùng dữ liệu giả lập. Nhánh C5 không thêm chỉ mục, không đổi schema và
 không đổi công thức tiền hoặc quyền truy cập.
 
-## Dữ liệu và cách chạy an toàn
+### Dữ liệu và cách chạy an toàn
 
 `scripts/tao_du_lieu_gia.py` tạo CSDL **mới** tên
 `clinic_perf_test_<12 ký tự hex>`. Nguồn quản trị bắt buộc là PostgreSQL
@@ -40,7 +60,7 @@ cũng mới và riêng. Sau đo, xóa đúng các CSDL do lần đo tạo, khôn
 của dịch vụ đang vận hành. Bản sao lưu, khóa, tệp đính kèm và dữ liệu giả lập
 ở thư mục tạm trên cùng máy; CI chỉ tải lên JSON số đo và bằng chứng kiểm thử.
 
-## Phương pháp và ngưỡng
+### Phương pháp và ngưỡng
 
 - Hai phiên trước/sau dùng cùng máy và cùng bộ dữ liệu. Lần C5 ban đầu lấy
   main `76f5628`; lần sửa hàng chờ lấy `2fd1e9c` trước sửa làm mốc.
@@ -74,7 +94,7 @@ của dịch vụ đang vận hành. Bản sao lưu, khóa, tệp đính kèm v�
   Đây là giới hạn nhóm tiến trình trên máy CI, không phải máy i3 vật lý hoặc
   giới hạn toàn bộ cache/RAM hệ điều hành. JSON ghi đúng OS/CPU/RAM/trình duyệt.
 
-## Nguyên nhân chậm và thay đổi
+### Nguyên nhân chậm và thay đổi
 
 Truy vấn Quản lý cũ lấy số tiền hiệu lực hai lần cho mỗi khoản: một lần cộng
 tiền, một lần đếm khoản chưa có giá. EXPLAIN của 66.022 khoản cho thấy các
@@ -147,7 +167,7 @@ ID thay đổi để cảnh báo khi view được mở rộng. EXPLAIN cục b�
 cho thấy bốn truy vấn con không chạy khi tập thay đổi rỗng. Windows đã đạt
 theo kết quả nghiệm thu bên dưới.
 
-## Kết quả đo
+### Kết quả đo
 
 Mã C5 `245930b`, [run 60](https://github.com/illiousd-web/phong-kham-minh-duc/actions/runs/42766828490):
 **cả năm job xanh**, 261 tests, 112 LAN, job Chromium 109 có 32 bài.
@@ -230,7 +250,7 @@ COUNT SQL/hết hạn phiên ghi dưới đây.
 `test_price_query_matches_view_and_expected_amounts_postgresql`, cùng toàn bộ C4 và phân quyền.
 
 
-## Sửa tiếp PR #14: không cắt mất việc đang chờ
+### Sửa tiếp PR #14: không cắt mất việc đang chờ
 
 Nguyên nhân: lấy 100 dòng mới nhất rồi JavaScript mới bỏ việc đã xong.
 Vì vậy tốc độ đo cũ của kỹ thuật viên chỉ gồm 100/120 chỉ định còn chờ.
@@ -285,7 +305,7 @@ thêm đủ 120 chỉ định và 30 lượt cho lễ tân/bác sĩ/điều dư�
 số kỳ vọng, không trùng; thiếu việc hoặc sai số menu thì bản sau không đạt dù nhanh.
 Bảng run 60 phía trên giữ làm lịch sử C5 ban đầu.
 
-### Kết quả sửa tiếp — Windows run 64
+#### Kết quả sửa tiếp — Windows run 64
 
 [Run 64](https://github.com/illiousd-web/phong-kham-minh-duc/actions/runs/42798723753)
 tại `8ca5c83` xanh đủ năm job. Hai phiên trên cùng VM, cùng CSDL hai năm:
@@ -325,7 +345,7 @@ Run 64: 262 tests SQLite, 114 LAN, 34 bài Chromium 109 đều đạt.
 Máy i3/Win11 và Win7 vật lý vẫn chưa có để kiểm; đây là Windows CI với giới
 hạn hai CPU logic/8 GiB như phương pháp đã ghi.
 
-## Hoãn
+### Hoãn
 
 - Ô chọn thu ngân tìm phía máy chủ.
 - Bỏ quét tên khi từ khóa là mã hoặc số điện thoại.

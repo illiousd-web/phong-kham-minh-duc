@@ -372,6 +372,10 @@ jobs:
           Write-Output "PASS: PostgreSQL chi nghe $listen"
           Get-NetFirewallRule -Group MinhDuc | Format-Table DisplayName,Action,Enabled -AutoSize
           Get-ScheduledTask -TaskName 'MinhDuc - Sao luu 20h' | Format-List TaskName,State
+      - name: R2b — nhập 2.000 dòng bảng giá và đo đăng nhập đồng thời
+        run: |
+          & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py measure-price-import
+          if ($LASTEXITCODE) { throw 'R2b: kiem tra ket qua do nhap bang gia' }
       - name: Backup job, verification and restore into a separate empty database
         run: |
           $py = 'C:\MinhDuc\.venv\Scripts\python.exe'
