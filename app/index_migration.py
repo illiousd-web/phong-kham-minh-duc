@@ -23,6 +23,8 @@ def migrate_indexes(c, postgres=False, *, down=False):
     if not down and not c.execute('SELECT 1 FROM schema_migrations WHERE version=21').fetchone():
         return  # Áp sau 021, giữ thứ tự phiên bản liên tục.
     if down:
+        if c.execute('SELECT 1 FROM schema_migrations WHERE version=23').fetchone():
+            raise ValueError('Chưa quay lui migration 022: quay lui migration 023 (khám sức khỏe đoàn) trước.')
         for name, _ in owned_indexes(postgres):
             c.execute(f'DROP INDEX IF EXISTS {name}')
         c.execute(f'DELETE FROM schema_migrations WHERE version={VERSION}')

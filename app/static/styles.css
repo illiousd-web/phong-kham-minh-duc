@@ -699,3 +699,28 @@ table.table.s2b-table td[data-label]::before{display:none!important}
 .financial-decision .field { margin-bottom: 8px; }
 .financial-decision textarea { width: 100%; min-height: 44px; border-color: #6F8F7E; }
 .financial-decision button { min-width: 88px; min-height: 44px; }
+
+.ksk-screen{display:grid;gap:16px;min-width:0;color:#0B1F17;font-size:14px}
+.ksk-screen .card{min-width:0}
+.ksk-screen button,.ksk-screen summary{min-height:44px}
+.ksk-screen button{min-width:88px;white-space:normal}
+.ksk-screen .multi-actions{flex-wrap:wrap}
+.ksk-screen .field :is(input,select,textarea){border-color:#6F8F7E;min-height:44px}
+.ksk-editor{margin-top:10px;border:1px solid #C9D6CF;border-radius:12px;padding:0 12px;background:#F1FAF6}
+.ksk-editor summary{padding:12px 0;font-weight:700;cursor:pointer}
+.ksk-form{min-width:0;padding-bottom:12px;align-items:start}
+.ksk-form>button,.ksk-rule>button,.ksk-upload>button{justify-self:start}
+.ksk-rule{min-width:0;margin:0 0 12px;padding:10px;border:1px solid #C9D6CF;border-radius:8px}
+.ksk-upload{display:grid;gap:12px;margin:12px 0}
+.ksk-upload .price-file-picker .ghost{display:flex;align-items:center;min-height:44px;min-width:88px}
+.ksk-upload [data-ksk-file-name]{overflow-wrap:anywhere}
+.ksk-person{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.ksk-person input{flex:none;width:24px;height:24px;accent-color:#008249}
+.ksk-person span{overflow:hidden;text-overflow:ellipsis}
+.ksk-screen .s2b-table th,.ksk-screen .s2b-table td{font-size:14px}
+.ksk-screen .s2b-table th{font-size:13px}
+@media(max-width:600px){
+ .ksk-form,.ksk-rule{grid-template-columns:minmax(0,1fr)}
+ .ksk-screen button{padding-left:10px;padding-right:10px}
+ body[data-screen="ksk"] .navbutton{min-width:88px;min-height:44px}
+}

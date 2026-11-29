@@ -76,3 +76,11 @@ DO $$ BEGIN
   REVOKE ALL ON FUNCTION visit_settlement_immutable() FROM PUBLIC;
  END IF;
 END $$;
+
+-- K1: giữ nguyên đơn giá và chỉ định đã chốt khi tiếp nhận.
+DO $$ BEGIN
+ IF to_regclass('public.ksk_admissions') IS NOT NULL THEN
+  REVOKE UPDATE, DELETE, TRUNCATE ON ksk_admissions, ksk_orders FROM clinic_app;
+  REVOKE UPDATE, TRUNCATE ON ksk_members FROM clinic_app;
+ END IF;
+END $$;

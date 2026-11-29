@@ -162,6 +162,7 @@ def migrate_profile_schema(c):
     from app.s2e_settlement_migration import migrate_settlements
     from app.stock_request_key_migration import migrate_stock_request_keys
     from app.index_migration import migrate_indexes
+    from app.ksk_migration import migrate_ksk
     for _ in range(2):
         migrate_m0(c);migrate_administrative(c);migrate_public_catalog(c)
         migrate_m6(c,postgres=True);migrate_m5(c,postgres=True);migrate_d0(c,postgres=True);migrate_source_catalogs(c,postgres=True)
@@ -174,6 +175,7 @@ def migrate_profile_schema(c):
         migrate_settlements(c,postgres=True)
         migrate_stock_request_keys(c,postgres=True)
         migrate_indexes(c,postgres=True)
+        migrate_ksk(c,postgres=True)
 
 
 def database_state(url):
@@ -438,7 +440,7 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
                     assert con.execute('SELECT COUNT(*) FROM patients WHERE allergies IS NOT NULL').fetchone()[0] == 0
                 new_state = database_state(url)
                 expected_state = {**old_state, 'tables': dict(old_state['tables'])}
-                expected_state['tables']['schema_migrations'] += 17  # versions 5–17 and 19–22; 18 is reserved
+                expected_state['tables']['schema_migrations'] += 18  # versions 5–17 and 19–23; 18 is reserved
                 expected_state['tables']['clinic_profile'] = 1
                 expected_state['tables']['user_signatures'] = 0
                 expected_state['tables']['document_signatures'] = 0
@@ -457,6 +459,8 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
                 expected_state['tables'].update(imaging_templates=28, imaging_reports=0, imaging_images=0,
                                                 visit_settlements=0, visit_settlement_reopens=0,
                                                 legacy_completed_visits=manifest['counts']['visits']-manifest['active_visits'])
+                from app.ksk_migration import TABLES as KSK_TABLES
+                expected_state['tables'].update(dict.fromkeys(KSK_TABLES, 0))
                 assert new_state == expected_state, 'Migration M0 làm đổi dữ liệu C5'
                 report['m0_migration'] = {'seconds': migration_seconds, 'preserved': True,
                     'visits': new_state['tables']['visits'], 'patients': new_state['tables']['patients']}

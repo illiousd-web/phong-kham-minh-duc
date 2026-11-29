@@ -63,6 +63,9 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
     ['Doanh thu','revenue','money'],['Đã thu thuần (sau hoàn tiền)','paid','money'],['Hoàn tiền','refund','money'],
     ['Chênh lệch trong ngày','outstanding','money'],['Khoản chưa có giá','unpriced_count','number']
    ];
+   if(Object.prototype.hasOwnProperty.call(data.totals,'ksk')){
+    columns.push(['Gói KSK doanh nghiệp','ksk','money']);
+   }
    const unpaid=[
     ['Mã NB','patient_code'],['Họ tên','patient_name'],['Ngày khám','visit_date','date'],
     ['Phải thu','charged','money'],['Đã thu thuần (sau hoàn tiền)','paid','money'],['Còn thiếu','known_due','money'],
