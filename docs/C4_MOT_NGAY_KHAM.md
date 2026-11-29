@@ -22,8 +22,16 @@ job `browser-chromium-109` chạy lại file với kiểm tra phiên bản 109 b
   Nhập năm thuốc, sáu lô. Thuốc đầu nhập lô xa hạn trước, lô gần hạn sau để
   phân biệt FEFO với FIFO; lượt thứ ba phải cấp qua hai lô, lần lượt 1 và 2 viên.
 - Tổng cộng 30 lượt: ba lượt giao diện (thường, thu tạm rồi nhập giá/thu nốt,
-  giảm phí), 27 lượt API. Mỗi lượt không hủy có sinh hiệu điều dưỡng, khám bác sĩ,
+  giảm phí) ở bề rộng 390 px, 27 lượt API. Mỗi lượt không hủy có sinh hiệu điều dưỡng, khám bác sĩ,
   bốn loại cận lâm sàng, kết quả kỹ thuật viên/bác sĩ duyệt, đơn, khóa và cấp thuốc.
+- Lượt thường đi từ lễ tân tiếp đón đến bác sĩ khám, chỉ định và kê đơn kho.
+  Kỹ thuật viên nhập và gửi phiếu xét nghiệm theo chỉ số, lập và lưu phiếu
+  siêu âm. Bác sĩ duyệt xét nghiệm và ký cả hai phiếu bằng ảnh chữ ký giả lập.
+  Thu ngân thu phí khám và chỉ định, nhà thuốc cấp theo lô, thu ngân thu phần
+  thuốc rồi bấm **Kết thúc lượt**. X-quang trong kịch bản vẫn dùng API kết quả cũ.
+- Quản lý mở **Doanh thu** và **Sổ thu tiền** trong giao diện, đối chiếu theo
+  ngày Việt Nam với sổ kỳ vọng. Cùng phiên quản lý đọc báo cáo kho qua API để
+  đối chiếu số nhập, số xuất, tồn cuối và doanh thu thuốc của năm mặt hàng.
 - Có thu nhiều lần, để nợ, ứng trước, giảm phí được duyệt, hoàn tiền được duyệt,
   hai lượt hủy chưa nhận tiền (một lượt đã có chỉ định và được duyệt hủy chỉ định).
 - Lượt được giảm phí sau khi đã thu đủ phải hiện ở bộ lọc **CẦN HOÀN**, cả API
