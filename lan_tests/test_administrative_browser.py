@@ -2,7 +2,7 @@
 import base64
 import hashlib
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 import secrets
 import pytest
@@ -30,9 +30,10 @@ def test_administrative_practitioner_and_refund_ui(https_server, clients, reques
         'phone':'0900000000','document_type':'identity','document_number':'000000001234','address':'Địa chỉ cũ giả lập'}).json()['id']
     vid=r.post('/api/visits',json={'patient_id':pid,'doctor_id':IDS['doctor'],'service_id':SERVICE}).json()['id']
     with db(True) as c:
-        # Synthetic ledger for the precise overpayment regression (100,000 / 150,000).
+        # Use the same UTC timestamp format as a normal payment write so
+        # date-window reports can compare this synthetic ledger with later receipts.
         c.execute('INSERT INTO payments(visit_id,amount,method,created_by,created_at,idempotency_key) VALUES(?,?,?,?,?,?)',
-            (vid,150000,'cash',IDS['cashier'],datetime.now(VN_TZ).isoformat(),secrets.token_hex(16)))
+            (vid,150000,'cash',IDS['cashier'],datetime.now(timezone.utc).isoformat(timespec='seconds'),secrets.token_hex(16)))
         charge=c.execute('SELECT id FROM charges WHERE visit_id=?',(vid,)).fetchone()[0]
         c.execute('INSERT INTO charge_pricing(charge_id,amount) VALUES(?,?)',(charge,100000))
     origin,certdir=https_server

@@ -17,7 +17,11 @@ def test_dues_query_with_22000_visits_is_fast_and_complete():
     from app.database import PGConnection, record_factory
     from app.migrations import migrate_v050
     from app.manual_price_migration import migrate_manual_prices
+    from app.index_migration import migrate_indexes
+    from app.ksk_migration import migrate_ksk
+    from app.s2b_migration import migrate_s2b
     from app.s2e_settlement_migration import migrate_settlements
+    from app.stock_request_key_migration import migrate_stock_request_keys
     from app.main import dues_rows
     name = 'clinic_scale_' + secrets.token_hex(5)
     with psycopg.connect(SOURCE, autocommit=True) as c:
@@ -28,6 +32,7 @@ def test_dues_query_with_22000_visits_is_fast_and_complete():
             con.execute((ROOT / 'schema.postgresql.sql').read_text(encoding='utf-8'))
             migrate_v050(PGConnection(con), postgres=True)
             migrate_manual_prices(PGConnection(con), postgres=True)
+            migrate_s2b(PGConnection(con), postgres=True)
             old, today = '2025-01-01T03:00:00+00:00', '2026-11-09T03:00:00+00:00'
             con.execute("INSERT INTO users(id,username,full_name,salt,password_hash) VALUES(1,'gia_lap','Nhân viên giả lập','00','x')")
             con.execute("INSERT INTO patients(full_name,sex,created_at) SELECT 'Người bệnh giả lập '||g,'Nữ',%s FROM generate_series(1,2000) g", (old,))
@@ -43,6 +48,9 @@ def test_dues_query_with_22000_visits_is_fast_and_complete():
                            FROM visits WHERE id %% 500<>0''', (old,))
             con.execute('UPDATE visits SET created_at=%s WHERE id>%s', (today, VISITS - 5))
             migrate_settlements(PGConnection(con), postgres=True)
+            migrate_stock_request_keys(PGConnection(con), postgres=True)
+            migrate_indexes(PGConnection(con), postgres=True)
+            migrate_ksk(PGConnection(con), postgres=True)
             con.execute('ANALYZE')
             c = PGConnection(con)
             dues_rows(c, '2026-11-09T00:00:00+00:00')  # làm nóng bộ nhớ đệm
