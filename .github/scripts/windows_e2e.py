@@ -23,24 +23,109 @@ ENV = read_env(DATA / 'clinic.env')
 ORIGIN = ENV['CLINIC_ORIGIN']
 
 
-def session():
+def https_client():
     context = ssl.create_default_context(cafile=str(DATA / 'tls' / 'ca.crt'))
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), urllib.request.HTTPCookieProcessor(jar))
 
-    def call(method, path, body=None):
+    def call(method, path, body=None, *, extra_headers=None):
         headers = {'Origin': ORIGIN, 'X-Clinic-Request': '1', 'Content-Type': 'application/json'}
         for cookie in jar:
             if cookie.name == '__Host-clinic-csrf':
                 headers['X-CSRF-Token'] = cookie.value
-        data = json.dumps(body).encode() if body is not None else None
+        headers.update(extra_headers or {})
+        data = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(ORIGIN + path, data=data, method=method, headers=headers)
         with opener.open(request, timeout=30) as response:
             return response.status, json.loads(response.read() or b'null')
 
-    status, _ = call('POST', '/api/login', {'username': os.environ['MINHDUC_ADMIN_USER'], 'password': os.environ['MINHDUC_ADMIN_PASSWORD']})
+    return call
+
+
+def login(call):
+    return call('POST', '/api/login', {'username': os.environ['MINHDUC_ADMIN_USER'], 'password': os.environ['MINHDUC_ADMIN_PASSWORD']})
+
+
+def session():
+    call = https_client()
+    status, _ = login(call)
     assert status == 200, status
     return call
+
+
+def measure_price_import():
+    from concurrent.futures import ThreadPoolExecutor
+    from io import BytesIO
+    from time import perf_counter, sleep
+    from urllib.error import HTTPError
+
+    import psycopg
+    from openpyxl import Workbook
+    from app.database import LOCK_ID
+
+    count = 2000
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet()
+    sheet.append(['Dữ liệu giả lập CI'])
+    sheet.append(['Mã dịch vụ (không bắt buộc)', 'Tên dịch vụ', 'Nhóm', 'Giá (đồng, số nguyên ≥ 0)'])
+    for number in range(1, count + 1):
+        sheet.append([f'R2BCI{number:04}', f'Dịch vụ đo R2b {number:04}', 'Xét nghiệm', 10000 + number])
+    output = BytesIO()
+    book.save(output)
+    headers = {'Content-Type': 'application/octet-stream', 'X-File-Name': 'BANG_GIA.xlsx'}
+    endpoint = '/api/catalog/services/import'
+    importer = session()
+    _, preview = importer('POST', endpoint + '/preview', output.getvalue(), extra_headers=headers)
+    assert preview['can_confirm'] and len(preview['rows']) == count
+    headers['X-Preview-Id'] = preview['preview_id']
+    login_client = https_client()
+
+    def timed(action):
+        start = perf_counter()
+        try:
+            status, result = action()
+        except HTTPError as exc:
+            with exc:
+                status, result = exc.code, json.load(exc)
+        return start, perf_counter(), status, result
+
+    # Observe the installed app acquiring the actual write lock. The observer
+    # has no write transaction and never takes or delays that lock itself.
+    with psycopg.connect(owner_url(), autocommit=True) as observer, ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(timed, lambda: importer('POST', endpoint + '/confirm', output.getvalue(), extra_headers=headers))
+        holder = None
+        while not future.done():
+            holder = observer.execute(
+                "SELECT pid FROM pg_locks WHERE locktype='advisory' AND granted AND mode='ExclusiveLock' "
+                "AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) "
+                "AND classid=%s AND objid=%s AND objsubid=1",
+                (LOCK_ID >> 32, LOCK_ID & 0xffffffff),
+            ).fetchone()
+            if holder:
+                break
+            sleep(0.005)
+        if holder:
+            login_start, login_end, login_status, _ = timed(lambda: login(login_client))
+        else:
+            login_start = login_end = login_status = None
+        import_start, import_end, import_status, result = future.result()
+
+    duration = import_end - import_start
+    evidence = {
+        'rows': count, 'import_seconds': round(duration, 6), 'import_http': import_status,
+        'login_seconds': round(login_end - login_start, 6) if holder else None,
+        'login_http': login_status, 'login_started_during_import': bool(holder and login_start < import_end),
+        'verdict': 'dung-vuot-4-giay' if duration > 4 else 'trong-nguong',
+    }
+    report = json.dumps(evidence)
+    print('R2B_IMPORT ' + report, flush=True)
+    if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(summary, 'a', encoding='utf-8') as stream:
+            stream.write(f'### R2b — nhập bảng giá\n\n`{report}`\n')
+    if duration > 4:
+        raise SystemExit('DỪNG: nhập bảng giá 2.000 dòng vượt 4 giây.')
+    assert import_status == 200 and result == {'rows': count, 'added': count, 'changed': 0, 'unchanged': 0}, result
+    assert evidence['login_started_during_import'] and login_status == 200, evidence
 
 
 def page_check():
@@ -220,6 +305,8 @@ if __name__ == '__main__':
         page_check(); session(); print('PASS: đăng nhập quản trị')
     elif command == 'seed':
         seed()
+    elif command == 'measure-price-import':
+        measure_price_import()
     elif command == 'count':
         count()
     elif command == 'restore-test':

@@ -49,8 +49,28 @@ foreach ($dir in "$data\attachments", "$code\data", "$code\du_lieu", "$code\back
 }
 $hashes = Get-FileHash -LiteralPath $keep
 $log = Join-Path $env:RUNNER_TEMP 'minhduc-uninstall.log'
-$p = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$log`"" -Wait -PassThru
-if ($p.ExitCode -ne 0) { throw "Uninstaller exit $($p.ExitCode)" }
+Import-Module (Join-Path $PSScriptRoot '../../deploy/windows/MinhDuc.Install.psm1') -Force -DisableNameChecking
+$names = Get-MinhDucNames
+$firewallBefore = @(Get-NetFirewallRule -Group $names.FirewallGrp)
+if ($firewallBefore.Count -ne 2 -or $names.FirewallWeb -notin $firewallBefore.DisplayName -or
+    $names.FirewallPg -notin $firewallBefore.DisplayName) {
+    throw 'Expected exactly the two MinhDuc installer firewall rules'
+}
+# A rule outside the MinhDuc group with the same display name belongs to another application.
+$unrelated = 'r2b-unrelated-' + [guid]::NewGuid().ToString('N')
+New-NetFirewallRule -Name $unrelated -DisplayName $names.FirewallWeb -Group 'R2b-unrelated' -Direction Inbound -Action Block -Enabled False | Out-Null
+try {
+    $p = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$log`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "Uninstaller exit $($p.ExitCode)" }
+    if (Get-NetFirewallRule -Group $names.FirewallGrp -ErrorAction SilentlyContinue) {
+        throw 'Uninstaller left a MinhDuc firewall rule'
+    }
+    if (-not (Get-NetFirewallRule -Name $unrelated -ErrorAction SilentlyContinue)) {
+        throw 'Uninstaller removed an unrelated firewall rule'
+    }
+} finally {
+    Remove-NetFirewallRule -Name $unrelated -ErrorAction SilentlyContinue
+}
 
 foreach ($path in $uninstallKey, $desktopLink, $startLink, "$code\app\main.py") {
     if (Test-Path -LiteralPath $path) { throw "Uninstaller left a program entry or file: $path" }
@@ -66,4 +86,4 @@ $env:MINHDUC_CODE = $env:GITHUB_WORKSPACE
 $databaseAfter = & $py .github\scripts\windows_e2e.py count | Select-Object -Last 1
 if ($LASTEXITCODE -or -not $databaseAfter) { throw 'Could not read the live PostgreSQL database after uninstall' }
 if ($databaseAfter -ne $databaseBefore) { throw 'Uninstaller changed the live PostgreSQL database' }
-Write-Output 'PASS: uninstalled program and both links; preserved live PostgreSQL, clinic files and encrypted backups'
+Write-Output 'PASS: uninstalled program, links and MinhDuc firewall rules; preserved other rules, PostgreSQL, data and backups'

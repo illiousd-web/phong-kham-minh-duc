@@ -316,6 +316,11 @@ jobs:
           if (Get-ChildItem "$data\backups" -File -Filter 'minhduc-*.mdbackup') { throw 'Expected no backups before retry' }
           $hash = (Get-FileHash "$data\quantri\backup.key").Hash
           Add-Content -Path $env:GITHUB_ENV -Value "FIRST_INSTALL_KEY_HASH=$hash"
+          # The aborted source install copied its public catalog directory.
+          # Keep it outside the EXE tree so this fixture exercises a packaged-only install.
+          if (Test-Path -LiteralPath 'C:\MinhDuc\du_lieu') {
+            Move-Item -LiteralPath 'C:\MinhDuc\du_lieu' -Destination (Join-Path $env:RUNNER_TEMP 'r2b-source-du-lieu')
+          }
           $global:LASTEXITCODE = 0
       - name: Install from the artifact EXE after the interrupted first attempt
         env:
@@ -336,6 +341,10 @@ jobs:
           }
       - name: Verify the Desktop and Start shortcuts created by the EXE
         run: .\.github\scripts\Test-InstallerExe.ps1 -Mode Links
+      - name: Verify public patient catalogs from source and from the installed EXE
+        run: |
+          & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_catalog_e2e.py C:\MinhDuc
+          if ($LASTEXITCODE) { throw 'Danh muc dong goi khac ma nguon' }
       - name: CAI_DAT.bat retry kept the key created before the first failure
         run: |
           if ((Get-FileHash C:\ProgramData\MinhDuc\quantri\backup.key).Hash -ne $env:FIRST_INSTALL_KEY_HASH) {
@@ -372,6 +381,30 @@ jobs:
           Write-Output "PASS: PostgreSQL chi nghe $listen"
           Get-NetFirewallRule -Group MinhDuc | Format-Table DisplayName,Action,Enabled -AutoSize
           Get-ScheduledTask -TaskName 'MinhDuc - Sao luu 20h' | Format-List TaskName,State
+      - name: R2b — nhập 2.000 dòng bảng giá và đo đăng nhập đồng thời
+        run: |
+          & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py measure-price-import
+          if ($LASTEXITCODE) { throw 'R2b: kiem tra ket qua do nhap bang gia' }
+      - name: R2b — đo tài nguyên với 10 phiên trình duyệt và một bản sao lưu
+        id: r2b-resources
+        run: |
+          $py = 'C:\MinhDuc\.venv\Scripts\python.exe'
+          & $py -m pip install -r requirements-test.lock
+          if ($LASTEXITCODE) { throw 'R2b: test dependencies' }
+          & $py -m playwright install chromium
+          if ($LASTEXITCODE) { throw 'R2b: Chromium' }
+          $servicePid = (Get-CimInstance Win32_Service -Filter "Name='MinhDuc'").ProcessId
+          $postgresPid = (Get-CimInstance Win32_Service -Filter "Name='postgresql-x64-17'").ProcessId
+          $cpu = ((Get-CimInstance Win32_Processor).Name | Select-Object -Unique) -join ', '
+          & $py .github\scripts\windows_resource_e2e.py --service-pid $servicePid --postgres-pid $postgresPid --cpu "$cpu" --output test_evidence/r2b/windows-resources.json
+          if ($LASTEXITCODE) { throw 'R2b: resource-light measurement failed' }
+      - uses: actions/upload-artifact@v4
+        if: steps.r2b-resources.outcome == 'success'
+        with:
+          name: r2b-windows-resources
+          path: test_evidence/r2b/windows-resources.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Backup job, verification and restore into a separate empty database
         run: |
           $py = 'C:\MinhDuc\.venv\Scripts\python.exe'

@@ -32,7 +32,9 @@ try {
             Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false
         }
     }
-    Get-NetFirewallRule -DisplayName $names.FirewallWeb -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    $firewallNames = @($names.FirewallWeb, $names.FirewallPg)
+    Get-NetFirewallRule -Group $names.FirewallGrp -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -in $firewallNames } | Remove-NetFirewallRule
     $share = Get-SmbShare -Name $names.Share -ErrorAction SilentlyContinue
     if ($share -and $share.Path -eq $paths.Share) { $share | Remove-SmbShare -Force }
 
