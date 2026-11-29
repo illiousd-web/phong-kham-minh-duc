@@ -316,6 +316,11 @@ jobs:
           if (Get-ChildItem "$data\backups" -File -Filter 'minhduc-*.mdbackup') { throw 'Expected no backups before retry' }
           $hash = (Get-FileHash "$data\quantri\backup.key").Hash
           Add-Content -Path $env:GITHUB_ENV -Value "FIRST_INSTALL_KEY_HASH=$hash"
+          # The aborted source install copied its public catalog directory.
+          # Keep it outside the EXE tree so this fixture exercises a packaged-only install.
+          if (Test-Path -LiteralPath 'C:\MinhDuc\du_lieu') {
+            Move-Item -LiteralPath 'C:\MinhDuc\du_lieu' -Destination (Join-Path $env:RUNNER_TEMP 'r2b-source-du-lieu')
+          }
           $global:LASTEXITCODE = 0
       - name: Install from the artifact EXE after the interrupted first attempt
         env:
@@ -336,6 +341,10 @@ jobs:
           }
       - name: Verify the Desktop and Start shortcuts created by the EXE
         run: .\.github\scripts\Test-InstallerExe.ps1 -Mode Links
+      - name: Verify public patient catalogs from source and from the installed EXE
+        run: |
+          & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_catalog_e2e.py C:\MinhDuc
+          if ($LASTEXITCODE) { throw 'Danh muc dong goi khac ma nguon' }
       - name: CAI_DAT.bat retry kept the key created before the first failure
         run: |
           if ((Get-FileHash C:\ProgramData\MinhDuc\quantri\backup.key).Hash -ne $env:FIRST_INSTALL_KEY_HASH) {
