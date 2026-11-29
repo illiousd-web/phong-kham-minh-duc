@@ -1,6 +1,6 @@
 # Gói bàn giao — đưa phần mềm Minh Đức vào dùng thật
 
-Tài liệu cho **người cài và bảo trì (anh Tuấn)**. In ra giấy, tích từng ô. Không cần gõ lệnh.
+Tài liệu cho **người cài và bảo trì (anh Tuấn)**. In ra giấy, tích từng ô. Không cần mở cửa sổ dòng lệnh hay tự gõ câu lệnh; chỉ trả lời câu hỏi của bộ cài (gõ **C**/**K**, nhập tên và mật khẩu).
 Bối cảnh máy móc và các quyết định đã chốt: [BOI_CANH_TRIEN_KHAI.md](BOI_CANH_TRIEN_KHAI.md).
 
 Tài liệu này **không thay** các hướng dẫn chi tiết. Nó gom thứ tự việc và chỉ tới đúng hướng dẫn:
@@ -26,9 +26,9 @@ Thiếu một điều kiện thì **dời ngày**, không cài thử trên máy 
 - [ ] **Giữ IP máy chủ** trên modem (DHCP Reservation). Cách làm: mục 1 của CAI_DAT_TUNG_BUOC.
 - [ ] **USB riêng** để cất khóa sao lưu `backup.key` và khóa chứng chỉ `ca.key`. Cất USB tách khỏi máy chủ.
 - [ ] **Thông tin phòng khám** in trên phiếu: tên, cơ quan chủ quản, địa chỉ, điện thoại, email.
-- [ ] **Danh sách nhân viên**: họ tên, tên đăng nhập, vai trò (lễ tân, bác sĩ, kỹ thuật viên, điều dưỡng, dược, thu ngân, quản lý, quản trị). Người kiêm hai việc ghi cả hai vai. Chỉ **một** người giữ vai Quản lý.
-- [ ] **Ảnh chữ ký** của từng người ký phiếu (Phan Văn Hà, BSCKI Hà Hữu Thiện, Mai Thị Thu Hạnh…): ảnh PNG hoặc JPG, nền trắng, dưới 300 KB.
-- [ ] **Bảng giá dịch vụ** điền theo mẫu `BANG_GIA.xlsx`: tên, nhóm (Khám, Xét nghiệm, Siêu âm, X-quang, Điện tim, Thủ thuật), giá. Dịch vụ do thu ngân tự nhập giá thì **để trống** ô giá, không ghi 0.
+- [ ] **Danh sách nhân viên**: họ tên, tên đăng nhập, vai trò (lễ tân, bác sĩ, kỹ thuật viên, điều dưỡng, dược, **chủ kho thuốc**, thu ngân, quản lý, quản trị). Người kiêm hai việc ghi cả hai vai. Người nhập kho có giá nhập phải có vai **Chủ kho thuốc** (chỉ vai Dược thì không nhập được giá).
+- [ ] **Ảnh chữ ký** của từng người ký phiếu (bác sĩ, người ký kết quả xét nghiệm…): ảnh PNG hoặc JPG, nền trắng, dưới 300 KB.
+- [ ] **Bảng giá dịch vụ** điền theo mẫu `BANG_GIA.xlsx` (lấy bằng nút **Tải tệp mẫu** ở **Quản lý → Nhập bảng giá**; cột Mã để trống thì phần mềm tự cấp): tên, nhóm (Khám, Xét nghiệm, Siêu âm, X-quang, Điện tim, Thủ thuật), giá. Dịch vụ do thu ngân tự nhập giá thì **để trống** ô giá, không ghi 0.
 - [ ] **Danh mục thuốc**: tên, hàm lượng, đơn vị bán, đơn vị quy đổi (ví dụ vỉ = 10 viên), giá bán.
 - [ ] **Tồn kho đầu** theo **từng lô**, đếm thực tế vào ngày cài: thuốc, số lô, hạn dùng, số lượng, giá nhập, VAT, nhà cung cấp, số và ngày hóa đơn.
 
@@ -39,16 +39,16 @@ Thiếu một điều kiện thì **dời ngày**, không cài thử trên máy 
 | # | Việc | Ghi chú | Xong |
 |---|---|---|---|
 | 1 | Tải `.exe` mới nhất theo đường dẫn người hỗ trợ gửi | Giải nén ZIP | [ ] |
-| 2 | Chạy `CaiDat_PhongKhamMinhDuc.exe` trên máy chủ | Cảnh báo xanh: **More info → Run anyway**. Hỏi quyền: **Yes** | [ ] |
-| 3 | Chờ đến khi cửa sổ báo **HOÀN TẤT** | 15–30 phút, không tắt cửa sổ | [ ] |
+| 2 | Chạy `CaiDat_PhongKhamMinhDuc.exe` trên máy chủ | Cảnh báo xanh: **More info → Run anyway**. Hỏi quyền: **Yes**. Bấm **Tiếp** | [ ] |
+| 3 | Trả lời câu hỏi, chờ đến khi cửa sổ báo **HOÀN TẤT** | 15–30 phút, không tắt cửa sổ. **HOÀN TẤT vẫn có thể kèm dòng KHÔNG ĐẠT**: đọc hết, chụp màn hình | [ ] |
 | 4 | Ghi ra giấy: địa chỉ `https://IP:8443` và **8 ký tự vân tay** | | [ ] |
-| 5 | Chép `backup.key` (và `ca.key`) sang USB, cất USB đi | Bắt buộc | [ ] |
+| 5 | Mở `C:\ProgramData\MinhDuc\quantri`, chép `backup.key` và `ca.key` sang USB, cất USB đi | Bắt buộc | [ ] |
 | 6 | Bấm biểu tượng **Phòng khám Minh Đức** trên màn hình, đăng nhập quản trị | | [ ] |
-| 7 | Chạy `KIEM_TRA.bat`, đọc kết quả | Máy mới cài: *Sao lưu* báo "mới có 1 bản" là bình thường | [ ] |
-| 8 | Cài từng máy trạm bằng `CAI_MAY_TRAM.bat`, kiểm vân tay khớp | Mục 4 và 4a của CAI_DAT_TUNG_BUOC | [ ] |
+| 7 | Bấm đúp `C:\MinhDuc\deploy\windows\KIEM_TRA.bat`, đọc tệp báo cáo trên Desktop | Máy mới cài: *Sao lưu* báo "mới có 1 bản" là bình thường | [ ] |
+| 8 | Chép thư mục `C:\MinhDuc-ChiaSe` sang USB riêng; trên từng máy trạm bấm đúp `CAI_MAY_TRAM.bat`, so vân tay | Mục 4 và 4a của CAI_DAT_TUNG_BUOC | [ ] |
 | 9 | Nhập dữ liệu thật **theo đúng thứ tự ở mục 4** | | [ ] |
 | 10 | Mỗi vai đăng nhập thử bằng tài khoản của mình | Đổi mật khẩu bằng nút **Đổi mật khẩu** | [ ] |
-| 11 | In thử: tạo lượt cho bệnh nhân tên "THỬ – HỦY", bác sĩ in một phiếu có chữ ký, rồi quản lý **hủy lượt** | **Không thu tiền, không cấp thuốc** trên lượt thử: phiếu thu và xuất kho không xóa được | [ ] |
+| 11 | Quản trị mở **Cài đặt → Ảnh chữ ký**, xem lại ảnh từng người; mở thử một phiếu in mẫu nếu có | **Không tạo bệnh nhân, lượt khám, phiếu thu hay phiếu kho để thử** trên máy thật: những thứ này không xóa được. Việc in thử phiếu có chữ ký làm ở buổi thử với người dùng (mục 1) | [ ] |
 | 12 | Tắt hẳn máy chủ rồi bật lại, **không** đăng nhập Windows; từ máy trạm vẫn mở được phần mềm | Thử luôn việc tự kiểm tra sau khi bật máy | [ ] |
 | 13 | Để máy chủ bật qua **20:00** để sao lưu tự chạy | | [ ] |
 | 14 | Sáng hôm sau chạy lại `KIEM_TRA.bat`, gửi tệp báo cáo cho người hỗ trợ | | [ ] |
@@ -66,8 +66,8 @@ Theo đúng thứ tự này, vì việc sau dùng kết quả của việc trư�
 3. **Cài đặt → Ảnh chữ ký**: chọn đúng tài khoản rồi tải ảnh.
 4. **Quản lý → Nhập bảng giá**: tải tệp Excel, bấm **Xem trước**, sửa hết dòng **LỖI**, rồi mới **Xác nhận**.
 5. **Quản lý → Danh mục**: thêm thuốc, đơn vị quy đổi, giá bán.
-6. **Nhà thuốc → Kho thuốc → Nhập lô**: nhập **tồn đầu** từng lô, có giá nhập và hóa đơn. Lô đã hết hạn **không** nhập (phần mềm chặn).
-7. **Cài đặt → các công tắc**: để mặc định, trừ khi phòng khám đã quyết khác (ứng trước tiền đang tắt, thuốc kiểm soát đang bật).
+6. **Nhà thuốc → Nhập lô** (tài khoản có vai Chủ kho thuốc): nhập **tồn đầu** từng lô, có giá nhập và hóa đơn. Lô đã hết hạn **không** nhập (phần mềm chặn). **Đối chiếu từng dòng với bảng đếm trước khi bấm Lưu**: phiếu nhập đã lưu không xóa được.
+7. **Cài đặt → Chức năng phụ**: để mặc định, trừ khi phòng khám đã quyết khác (ứng trước tiền đang tắt, thuốc kiểm soát đang bật).
 
 Xong bước 6, mở **Quản lý → Báo cáo**, xem tồn kho. Đối chiếu với bảng đếm thực tế ở mục 2 trước khi mở cửa đón bệnh nhân.
 
@@ -77,8 +77,8 @@ Xong bước 6, mở **Quản lý → Báo cáo**, xem tồn kho. Đối chiếu
 
 - Giữ **sổ giấy và cách thu tiền cũ** song song trong **1 tuần**.
 - Cuối mỗi ngày, quản lý mở **Báo cáo** và đối chiếu:
-  - **Sổ thu tiền** với tiền mặt thực thu;
-  - **tồn kho** của 5 thuốc bán chạy với đếm thực tế.
+  - menu **Báo cáo quản lý → Sổ thu tiền** với tiền mặt thực thu;
+  - **Quản lý → Báo cáo**, phần tồn kho của 5 thuốc bán chạy, với đếm thực tế.
 - Ghi số lệch (nếu có) vào sổ, gửi người hỗ trợ ngay trong ngày.
 - **Bỏ sổ giấy** khi đủ **5 ngày làm việc liền không lệch tiền và không lệch kho**.
 
@@ -90,7 +90,7 @@ Xong bước 6, mở **Quản lý → Báo cáo**, xem tồn kho. Đối chiếu
 - Trong lúc chờ: quay về **sổ giấy** (tuần đầu vẫn đang chạy song song nên không gián đoạn việc khám).
 - Chạy `KIEM_TRA.bat`, gửi tệp báo cáo và thư mục `C:\ProgramData\MinhDuc\nhatky` cho người hỗ trợ.
 - Mất điện: bật máy lại, làm theo mục **Sau khi mất điện** của HUONG_DAN_CAI_DAT_WINDOWS.
-- Cập nhật lỗi: bộ cập nhật **tự quay về bản cũ** và khôi phục dữ liệu như trước khi cập nhật.
+- Cập nhật lỗi: bộ cập nhật thường **tự quay về bản cũ** và khôi phục dữ liệu như trước khi cập nhật (báo **ĐÃ QUAY VỀ BẢN CŨ**). Nếu báo **quay lui không thành công**: không thao tác gì thêm, gọi người hỗ trợ ngay.
 
 ---
 
@@ -105,5 +105,5 @@ Xong bước 6, mở **Quản lý → Báo cáo**, xem tồn kho. Đối chiếu
 ## 8. Việc của nhóm sau khi nghiệm thu xong
 
 Khi anh Tuấn chốt **nghiệm thu, dùng thật**, nhóm làm một PR nhỏ:
-- bỏ dòng "Bản thử nghiệm. Chỉ nhập dữ liệu giả lập" trong HUONG_DAN_SU_DUNG.md và CAI_DAT_TUNG_BUOC.md;
+- bỏ các dòng cảnh báo bản thử nghiệm, chỉ nhập dữ liệu giả lập ở đầu HUONG_DAN_SU_DUNG.md và CAI_DAT_TUNG_BUOC.md;
 - ghi ngày dùng thật, phiên bản đã cài vào BOI_CANH_TRIEN_KHAI.md.
