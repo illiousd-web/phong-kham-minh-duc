@@ -3,6 +3,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from datetime import date, datetime
 import json
+import re
 from typing import Annotated, Literal
 
 from fastapi import Depends, HTTPException
@@ -98,11 +99,20 @@ class Member(BaseModel):
     full_name: Name
     date_of_birth: str
     sex: Sex
-    document_number: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r'^[0-9]{12}$')]
+    document_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max_length=40)]
     phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r'^(?:[0-9]{9,12})?$')] = ''
     employee_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ''
     department: Annotated[str, StringConstraints(strip_whitespace=True, max_length=180)] = ''
     package_name: Name
+
+    @field_validator('document_number')
+    @classmethod
+    def document(cls, value):
+        if re.fullmatch(r'[0-9]{9}|[0-9]{12}', value):
+            return value
+        if re.fullmatch(r'[A-Za-z0-9]{6,40}', value) and re.search(r'[A-Za-z]', value):
+            return value.upper()
+        raise ValueError('Nhập CCCD 12 số, CMND 9 số hoặc hộ chiếu gồm chữ và số')
 
     @field_validator('date_of_birth')
     @classmethod
@@ -229,6 +239,9 @@ def save_group(c, contract_id, data, ensure_doctor, group_id=None):
     if c.execute('''SELECT 1 FROM ksk_members m JOIN ksk_admissions a ON a.member_id=m.id
         WHERE m.group_id=? LIMIT 1''', (group_id,)).fetchone():
         raise HTTPException(409, 'Đoàn đã tiếp nhận, không sửa thông tin đoàn')
+    if c.execute('''SELECT 1 FROM ksk_m03_records r JOIN ksk_members m ON m.id=r.member_id
+        WHERE m.group_id=? LIMIT 1''', (group_id,)).fetchone():
+        raise HTTPException(409, 'Đoàn đã cấp số Mẫu 03, không sửa thông tin đoàn')
     if c.execute('SELECT 1 FROM ksk_members WHERE group_id=? AND date_of_birth>? LIMIT 1',
                  (group_id, data.exam_date)).fetchone():
         raise HTTPException(422, 'Ngày khám phải từ ngày sinh của tất cả người trong đoàn trở đi')
@@ -434,9 +447,12 @@ def install_ksk(app, db, principal, require, audit, now, ensure_doctor):
             if c.execute('''SELECT 1 FROM ksk_admissions a JOIN ksk_members m ON m.id=a.member_id
                 WHERE a.member_id=? AND m.group_id=?''', (member_id, group_id)).fetchone():
                 raise HTTPException(409, 'Người đã tiếp nhận không thể bỏ khỏi danh sách')
+            if c.execute('''SELECT 1 FROM ksk_m03_records r JOIN ksk_members m ON m.id=r.member_id
+                WHERE r.member_id=? AND m.group_id=?''', (member_id, group_id)).fetchone():
+                raise HTTPException(409, 'Người đã có hồ sơ Mẫu 03 không thể bỏ khỏi danh sách')
             if not c.execute('DELETE FROM ksk_members WHERE id=? AND group_id=?', (member_id, group_id)).rowcount:
                 raise HTTPException(404, 'Không tìm thấy người trong đoàn')
-            audit(c, u, 'ksk_member_removed', 'ksk_member', member_id, json.dumps({'group_id': group_id}))
+            audit(c, u, 'ksk_member_removed', 'ksk_member', member_id, json.dumps({'group_id': group_id, 'source': 'tay'}))
             return {'id': member_id}
 
     @app.post(prefix + '/groups/{group_id}/admit')

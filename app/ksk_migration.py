@@ -12,6 +12,8 @@ def migrate_ksk(c, postgres=False, *, down=False):
     if applied == (not down):
         return
     if down:
+        if c.execute('SELECT 1 FROM schema_migrations WHERE version=24').fetchone():
+            raise ValueError('Cần quay lui migration 024 trước khi quay lui migration 023.')
         occupied = ' UNION ALL '.join(f'SELECT 1 FROM {table}' for table in TABLES)
         if c.execute(occupied + " UNION ALL SELECT 1 FROM user_roles WHERE role='ksk' LIMIT 1").fetchone():
             raise ValueError('Không thể quay lui migration 023 khi đã có dữ liệu hoặc quyền khám sức khỏe đoàn.')

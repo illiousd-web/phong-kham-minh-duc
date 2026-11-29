@@ -154,3 +154,17 @@ Quản trị mở **Chỉ số xét nghiệm** để rà khung, nhập tham chi�
 ## Danh mục chuẩn D0
 
 Xem [hướng dẫn nhập file gốc, ICD-10 và liên kết mã](D0_DANH_MUC_CHUAN.md). Quy tắc bắt buộc mã bệnh chính mặc định bật; Năm file công khai ICD-10, mã CLS, kỹ thuật PL01/PL02 và mã xã được nạp sẵn; Quản trị có thể nhập phiên bản mới hoặc chủ động tắt bắt buộc mã bệnh khi chạy song song. Hồ sơ chữ cũ không được tự đoán mã.
+
+## Hồ sơ khám sức khỏe đoàn — Mẫu 03
+
+Danh sách đoàn nhận CCCD 12 số, CMND 9 số và hộ chiếu có chữ. Khi nhập Excel, để cột giấy tờ ở dạng văn bản để giữ số 0 đầu.
+
+1. Quản trị vào **Cài đặt → Mẫu 03**, đặt ký hiệu cơ sở sau `GKSK-`. Tải ảnh chữ ký cho từng bác sĩ trong **Cài đặt → Ảnh chữ ký**.
+2. Trong **Khám sức khỏe đoàn**, mở hợp đồng, chọn đoàn rồi chọn **Hồ sơ Mẫu 03**. Mở **Phân công khám và kết luận**, chọn bác sĩ khám và một bác sĩ kết luận, điền số và ngày văn bản rồi lưu.
+3. Tại phòng khám, bác sĩ vào **Khám bệnh → Hồ sơ Mẫu 03**, chọn đoàn. Gõ mã người bệnh hoặc mã nhân viên vào **Mã người khám** và nhấn Enter. Máy quét mã vạch hoặc QR ở chế độ bàn phím cũng dùng ô này. Nếu trùng mã trong đoàn, dùng mã người bệnh để mở đúng hồ sơ.
+4. Kiểm tra hành chính đã điền sẵn, nhập lại từ giấy. Dùng Tab để đi theo thứ tự các ô. Lưu từng phần hoặc từng mục khám. Phần I tự tính BMI khi có chiều cao và cân nặng. Ở mục III khám định kỳ, chọn **Lưu kết quả mục III** để đưa kết quả đã duyệt của lượt khám vào Mẫu 03.
+5. Sau khi lưu, bác sĩ khám ký các mục II, III được phân công và nhập mật khẩu xác nhận. Bác sĩ kết luận lưu IV rồi chọn **Ký kết luận** để khóa hồ sơ. Tiến độ của đoàn nằm ngay dưới ô nhập mã.
+6. Chọn **In PDF Mẫu 03** để tải bản đã lưu hoặc **Mẫu 03 để ghi tay** để tải mẫu đã điền sẵn hành chính của người đang mở. In trên giấy A4. Ký và đóng dấu trên bản giấy theo phần dành cho người kết luận.
+7. Nếu cần sửa sau khi ký IV, bác sĩ kết luận chọn **Mở khóa để sửa** và ghi lý do. Kiểm tra mục có thông báo **cần ký lại** trước khi in. Khi đã đối chiếu xong, ký kết luận để khóa lại.
+
+Xem bảng ánh xạ ô trên mẫu và quy trình quay lui trong [K2 — Mẫu số 03](K2_MAU_03.md).

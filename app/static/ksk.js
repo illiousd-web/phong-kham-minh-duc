@@ -86,7 +86,7 @@
    text('Họ tên','full_name','','required maxlength="180"'),
    dates('Ngày sinh','date_of_birth',''),
    dropdown('Giới','sex',[['','— Chọn —'],...sexes],'','required'),
-   text('Số CCCD/định danh','document_number','','inputmode="numeric" pattern="[0-9]{12}" maxlength="12" required'),
+   text('Số CCCD, CMND hoặc hộ chiếu','document_number','','maxlength="40" required'),
    text('Điện thoại','phone','','type="tel" pattern="[0-9]{9,12}" maxlength="12"'),
    text('Mã nhân viên','employee_code','','maxlength="80"'),
    text('Bộ phận','department','','maxlength="180"'),
@@ -156,7 +156,7 @@
 
  function rosterTable(group,editable){
   return stockTable('ksk-members',[
-   ['Họ tên',215],['Ngày sinh',128,'c'],['Giới',92,'c'],['CCCD/định danh',144],['Điện thoại',140],
+   ['Họ tên',215],['Ngày sinh',128,'c'],['Giới',92,'c'],['Số giấy tờ',144],['Điện thoại',140],
    ['Mã nhân viên',128],['Bộ phận',172],['Gói',160],['Trạng thái',160,'c'],['Đối chiếu hồ sơ',315],['',110]
   ],group.members.map(x=>{
    const checkbox=x.visit_id||group.contract_status!=='active'?'':`<input type="checkbox" data-ksk-member="${x.id}"
@@ -176,7 +176,8 @@
   const admitted=group.members.filter(x=>x.visit_id).length;
   const canAdmit=contract.status==='active'&&admitted<group.members.length;
   const doctor=data.doctors.find(x=>x.id===group.doctor_id);
-  return `<div class="multi-actions">${button('Về hợp đồng','back-groups')}</div>
+  return `<div class="multi-actions">${button('Về hợp đồng','back-groups')}
+   <button type="button" class="btn" data-mau03-group="${group.id}">Hồ sơ Mẫu 03</button></div>
    <section class="card"><h2>Đoàn ngày ${esc(showDay(group.exam_date))}</h2>
    <p>Hợp đồng ${esc(contract.number)} · ${esc(group.location)}</p>
    ${doctor?`<p>Bác sĩ trưởng đoàn ${esc(doctor.full_name)}</p>`:''}

@@ -31,7 +31,7 @@ def template_bytes():
     book = Workbook()
     sheet = book.active
     sheet.title = SHEET
-    sheet.append(['Điền từ dòng 3. Ngày sinh theo ngày/tháng/năm. Gói ghi đúng tên đã tạo trong hợp đồng.'])
+    sheet.append(['Điền từ dòng 3. Ngày sinh theo ngày/tháng/năm. Gói ghi đúng tên đã tạo trong hợp đồng. Số giấy tờ nhập dạng văn bản.'])
     sheet.append(list(COLUMNS.values()))
     for index, header in enumerate(sheet[2], 1):
         header.font = Font(bold=True, color='FFFFFF')
@@ -125,9 +125,17 @@ def matched_patients(c, documents):
         batch = documents[offset:offset + 400]
         slots = ','.join('?' for _ in batch)
         keys = set(batch)
+        passports = [value for value in batch if not value.isdigit()]
+        sql = f"document_number IN ({slots}) OR citizen_id IN ({slots})"
+        args = [*batch, *batch]
+        if passports:
+            markers = ','.join('?' for _ in passports)
+            sql += f" OR UPPER(document_number) IN ({markers}) OR UPPER(citizen_id) IN ({markers})"
+            args += [*passports, *passports]
         for p in c.execute(f'''SELECT id,code,full_name,date_of_birth,sex,phone,document_number,citizen_id
-            FROM patients WHERE document_number IN ({slots}) OR citizen_id IN ({slots}) ORDER BY id''', (*batch, *batch)):
-            for value in {p['document_number'], p['citizen_id']} & keys:
+            FROM patients WHERE {sql} ORDER BY id''', args):
+            values = {(p[column] or '').upper() for column in ('document_number', 'citizen_id')}
+            for value in values & keys:
                 patients[value].append(p)
     return patients
 
@@ -147,7 +155,7 @@ def roster_preview(c, group, incoming):
     docs = sorted({row['data']['document_number'] for row in incoming if not row['reasons']})
     patients = matched_patients(c, docs)
     roster = list(c.execute('SELECT patient_id,document_number FROM ksk_members WHERE group_id=?', (group['id'],)))
-    seen_docs = {row['document_number'] for row in roster}
+    seen_docs = {row['document_number'].upper() for row in roster}
     seen_patients = {row['patient_id'] for row in roster}
     for row in incoming:
         data = row['data']
@@ -191,9 +199,12 @@ def insert_member(c, group, row, now):
     patient_id = row['patient_id']
     doc = data['document_number']
     if patient_id is None:
+        citizen_id = doc if doc.isdigit() else None
+        document_type = 'identity' if citizen_id else 'passport'
         c.execute('''INSERT INTO patients(full_name,date_of_birth,sex,phone,citizen_id,document_type,document_number,created_at)
-            VALUES(?,?,?,?,?,'identity',?,?)''',
-                  (data['full_name'], data['date_of_birth'], data['sex'], data['phone'] or None, doc, doc, now()))
+            VALUES(?,?,?,?,?,?,?,?)''',
+                  (data['full_name'], data['date_of_birth'], data['sex'], data['phone'] or None,
+                   citizen_id, document_type, doc, now()))
         patient_id = inserted_id(c)
         c.execute('UPDATE patients SET code=? WHERE id=?', (f'MD{patient_id:06d}', patient_id))
     values = [data[field] for field in COLUMNS if field != 'package_name']

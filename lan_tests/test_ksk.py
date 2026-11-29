@@ -187,6 +187,11 @@ def test_ksk_pg_runtime_grants():
                 "has_table_privilege(%s,'ksk_members','DELETE'), has_table_privilege(%s,'ksk_orders','DELETE')",
                 (role, role, role, role)).fetchone()
             assert perms == (True, False, True, False)
+            signatures = connection.execute(
+                "SELECT has_table_privilege(%s,'ksk_m03_signatures','INSERT'), "
+                "has_table_privilege(%s,'ksk_m03_signatures','UPDATE'), "
+                "has_table_privilege(%s,'ksk_m03_signatures','DELETE')", (role, role, role)).fetchone()
+            assert signatures == (True, False, False)
     finally:
         drop_db(name)
         with psycopg.connect(root) as connection:

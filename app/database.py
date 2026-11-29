@@ -23,7 +23,7 @@ ID_TABLES.update(('catalog_imports','tech_catalog_pl02','order_result_versions')
 ID_TABLES.update(('lab_tests','lab_reference_ranges','lab_reports','lab_results'))
 ID_TABLES.update(('drugs','clinical_prescriptions','clinical_prescription_items','prescription_outbox'))
 ID_TABLES.update(('stock_receipts', 'stock_issues', 'imaging_reports', 'imaging_images', 'visit_settlements'))
-ID_TABLES.update(('ksk_companies', 'ksk_contracts', 'ksk_packages', 'ksk_groups', 'ksk_members'))
+ID_TABLES.update(('ksk_companies', 'ksk_contracts', 'ksk_packages', 'ksk_groups', 'ksk_members', 'ksk_m03_signatures'))
 _pool = None
 
 
@@ -193,3 +193,5 @@ def migrate():
         migrate_indexes(PGConnection(con), postgres=True)
         from .ksk_migration import migrate_ksk
         migrate_ksk(PGConnection(con), postgres=True)
+        from .ksk_mau03_migration import migrate_mau03
+        migrate_mau03(PGConnection(con), postgres=True)
