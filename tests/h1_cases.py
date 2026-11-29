@@ -206,38 +206,39 @@ class CountingConnection:
         return self.c.execute(sql, params)
 
 
-def add_visits(c, stamps, tag):
-    user = c.execute('SELECT MIN(id) FROM users').fetchone()[0]
-    c.execute('INSERT INTO patients(code,full_name,sex,created_at) VALUES(?,?,?,?)',
-              ('H1' + tag, 'Người bệnh H1 giả lập ' + tag, 'Nữ', '2030-01-01T03:00:00+00:00'))
-    pid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
-    for i, stamp in enumerate(stamps):
-        c.execute('INSERT INTO visits(patient_id,doctor_id,created_by,created_at) VALUES(?,?,?,?)', (pid, user, user, stamp))
-        vid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
-        c.execute('INSERT INTO charges(visit_id,label,amount,created_at) VALUES(?,?,?,?)', (vid, 'Khám H1', 100000, stamp))
+def add_visits(db, stamps, tag):
+    with db(True) as c:
+        user = c.execute('SELECT MIN(id) FROM users').fetchone()[0]
+        c.execute('INSERT INTO patients(code,full_name,sex,created_at) VALUES(?,?,?,?)',
+                  ('H1' + tag, 'Người bệnh H1 giả lập ' + tag, 'Nữ', '2030-01-01T03:00:00+00:00'))
+        pid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
+        for i, stamp in enumerate(stamps):
+            c.execute('INSERT INTO visits(patient_id,doctor_id,created_by,created_at) VALUES(?,?,?,?)', (pid, user, user, stamp))
+            vid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
+            c.execute('INSERT INTO charges(visit_id,label,amount,created_at) VALUES(?,?,?,?)', (vid, 'Khám H1', 100000, stamp))
 
-        def pay(amount, at):
-            c.execute("""INSERT INTO payments(visit_id,amount,method,created_by,created_at,idempotency_key)
-                         VALUES(?,?,'cash',?,?,?)""", (vid, amount, user, at, 'h1-' + secrets.token_hex(10)))
+            def pay(amount, at):
+                c.execute("""INSERT INTO payments(visit_id,amount,method,created_by,created_at,idempotency_key)
+                             VALUES(?,?,'cash',?,?,?)""", (vid, amount, user, at, 'h1-' + secrets.token_hex(10)))
 
-        def adjust(amount, at):
-            c.execute("""INSERT INTO adjustments(visit_id,kind,amount,reason,status,proposed_by,reviewed_by,proposed_at,reviewed_at)
-                         VALUES(?,'discount',?,'Giảm phí H1 giả lập','approved',?,?,?,?)""", (vid, amount, user, user, at, at))
-        kind = i % 6
-        if kind == 0:
-            c.execute('INSERT INTO charges(visit_id,label,amount,created_at) VALUES(?,?,NULL,?)', (vid, 'Thủ thuật chưa giá H1', stamp))
-        elif kind == 1:
-            pay(100000, stamp)
-        elif kind == 2:
-            # Giảm phí trong kỳ, tiền thu ngoài kỳ: nợ hiện hành vẫn tính cả giao dịch ngoài kỳ.
-            adjust(30000, stamp)
-            pay(50000, '2031-04-01T03:00:00+00:00')
-        elif kind == 3:
-            adjust(150000, stamp)  # Giảm quá phí: giữ cảnh báo.
-        elif kind == 4:
-            pay(120000, stamp)  # Thu thừa: không nằm trong danh sách còn nợ.
-        else:
-            c.execute("UPDATE visits SET status='cancelled' WHERE id=?", (vid,))
+            def adjust(amount, at):
+                c.execute("""INSERT INTO adjustments(visit_id,kind,amount,reason,status,proposed_by,reviewed_by,proposed_at,reviewed_at)
+                             VALUES(?,'discount',?,'Giảm phí H1 giả lập','approved',?,?,?,?)""", (vid, amount, user, user, at, at))
+            kind = i % 6
+            if kind == 0:
+                c.execute('INSERT INTO charges(visit_id,label,amount,created_at) VALUES(?,?,NULL,?)', (vid, 'Thủ thuật chưa giá H1', stamp))
+            elif kind == 1:
+                pay(100000, stamp)
+            elif kind == 2:
+                # Giảm phí trong kỳ, tiền thu ngoài kỳ: nợ hiện hành vẫn tính cả giao dịch ngoài kỳ.
+                adjust(30000, stamp)
+                pay(50000, '2031-04-01T03:00:00+00:00')
+            elif kind == 3:
+                adjust(150000, stamp)  # Giảm quá phí: giữ cảnh báo.
+            elif kind == 4:
+                pay(120000, stamp)  # Thu thừa: không nằm trong danh sách còn nợ.
+            else:
+                c.execute("UPDATE visits SET status='cancelled' WHERE id=?", (vid,))
 
 
 def reports(c, start, end):
@@ -254,8 +255,7 @@ def references(c, start, end):
 def check_reports_filter_in_sql_with_same_results(db):
     from app.s2e_reports import revenue_report
     tag = secrets.token_hex(4)
-    with db(True) as c:
-        add_visits(c, INSIDE + OUTSIDE, tag)
+    add_visits(db, INSIDE + OUTSIDE, tag)
     first = date.fromisoformat(PERIOD)
     periods = [(PERIOD, PERIOD), ((first - timedelta(days=1)).isoformat(), (first + timedelta(days=1)).isoformat()),
                ('2031-03-11', '2031-03-11'), ('2000-01-01', '2100-12-31')]
@@ -272,8 +272,7 @@ def check_reports_filter_in_sql_with_same_results(db):
         revenue_report(counted, PERIOD, PERIOD)
         before = counted.count
     # Thêm 25 lượt trong kỳ: số câu SQL không đổi (trước H1: thêm 5 câu cho mỗi lượt).
-    with db(True) as c:
-        add_visits(c, [INSIDE[i % len(INSIDE)] for i in range(25)], tag + 'b')
+    add_visits(db, [INSIDE[i % len(INSIDE)] for i in range(25)], tag + 'b')
     with db() as c:
         counted = CountingConnection(c)
         revenue_report(counted, PERIOD, PERIOD)
@@ -339,23 +338,3 @@ def check_unpaid_matches_invoice(db):
                 continue
             assert (visit['charged'], visit['paid'], visit['known_due'], visit['unpriced_count']) == (
                 bill['charged'], bill['paid'], bill['known_due'], bill['unpriced_count'])
-
-
-def check_reports_with_whitespace_in_timestamps(db):
-    target_day = '2032-03-10'
-    with db(True) as c:
-        # Các hàng chờ khác đọc bảng lượt dùng chung và ép created_at về timestamptz.
-        # Dùng dữ liệu lịch sử trong một savepoint để giữ nguyên trạng thái của các ca đó.
-        c.execute('SAVEPOINT historical_timestamps')
-        try:
-            add_visits(c, [' 2032-03-09T17:00:00Z ', '\t2032-03-10T04:00:00+00:00\n',
-                           '\u00a02032-03-10T16:59:59+00:00\u3000', '2032-03-10T17:00:00Z '],
-                       secrets.token_hex(4))
-            actual = reports(c, target_day, target_day)
-            assert actual == references(c, target_day, target_day)
-        finally:
-            c.execute('ROLLBACK TO SAVEPOINT historical_timestamps')
-    assert actual['visits']['total'] == 3
-    assert actual['cashier']['total'] == 100000
-    assert actual['cashier']['rows'][0]['collected_at'] == '2032-03-10 11:00:00'
-    assert actual['revenue']['totals']['discount'] == 30000

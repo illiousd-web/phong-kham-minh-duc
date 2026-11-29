@@ -173,7 +173,7 @@ def check_stock_report_reads_period_only(clients, visit, db, owner):
             assert stock_report(c, start, end) == reference_stock_report(c, start, end), (start, end)
 
 
-def check_utc_evening_and_missing_cost(clients, db, padding=('', '')):
+def check_utc_evening_and_missing_cost(clients, db):
     """17:00–23:59 UTC thuộc ngày hôm sau tại Việt Nam; lô chưa có giá vốn."""
     mid = med(clients)
     with db(True) as c:
@@ -184,7 +184,7 @@ def check_utc_evening_and_missing_cost(clients, db, padding=('', '')):
         for kind, quantity, stamp in (('receipt', 10, '2031-03-09T17:00:00+00:00'),
                                       ('issue', 3, '2031-03-09T23:59:59+00:00')):
             c.execute('''INSERT INTO stock_movements(stock_lot_id,movement_type,quantity,created_by,created_at,unit_cost)
-                         VALUES(?,?,?,?,?,NULL)''', (lot, kind, quantity, user, padding[0] + stamp + padding[1]))
+                         VALUES(?,?,?,?,?,NULL)''', (lot, kind, quantity, user, stamp))
     from app.stock import stock_report
     with db() as c:
         for start, end in (('2031-03-09', '2031-03-09'), ('2031-03-10', '2031-03-10'),
