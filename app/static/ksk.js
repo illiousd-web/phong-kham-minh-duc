@@ -422,5 +422,7 @@
  };
  menus.ksk=[['ksk','Khám sức khỏe đoàn']];
  menus.manager.push(['ksk','Khám sức khỏe đoàn']);
- menus.admin.push(['ksk','Khám sức khỏe đoàn']);
+ document.addEventListener('DOMContentLoaded',()=>{
+  menus.admin.push(menus.ksk[0]);
+ },{once:true});
 }
