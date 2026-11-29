@@ -135,6 +135,9 @@ function Start-Sleep {
     $fixture.BootSleeps.Add($Seconds)
     $fixture.BootClock.Elapsed += [timespan]::FromSeconds($Seconds)
     if ($fixture.BootReleaseAfter -eq $fixture.BootSleeps.Count) { $fixture.BootLock.Dispose() }
+    if ($fixture.BootClearPendingAfter -eq $fixture.BootSleeps.Count) {
+        Remove-Item -LiteralPath $fixture.Paths.ServiceStartModePending
+    }
 }
 function Reset-BootFixture {
     $fixture.BootClock = [pscustomobject]@{ Elapsed = [timespan]::Zero }
@@ -146,6 +149,7 @@ function Reset-BootFixture {
     $fixture.BootHttpsFailures = 0
     $fixture.BootProbes = New-Object 'System.Collections.Generic.List[int]'
     $fixture.BootReleaseAfter = 0
+    $fixture.BootClearPendingAfter = 0
     $fixture.ServiceStarts = 0
     $fixture.HttpsChecks = 0
     $fixture.HttpsOk = $true
@@ -381,6 +385,7 @@ try {
     $bootEntry = Join-Path $root 'TuGoBaoTri.ps1'
     $bootSource = Get-Content -LiteralPath (Join-Path $windows 'TuGoBaoTri.ps1') -Raw -Encoding UTF8
     $bootSource = $bootSource.Replace('$clock = [Diagnostics.Stopwatch]::StartNew()', '$clock = $fixture.BootClock')
+    $bootSource = $bootSource.Replace("[Environment]::GetFolderPath('CommonDesktopDirectory')", '$fixture.Paths.Data')
     Set-Content -LiteralPath $bootEntry -Value ($bootSource -replace '(?m)^    Import-Module .*$', '') -Encoding UTF8
     $bootLog = Join-Path $root 'nhatky/tu-go-bao-tri.log'
     New-Item -ItemType Directory -Path (Split-Path $bootLog) | Out-Null
@@ -476,5 +481,59 @@ try {
             throw "Sai hành vi thử lại tự gỡ bảo trì ở ca $($retryCase.Codes)."
         }
     }
+    # Mô phỏng tác vụ khác chen vào sau khi bước gỡ bảo trì của lần bật máy đã xong.
+    function Resume-MinhDucServiceStartMode {
+        param($Paths, $ScriptName, [switch]$AtStartup, $RecoveryInfo, $AfterRestore)
+        if ($fixture.BootDataBusy -eq 'Pending') {
+            Write-MinhDucServiceStartModeMarker $Paths.ServiceStartModePending $marker
+        }
+    }
+    $dataLog = Join-Path $root 'nhatky/kiem-tra-sau-mat-dien.log'
+    $dataStatus = Join-Path $root 'kiem-tra-sau-mat-dien.json'
+    $dataAlert = Join-Path $root 'CANH BAO DU LIEU - Phong kham Minh Duc.txt'
+    $busyMessage = 'Chưa kiểm tra được dữ liệu sau khi bật máy vì đang có bảo trì khác. Khi bảo trì xong, khởi động lại máy chủ hoặc gọi người hỗ trợ.'
+    foreach ($case in @(
+        @{ Busy = 'Lock'; Release = 0; Elapsed = 0; Sleeps = '5,5' },
+        @{ Busy = 'Pending'; Release = 0; Elapsed = 0; Sleeps = '5,5' },
+        @{ Busy = 'Lock'; Release = 0; Elapsed = 717; Sleeps = '' },
+        @{ Busy = 'Lock'; Release = 1; Elapsed = 0; Sleeps = '5' },
+        @{ Busy = 'Pending'; Release = 1; Elapsed = 0; Sleeps = '5' }
+    )) {
+        Reset-BootFixture
+        Remove-Item -LiteralPath $dataLog, $dataStatus, $dataAlert, $pending -ErrorAction SilentlyContinue
+        $fixture.BootDataBusy = $case.Busy
+        $fixture.BootClock.Elapsed = [timespan]::FromSeconds($case.Elapsed)
+        $fixture.BootLock = $null
+        if ($case.Busy -eq 'Lock') {
+            $fixture.BootLock = Open-MinhDucServiceStartModeLock $fixture.Paths.MaintenanceLockBase
+            $fixture.BootReleaseAfter = $case.Release
+        } else {
+            $fixture.BootClearPendingAfter = $case.Release
+        }
+        try {
+            if (-not $case.Release) { Set-Content -LiteralPath $dataStatus -Value '{}' -Encoding UTF8 }
+            & $bootEntry -ThuMucMa $root -ThuMucDuLieu $root
+            if ($LASTEXITCODE -ne 0 -or ($fixture.BootSleeps -join ',') -ne $case.Sleeps -or
+                $fixture.BootClock.Elapsed.TotalSeconds -gt 720) {
+                throw "Thử lại kiểm tra dữ liệu sai ngân sách thời gian ở ca $($case.Busy)."
+            }
+            if ($case.Release) {
+                if ($fixture.BootDataChecks -ne 1 -or (Test-Path -LiteralPath $dataLog) -or
+                    (Test-Path -LiteralPath $dataStatus) -or (Test-Path -LiteralPath $dataAlert)) {
+                    throw "Chưa kiểm tra lại sau khi hết bận ở ca $($case.Busy)."
+                }
+            } else {
+                $status = Get-Content -LiteralPath $dataStatus -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($fixture.BootDataChecks -ne 0 -or ($status.warnings -join '') -cne $busyMessage -or
+                    -not (Get-Content -LiteralPath $dataLog -Encoding UTF8 -Tail 1).EndsWith($busyMessage) -or
+                    (Get-Content -LiteralPath $dataAlert -Encoding UTF8) -cne $busyMessage) {
+                    throw "Thiếu cảnh báo khi kiểm tra dữ liệu vẫn bận ở ca $($case.Busy)."
+                }
+            }
+        } finally {
+            if ($fixture.BootLock) { $fixture.BootLock.Dispose() }
+        }
+    }
+    Write-Output 'PASS: startup data check retries a busy lock or pending marker and warns when still busy'
     Write-Output 'PASS: service startup recovery; data change holds maintenance; committed release retries tasks then firewall then startup'
 } finally { Remove-Item -LiteralPath $root -Recurse -Force }

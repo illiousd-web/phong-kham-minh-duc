@@ -70,35 +70,62 @@ try {
 }
 
 # Chạy ngoài luồng khởi động HTTPS, sau khi logic gỡ bảo trì hiện có đã nhả khóa.
-if ($exitCode -eq 0) {
-    $checkLock = $null
-    $alert = $null
+$busyWarning = 'Chưa kiểm tra được dữ liệu sau khi bật máy vì đang có bảo trì khác. Khi bảo trì xong, khởi động lại máy chủ hoặc gọi người hỗ trợ.'
+$warning = $null
+$desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+$alert = if ($desktop) { Join-Path $desktop 'CANH BAO DU LIEU - Phong kham Minh Duc.txt' }
+if ($exitCode -eq 52) {
+    $warning = $busyWarning
+} elseif ($exitCode -eq 0) {
+    $retrySeconds = 5
     try {
-        $checkLock = Open-MinhDucServiceStartModeLock $paths.MaintenanceLockBase
-        if (-not (Test-Path -LiteralPath $paths.ServiceStartModePending)) {
-            $arguments = @('-m', 'scripts.check_startup_data', '--data-dir', $paths.Data)
-            $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
-            if ($desktop) {
-                $alert = Join-Path $desktop 'CANH BAO DU LIEU - Phong kham Minh Duc.txt'
-                $arguments += @('--alert-file', $alert)
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $checkLock = $null
+            try {
+                try { $checkLock = Open-MinhDucServiceStartModeLock $paths.MaintenanceLockBase }
+                catch { if ($_.Exception.Data['MinhDucExit'] -ne 52) { throw } }
+                if ($checkLock -and -not (Test-Path -LiteralPath $paths.ServiceStartModePending)) {
+                    $arguments = @('-m', 'scripts.check_startup_data', '--data-dir', $paths.Data)
+                    if ($alert) { $arguments += @('--alert-file', $alert) }
+                    $result = Invoke-Python -Paths $paths -Quiet -Arguments $arguments
+                    if (-not $result.Ok) { throw 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.' }
+                    break
+                }
+            } finally {
+                if ($checkLock) { $checkLock.Dispose() }
             }
-            $result = Invoke-Python -Paths $paths -Quiet -Arguments $arguments
-            if (-not $result.Ok) { throw 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.' }
+            if ($attempt -eq 3 -or $clock.Elapsed.TotalSeconds + $retrySeconds -ge $budgetSeconds) {
+                $warning = $busyWarning
+                break
+            }
+            Start-Sleep -Seconds $retrySeconds
         }
     } catch {
-        if ($_.Exception.Data['MinhDucExit'] -ne 52) {
-            $warning = 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.'
-            $now = [datetime]::UtcNow.AddHours(7).ToString('dd/MM/yyyy HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
-            $journal = Join-Path $ThuMucDuLieu 'nhatky\kiem-tra-sau-mat-dien.log'
-            try { Add-Content -LiteralPath $journal -Value "[$now] $warning" -Encoding UTF8 -ErrorAction Stop }
-            catch { Write-Warning $warning }
-            if ($alert) {
-                try { Set-Content -LiteralPath $alert -Encoding UTF8 -Value $warning -ErrorAction Stop }
-                catch { Write-Warning $warning }
-            }
-        }
+        $warning = 'Chưa chạy xong kiểm tra dữ liệu sau khi bật máy. Gọi người hỗ trợ.'
+    }
+}
+if ($warning) {
+    Write-Warning $warning
+    $now = [datetime]::UtcNow.AddHours(7).ToString('dd/MM/yyyy HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+    $journal = Join-Path $ThuMucDuLieu 'nhatky\kiem-tra-sau-mat-dien.log'
+    try { Add-Content -LiteralPath $journal -Value "[$now] $warning" -Encoding UTF8 -ErrorAction Stop }
+    catch { Write-Warning ('Chưa ghi được nhật ký kiểm tra dữ liệu: ' + $_.Exception.Message) }
+    if ($alert) {
+        try { Set-Content -LiteralPath $alert -Encoding UTF8 -Value $warning -ErrorAction Stop }
+        catch { Write-Warning ('Chưa ghi được cảnh báo trên màn hình nền: ' + $_.Exception.Message) }
+    }
+    # Dịch vụ đọc bản JSON này để hiện cảnh báo riêng cho Quản trị.
+    $statusPath = Join-Path $ThuMucDuLieu 'kiem-tra-sau-mat-dien.json'
+    $temp = $statusPath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    try {
+        $json = @{ checked_at = $now; warnings = @($warning) } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($temp, $json, (New-Object Text.UTF8Encoding($false)))
+        if ([IO.File]::Exists($statusPath)) { [IO.File]::Replace($temp, $statusPath, [NullString]::Value) }
+        else { [IO.File]::Move($temp, $statusPath) }
+    } catch {
+        Write-Warning ('Chưa ghi được cảnh báo trong phần mềm: ' + $_.Exception.Message)
     } finally {
-        if ($checkLock) { $checkLock.Dispose() }
+        if ([IO.File]::Exists($temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
     }
 }
 exit $exitCode
