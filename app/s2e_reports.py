@@ -10,7 +10,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 
 from .labels import local_day, VN_TZ, vi, METHOD
 from .resources import export_slot
-from .stock import period
+from .stock import period, text_bounds
 
 
 NOTE = 'Số liệu theo giá hiện hành tại thời điểm xuất báo cáo; khoản sửa giá được tính vào ngày phát sinh khoản phí.'
@@ -25,7 +25,7 @@ def day(stamp):
 def local_stamp(stamp):
     if not stamp:
         return ''
-    parsed = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+    parsed = datetime.fromisoformat(stamp.strip().replace('Z', '+00:00'))
     return parsed.astimezone(VN_TZ).strftime('%Y-%m-%d %H:%M:%S') if parsed.tzinfo else parsed.strftime('%Y-%m-%d %H:%M:%S')
 
 
@@ -34,21 +34,8 @@ def in_period(stamp, start, end):
 
 
 def text_window(column, start, end):
-    """Điều kiện SQL lọc sơ bộ theo chuỗi thời gian, rộng hơn kỳ một ngày mỗi bên.
-
-    Thời điểm UTC của một ngày Việt Nam D bắt đầu bằng ngày D-1 hoặc D; chuỗi chỉ có ngày hoặc
-    không có múi giờ bắt đầu bằng D. Mọi dòng thuộc kỳ đều qua điều kiện này; in_period vẫn
-    quyết định chính xác ở Python nên kết quả không đổi, chỉ bớt các dòng ngoài kỳ phải đọc.
-    """
-    first, last = date.fromisoformat(start), date.fromisoformat(end)
-    clauses, args = [], []
-    if first > date.min:
-        clauses.append(f'{column}>=?')
-        args.append((first - timedelta(days=1)).isoformat())
-    if last < date.max - timedelta(days=1):
-        clauses.append(f'{column}<?')
-        args.append((last + timedelta(days=2)).isoformat())
-    return ' AND '.join(clauses) or '1=1', args
+    """Lọc sơ bộ trong SQL, in_period giữ điều kiện chính xác theo ngày Việt Nam."""
+    return text_bounds(column, start, end)
 
 
 # Hóa đơn của mọi lượt đã chọn trong một câu: cùng công thức với domain.invoice.

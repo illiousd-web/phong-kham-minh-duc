@@ -79,9 +79,10 @@ def test_h2_stock_report_reads_period_only_with_same_results():
         check_stock_report_reads_period_only(clients, visit, db, owner)
 
 
-def test_h2_utc_evening_and_missing_cost():
+@pytest.mark.parametrize('padding', [('', ''), (' \t', '\u00a0 ')], ids=['iso', 'historical-whitespace'])
+def test_h2_utc_evening_and_missing_cost(padding):
     from tests.h2_cases import check_utc_evening_and_missing_cost
-    check_utc_evening_and_missing_cost(actors(), db)
+    check_utc_evening_and_missing_cost(actors(), db, padding)
 
 
 def test_t2_stock_revenue_uses_effective_price_across_periods():

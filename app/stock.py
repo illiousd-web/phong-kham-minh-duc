@@ -184,13 +184,19 @@ def text_bounds(column, start=None, end=None):
     Mọi thời điểm có ngày Việt Nam trong kỳ (UTC, có múi giờ khác, không múi giờ, chỉ ngày) đều
     qua điều kiện; local_day vẫn quyết định chính xác ở Python.
     """
+    # TRIM mặc định của cả hai CSDL chỉ bỏ dấu cách ASCII. Dùng đúng tập
+    # ký tự mà str.strip() trong local_day bỏ, kể cả tab và dấu cách Unicode.
+    whitespace = ('\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680'
+                  '\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a'
+                  '\u2028\u2029\u202f\u205f\u3000')
+    column = f'TRIM({column}, ?)'
     clauses, args = [], []
     if start is not None and date.fromisoformat(start) > date.min:
         clauses.append(column + '>=?')
-        args.append((date.fromisoformat(start) - timedelta(days=1)).isoformat())
+        args.extend((whitespace, (date.fromisoformat(start) - timedelta(days=1)).isoformat()))
     if end is not None and date.fromisoformat(end) < date.max - timedelta(days=1):
         clauses.append(column + '<?')
-        args.append((date.fromisoformat(end) + timedelta(days=2)).isoformat())
+        args.extend((whitespace, (date.fromisoformat(end) + timedelta(days=2)).isoformat()))
     return ' AND '.join(clauses) or '1=1', args
 
 
@@ -203,7 +209,7 @@ def stock_report(c, start, end):
             for r in c.execute('''SELECT m.id,m.name,m.code,m.base_unit,COALESCE(SUM(l.quantity),0) AS current_stock
                 FROM medicines m LEFT JOIN stock_lots l ON l.medicine_id=m.id GROUP BY m.id,m.name,m.code,m.base_unit ORDER BY m.id''')}
     # Biến động trước đầu kỳ không đóng góp vào công thức tồn đầu/cuối dưới đây (H2): chỉ đọc từ
-    # ngày trước đầu kỳ (bao trọn mọi múi giờ của ngày đầu kỳ) và dùng chỉ mục created_at sẵn có.
+    # ngày trước đầu kỳ (bao trọn mọi múi giờ của ngày đầu kỳ).
     # local_day vẫn quyết định chính xác ngày của từng biến động.
     since, since_args = text_bounds('s.created_at', start)
     for movement in c.execute('''SELECT s.*,l.medicine_id,i.reason FROM stock_movements s
