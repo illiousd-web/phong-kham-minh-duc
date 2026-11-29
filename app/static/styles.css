@@ -773,3 +773,5 @@ body[data-screen="ksk-mau03"] .trial-strip { position:sticky; top:var(--shell-h,
  .mau03-fields { grid-template-columns:minmax(0,1fr); }
  .mau03-settings { display:grid; }
 }
+.mau03-fields > *, .mau03-fields label, .mau03-settings label { min-width:0; }
+.mau03-fields input:not([type=checkbox]), .mau03-fields select, .mau03-fields textarea { width:100%; min-width:0; }

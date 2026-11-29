@@ -4,9 +4,9 @@ from io import BytesIO
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, Spacer, Table, TableStyle
 
-from .form_pagination import build_pdf
+from .form_pagination import KeepEnd, build_pdf
 from .forms import WATERMARK, fmt_date, pdf_safe
 from .ksk_mau03_fields import (ANCILLARY_TITLES, CLINICAL, DISEASES, FAMILY_PROMPT, HEADINGS, HISTORY_TITLE,
                                INTERNAL, PLEDGE, SECTIONS, TITLE, age_at, ancillary_section, visible_clinical)
@@ -123,7 +123,7 @@ def render(model, signatures, notices, *, paper):
     story += [grid([[par(PLEDGE), pledge]], [width*.54, width*.46]), bold(HEADINGS[0].upper(), heading)]
     physical = model['physical']
     story += [par(pairs(physical[:3])), par(pairs(physical[3:6])), par(pairs(physical[6:]))]
-    story += [PageBreak(), bold(HEADINGS[1].upper(), heading)]
+    story.append(bold(HEADINGS[1].upper(), ParagraphStyle('GKSKClinical', parent=heading, keepWithNext=False)))
     widths = [width*.77, width*.23]
     rows = [[bold('Nội dung khám'), bold('Họ tên và chữ ký của Bác sỹ', small)]]
     rows.append([bold('1. Nội khoa'), ''])
@@ -153,12 +153,13 @@ def render(model, signatures, notices, *, paper):
         cls_lines.append(Spacer(1, 24))
     cls_rows.append([cls_lines, signature(cls)])
     story += [grid(cls_rows, widths, ruled=True, repeat=1), bold(HEADINGS[3].upper(), heading),
-              *[par(pairs([row])) for row in model['conclusion']]]
+              par(pairs(model['conclusion'][:1]))]
     signed = signatures.get('conclusion')
     stamp = fmt_date(signed['signed_at']) if signed else '…… / …… / …………'
     seal = [par(stamp, center), bold('NGƯỜI KẾT LUẬN', center), par('(Ký, ghi rõ họ tên và đóng dấu)', center),
             *signature('conclusion', final=True), Spacer(1, 8)]
-    story.append(KeepTogether([grid([[par('Chỗ đóng dấu', center), seal]], [width*.5, width*.5])]))
+    conclusion_signature = grid([[par('Chỗ đóng dấu', center), seal]], [width*.5, width*.5])
+    story.append(KeepEnd(par(pairs(model['conclusion'][1:])), conclusion_signature, gap=2))
 
     out = BytesIO()
 
