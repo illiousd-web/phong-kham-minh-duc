@@ -65,9 +65,9 @@ def test_ksk_mau03_chromium(https_server, clients, operator, width):
         page = browser.new_page(accept_downloads=True, viewport={'width': width, 'height': 880})
         page.on('pageerror', lambda exc: errors.append(str(exc)))
 
-        def capture(name):
-            no_horizontal_scroll(page)
-            page.screenshot(path=evidence / f'm03-{width}-{name}.png')
+        def capture(name, target=page):
+            no_horizontal_scroll(target)
+            target.screenshot(path=evidence / f'm03-{width}-{name}.png')
 
         def section(key):
             return page.locator(f'[data-mau03-form="section"][data-key="{key}"]')
@@ -180,11 +180,13 @@ def test_ksk_mau03_chromium(https_server, clients, operator, width):
                 else:
                     assert len(pixmap.tobytes('png')) > 10_000
             preview = base64.b64encode(document[1].get_pixmap(dpi=124).tobytes('png')).decode()
-        # Chrome headless has no built-in PDF viewer. Display a raster of the downloaded page.
-        page.set_content(f'<body style="margin:0;background:#e3e9e5;text-align:center">'
-                         f'<img alt="Bản in Mẫu 03, trang 2" style="max-width:100%;max-height:100vh" src="data:image/png;base64,{preview}">')
-        expect(page.get_by_alt_text('Bản in Mẫu 03, trang 2')).to_be_visible()
-        capture('08-ban-in')
+        # Use a new page so the local PDF preview has no clinic-origin CSS policy.
+        preview_page = browser.new_page(viewport={'width': width, 'height': 880})
+        preview_page.set_content('<!doctype html><body style="margin:0;background:#e3e9e5">'
+                                 '<img alt="Bản in Mẫu 03, trang 2" style="display:block;margin:auto;max-width:100%;max-height:100vh" '
+                                 f'src="data:image/png;base64,{preview}">')
+        expect(preview_page.get_by_alt_text('Bản in Mẫu 03, trang 2')).to_be_visible()
+        capture('08-ban-in', preview_page)
         assert not errors, errors
         browser.close()
 
