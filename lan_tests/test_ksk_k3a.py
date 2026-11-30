@@ -81,8 +81,10 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
         form = page.locator('[data-k3a-form=print]')
         expect(form.locator('[name=kind]')).to_be_visible()
         form.get_by_label('Người đã đánh dấu').check()
-        expect(form.get_by_label('Chọn ' + members[0]['full_name'])).to_be_visible()
-        form.get_by_label('Chọn ' + members[0]['full_name']).check()
+        marked = form.get_by_role('checkbox', name='Chọn ' + members[0]['full_name'], exact=True)
+        expect(marked).to_be_visible()
+        marked.check()
+        expect(marked).to_be_checked()
         capture('in-hang-loat')
         for kind, filename in [('guide', 'phieu-chi-dan'), ('paper','mau-03-ghi-tay'), ('results','ket-qua-mau-03')]:
             form.locator('[name=kind]').select_option(kind)
