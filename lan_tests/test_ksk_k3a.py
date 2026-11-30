@@ -68,7 +68,8 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
 
         def capture(name):
             no_horizontal_scroll(page)
-            page.screenshot(path=EVIDENCE / f'k3a-{name}-{width}.png')
+            expect(page.locator('#toast')).to_be_hidden()
+            page.screenshot(path=EVIDENCE / f'k3a-{name}-{width}.png', full_page=True)
 
         expect(page.get_by_role('heading', name='Tiến độ đoàn')).to_be_visible()
         page.locator('[data-stage=absent]').click()
