@@ -9,6 +9,8 @@ from openpyxl import load_workbook
 import pymupdf
 import pytest
 
+from app.database import PGConnection
+from app.ksk_billing_migration import migrate_billing
 from app.ksk_import import COLUMNS
 from app.ksk_k3a_migration import TABLES, migrate_k3a
 from tests.ksk_cases import id_of, ok, person, setup_group
@@ -19,9 +21,9 @@ BASE = '/api/ksk/k3a'
 EVIDENCE = Path('test_evidence/k3a')
 
 
-def prepare(clients, db, doctor, conclusion, password, *, number=7, signed=5):
+def prepare(clients, db, doctor, conclusion, password, *, number=7, signed=5, packages=(), location='Tại doanh nghiệp'):
     admin, operator = clients['admin'], clients['ksk']
-    fixture = setup_group(operator, clients['manager'], doctor)
+    fixture = setup_group(operator, clients['manager'], doctor, location=location)
     group = f"{BASE}/groups/{fixture['group_id']}"
     m03 = f"{MAU03}/groups/{fixture['group_id']}"
     ok(admin.put(MAU03 + '/settings', json={'symbol': 'MD'}))
@@ -31,7 +33,8 @@ def prepare(clients, db, doctor, conclusion, password, *, number=7, signed=5):
     members = []
     for index in range(number):
         born = '01/01/1940' if index == number-1 else '01/01/1980'
-        values = dict(zip(COLUMNS, person(index+1, sex='Nữ' if index % 2 == 0 else 'Nam', born=born)))
+        package = packages[index] if packages else 'Cơ bản'
+        values = dict(zip(COLUMNS, person(index+1, sex='Nữ' if index % 2 == 0 else 'Nam', born=born, package=package)))
         if index == 1:
             # The K2 legacy lookup would match both the first patient and this employee alias.
             values['employee_code'] = members[0]['patient_code']
@@ -161,7 +164,7 @@ def check_operations(clients, db, doctor, conclusion, password, tmp_path):
                          (first['id'],)).fetchone()[0] == 1
         with pytest.raises(ValueError, match='đã ghi nhận'):
             migrate_k3a(c, down=True)
-        assert c.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0] == 25
+        assert c.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0] == 26
 
     duplicate_id = id_of(operator.post(fixture['contract'] + '/groups', json={
         'exam_date': fixture['today'], 'doctor_id': doctor}))
@@ -199,6 +202,7 @@ def check_operations(clients, db, doctor, conclusion, password, tmp_path):
 
 
 def check_k3a_migration(c, names):
+    migrate_billing(c, postgres=isinstance(c, PGConnection), down=True)
     down = lambda: migrate_k3a(c, down=True)
     before = names()
     assert set(TABLES) <= before

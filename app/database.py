@@ -24,6 +24,7 @@ ID_TABLES.update(('lab_tests','lab_reference_ranges','lab_reports','lab_results'
 ID_TABLES.update(('drugs','clinical_prescriptions','clinical_prescription_items','prescription_outbox'))
 ID_TABLES.update(('stock_receipts', 'stock_issues', 'imaging_reports', 'imaging_images', 'visit_settlements'))
 ID_TABLES.update(('ksk_companies', 'ksk_contracts', 'ksk_packages', 'ksk_groups', 'ksk_members', 'ksk_m03_signatures'))
+ID_TABLES.add('ksk_transfer_receipts')
 _pool = None
 
 
@@ -197,3 +198,5 @@ def migrate():
         migrate_mau03(PGConnection(con), postgres=True)
         from .ksk_k3a_migration import migrate_k3a
         migrate_k3a(PGConnection(con))
+        from .ksk_billing_migration import migrate_billing
+        migrate_billing(PGConnection(con), postgres=True)

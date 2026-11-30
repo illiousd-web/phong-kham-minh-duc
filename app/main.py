@@ -9,7 +9,7 @@ import uuid
 from .domain import authorize_order, revision, status_refresh, invoice
 from .charge_queries import FINANCIAL_DUES_SQL,orders_sql
 from .financial_state import ensure_financial_open
-from .ksk_k3a_migration import VERSION as K3A_VERSION
+from .ksk_billing_migration import VERSION as KSK_BILLING_VERSION
 from .self_review import (FinancialReview, audit_self_review, mark_self_review,
                           require_current_roles, self_review_reason)
 from .work_queues import visit_predicate, ACTIVE_ORDERS, approval_predicate, history_limit
@@ -59,7 +59,7 @@ def row(x):return dict(x) if x is not None else None
 def init_db():
     if LAN:
         with db() as c:
-            if not c.execute('SELECT 1 FROM schema_migrations WHERE version=?', (K3A_VERSION,)).fetchone():
+            if not c.execute('SELECT 1 FROM schema_migrations WHERE version=?', (KSK_BILLING_VERSION,)).fetchone():
                 raise RuntimeError("Run python -m scripts.manage migrate first")
         return
     DB.parent.mkdir(parents=True,exist_ok=True)
@@ -110,6 +110,8 @@ def init_db():
         migrate_mau03(c)
         from .ksk_k3a_migration import migrate_k3a
         migrate_k3a(c)
+        from .ksk_billing_migration import migrate_billing
+        migrate_billing(c)
     with db(True) as c:
         if c.execute('SELECT COUNT(*) FROM users').fetchone()[0]:return
         for user,full,roles in DEMO_USERS:
@@ -1145,6 +1147,8 @@ from .ksk_mau03 import install_mau03
 install_mau03(app, db, principal, require, audit, NOW, ensure_doctor)
 from .ksk_k3a import install_k3a
 install_k3a(app, db, principal, require, audit, NOW)
+from .ksk_billing import install_billing
+install_billing(app, db, principal, require, audit, NOW)
 from .manual_prices import install_manual_prices
 install_manual_prices(app, db, principal, require, audit, NOW)
 install_workflows(app, db, principal, require, audit, visit_access, NOW)

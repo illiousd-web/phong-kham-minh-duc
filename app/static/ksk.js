@@ -1,11 +1,11 @@
 'use strict';
-/* global SCREENS, menus, api, auth, authHeader, notify, render, esc, money, stockTable, stockCell, bindStockTables, stockDownload, showDay, stickyOffset */
+/* global SCREENS, menus, api, auth, authHeader, notify, render, esc, money, stockTable, stockCell, bindStockTables, stockDownload, showDay, stickyOffset, KskBilling */
 
 {
  const statusNames={draft:'Nháp',active:'Đang thực hiện',done:'Đã xong',liquidated:'Đã thanh lý'};
  const transitions={draft:'active',active:'done',done:'liquidated'};
  const sexes=[['Nam','Nam'],['Nữ','Nữ'],['Khác','Khác']];
- const selection={user:null,contract:null,group:null};
+ const selection={user:null,contract:null,group:null,billing:false};
  const text=(label,name,value='',attributes='')=>
   `<label class="field"><span>${esc(label)}</span><input name="${name}" value="${esc(value)}" ${attributes}></label>`;
  const dropdown=(label,name,options,value='',attributes='')=>
@@ -122,7 +122,7 @@
  }
 
  function groupList(contract,doctors){
-  const editable=['draft','active'].includes(contract.status);
+  const editable=!contract.billing_closed&&['draft','active'].includes(contract.status);
   return stockTable('ksk-groups',
    [['Ngày khám',130,'c'],['Địa điểm',208],['Bác sĩ trưởng đoàn',190],['Danh sách',110,'r'],['Đã tiếp nhận',135,'r'],['',120]],
    contract.groups.map(x=>row([stockCell(showDay(x.exam_date),'c'),stockCell(x.location),stockCell(x.doctor_name),
@@ -142,7 +142,8 @@
    ${contract.payment_terms?`<p>Điều khoản thanh toán ${esc(contract.payment_terms)}</p>`:''}
    ${contract.status==='draft'?contractForm(data.companies,contract):''}
    ${next?button('Chuyển sang '+statusNames[next],'status',next):''}
-   <button type="button" class="ghost" data-k3a-contract="${contract.id}">Báo cáo doanh nghiệp</button></section>
+   <button type="button" class="ghost" data-k3a-contract="${contract.id}">Báo cáo doanh nghiệp</button>
+   ${auth.user.roles.includes('manager')?button('Quyết toán','billing'):''}</section>
    <section class="card"><h2>Gói khám</h2>${packageList(contract,data.services)}</section>
    <section class="card"><h2>Đoàn khám</h2>${groupList(contract,data.doctors)}</section>`;
  }
@@ -160,7 +161,7 @@
    ['Họ tên',215],['Ngày sinh',128,'c'],['Giới',92,'c'],['Số giấy tờ',144],['Điện thoại',140],
    ['Mã nhân viên',128],['Bộ phận',172],['Gói',160],['Trạng thái',160,'c'],['Đối chiếu hồ sơ',315],['',110]
   ],group.members.map(x=>{
-   const checkbox=x.visit_id||x.absent||group.contract_status!=='active'?'':`<input type="checkbox" data-ksk-member="${x.id}"
+   const checkbox=x.visit_id||x.absent||!editable||group.contract_status!=='active'?'':`<input type="checkbox" data-ksk-member="${x.id}"
     aria-label="Chọn ${esc(x.full_name)}">`;
    return row([
     `<td title="${esc(x.full_name)}"><label class="ksk-person">${checkbox}<span>${esc(x.full_name)}</span></label></td>`,
@@ -173,9 +174,9 @@
  }
 
  function groupView(data,contract,group){
-  const editable=['draft','active'].includes(contract.status);
+  const editable=!contract.billing_closed&&['draft','active'].includes(contract.status);
   const admitted=group.members.filter(x=>x.visit_id).length;
-  const canAdmit=contract.status==='active'&&group.members.some(x=>!x.visit_id&&!x.absent);
+  const canAdmit=editable&&contract.status==='active'&&group.members.some(x=>!x.visit_id&&!x.absent);
   const doctor=data.doctors.find(x=>x.id===group.doctor_id);
   return `<div class="multi-actions">${button('Về hợp đồng','back-groups')}
    <button type="button" class="btn" data-mau03-group="${group.id}">Hồ sơ Mẫu 03</button>
@@ -268,6 +269,7 @@
   let busy=false;
   const groupPath=group?'/ksk/groups/'+group.id:'';
   const contractPath=contract?'/ksk/contracts/'+contract.id:'';
+  const billingPath=contract?'/ksk-billing/contracts/'+contract.id:'';
   const sameScreen=()=>{
    return root.isConnected&&auth===selection.user;
   };
@@ -322,6 +324,14 @@
    group:contractPath+'/groups',member:groupPath+'/members'};
   root.addEventListener('submit',event=>{
    const current=event.target;
+   if(current.hasAttribute('data-ksk-billing-form')){
+    event.preventDefault();
+    void run(event.submitter,async ()=>{
+     const message=await KskBilling.submit(current,billingPath);
+     if(message)await refresh(message);
+    });
+    return;
+   }
    const kind=current.dataset.kskForm;
    if(!kind){
     return;
@@ -372,7 +382,13 @@
      await stockDownload('/ksk/import/template','DANH_SACH_KSK.xlsx');
      return;
     }
-    if(action==='contract'||action==='back-contracts'){
+    if(action==='billing-export'){
+     await stockDownload(billingPath+'/export',`Bang-ke-quyet-toan-KSK-${contract.id}.xlsx`);
+     return;
+    }
+    if(action==='billing'||action==='billing-back'){
+     selection.billing=action==='billing';
+    }else if(action==='contract'||action==='back-contracts'){
      selection.contract=action==='contract'?Number(id):null;
      selection.group=null;
     }else if(action==='group'||action==='back-groups'){
@@ -408,14 +424,16 @@
 
  SCREENS.ksk=async ()=>{
   if(selection.user!==auth){
-   Object.assign(selection,{user:auth,contract:null,group:null});
+   Object.assign(selection,{user:auth,contract:null,group:null,billing:false});
   }
   const data=await api('/ksk');
   const [contract,group]=await Promise.all([
    selection.contract?api('/ksk/contracts/'+selection.contract):null,
    selection.group?api('/ksk/groups/'+selection.group):null
   ]);
-  const content=group?groupView(data,contract,group):contract?contractView(data,contract):overview(data);
+  const billing=selection.billing&&contract?await api('/ksk-billing/contracts/'+contract.id):null;
+  const content=billing?KskBilling.view(billing):group?groupView(data,contract,group):
+   contract?contractView(data,contract):overview(data);
   return {html:`<div class="ksk-screen">${content}</div>`,after(){
    const root=document.querySelector('.ksk-screen');
    bindStockTables(root);

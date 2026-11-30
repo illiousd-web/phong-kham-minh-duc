@@ -180,3 +180,13 @@ Xem [hướng dẫn nhập file gốc, ICD-10 và liên kết mã](D0_DANH_MUC_C
 7. Lưu giấy khám sức khỏe tại cơ sở trong **02 năm** theo mục 48 Phụ lục Thông tư 33/2025/TT-BYT. [Thông tư và phụ lục](https://vbpl.moj.gov.vn/bogiaoducdaotao/Pages/vbpq-toanvan.aspx?ItemID=181190)
 
 Xem [ánh xạ ô Mẫu 03](K2_MAU_03.md) và [thiết kế in, tiến độ và quay lui](K3A_IN_TIEN_DO.md).
+
+### Sau khi trả kết quả
+
+1. Quản lý mở **Khám sức khỏe đoàn → Hợp đồng → Quyết toán**. So số người đã tiếp nhận, người vắng và đơn giá từng gói. Bấm **Chốt quyết toán** khi đã đối chiếu danh sách và ghi nhận trả kết quả. Từ lúc chốt, phần mềm khóa tiếp nhận và thay đổi giá của hợp đồng.
+2. Bấm **Tải bảng kê Excel**, đối chiếu tổng phải thu với màn hình và gửi tệp cho doanh nghiệp theo kênh đã thỏa thuận.
+3. Khi nhận được tiền trong tài khoản, đối chiếu giao dịch ngân hàng. Nhập **Số tiền về (đồng)** và **Mã giao dịch**, rồi bấm **Ghi nhận tiền về**. Kiểm tra phiếu và số **Còn phải thu**.
+4. Nếu nhập sai, mở **Hủy phiếu nhập sai**, chọn đúng phiếu, ghi lý do rồi **Xác nhận hủy phiếu**. Phiếu hủy vẫn hiện trong lịch sử. Kiểm tra lại số còn phải thu trước khi nhập phiếu thay thế.
+5. Khi cần thay đổi danh sách đã chốt, quản lý đối chiếu các phiếu và dùng **Mở lại quyết toán** kèm lý do. Thao tác này chỉ có khi hợp đồng hết phiếu còn hiệu lực.
+
+Xem [nghiệp vụ, quyền và điều kiện quay lui](K3B_QUYET_TOAN.md).

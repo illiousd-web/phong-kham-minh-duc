@@ -12,6 +12,8 @@ def migrate_k3a(c, *, down=False):
         if (any(c.execute(f'SELECT 1 FROM {table} LIMIT 1').fetchone() for table in TABLES)
                 or c.execute("SELECT 1 FROM audit_log WHERE event IN ('ksk_absent','ksk_absence_cleared') LIMIT 1").fetchone()):
             raise ValueError('Không thể quay lui migration 025 khi đã ghi nhận vắng hoặc trả kết quả.')
+        if c.execute('SELECT 1 FROM schema_migrations WHERE version=26').fetchone():
+            raise ValueError('Chưa quay lui migration 025: quay lui migration 026 (quyết toán KSK) trước.')
         for table in reversed(TABLES):
             c.execute(f'DROP TABLE {table}')
         c.execute('DELETE FROM schema_migrations WHERE version=?', (VERSION,))

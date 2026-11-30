@@ -8,7 +8,7 @@ from fastapi.responses import Response
 from pydantic import Field, field_validator, model_validator
 
 from .database import PGConnection
-from .ksk import ID, ROLES, get_row, group_row, required_date
+from .ksk import ID, ROLES, get_row, group_row, require_billing_open, required_date
 from .ksk_k3a_exports import SIGNED, batch_pdf, company_report, pdf_download, select_members
 from .ksk_mau03 import ACCESS_ROLES, GROUP_SQL, Input, group_access
 from .resources import export_slot
@@ -110,7 +110,9 @@ def install_k3a(app, db, principal, require, audit, now):
             data['counts'] = dict(c.execute(PROGRESS_SQL + 'SELECT ' + fields + ' FROM progress', (group_id,)).fetchone())
             data['manage'] = permissions['manage']
             if permissions['manage']:
-                data['contract_id'] = group_row(c, group_id)['contract_id']
+                group = group_row(c, group_id)
+                data['contract_id'] = group['contract_id']
+                data['billing_closed'] = bool(group['billing_closed'])
             if stage is not None:
                 columns = 'id,full_name,patient_code,employee_code,package_name,absent,admitted,signed,delivered'
                 if permissions['manage']:
@@ -122,6 +124,7 @@ def install_k3a(app, db, principal, require, audit, now):
     @app.put(GROUP + '/members/{member_id}/absence')
     def absence(group_id: int, member_id: int, data: Absence, u=Depends(principal)):
         with write(u) as c:
+            require_billing_open(group_row(c, group_id)['billing_closed'])
             row = get_row(c, '''SELECT a.visit_id,COALESCE(ab.active,0) AS absent,ab.reason FROM ksk_members m
                 LEFT JOIN ksk_admissions a ON a.member_id=m.id LEFT JOIN ksk_absences ab ON ab.member_id=m.id
                 WHERE m.group_id=? AND m.id=?''', (group_id, member_id), 'Không tìm thấy người trong đoàn')

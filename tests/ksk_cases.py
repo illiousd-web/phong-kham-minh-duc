@@ -29,7 +29,7 @@ def staff_payload():
             'password': secrets.token_urlsafe(24), 'roles': ['ksk']}
 
 
-def setup_group(operator, manager, doctor_id):
+def setup_group(operator, manager, doctor_id, *, location='Tại doanh nghiệp'):
     tag = secrets.token_hex(5)
     company = id_of(operator.post('/api/ksk/companies', json={
         'name': 'Công ty giả lập ' + tag, 'tax_code': f'00{secrets.randbelow(99_999_999):08d}',
@@ -52,9 +52,9 @@ def setup_group(operator, manager, doctor_id):
     rule = [{'service_id': general}, {'service_id': women, 'sex': 'Nữ', 'min_age': 18, 'max_age': 60}]
     standard = id_of(operator.post(path + '/packages', json={'name': 'Cơ bản', 'price': 350_000, 'services': rule}))
     vip = id_of(operator.post(path + '/packages', json={'name': 'Nâng cao', 'price': 500_000, 'services': rule}))
-    group_id = id_of(operator.post(path + '/groups', json={'exam_date': today, 'doctor_id': doctor_id}))
+    group_id = id_of(operator.post(path + '/groups', json={'exam_date': today, 'doctor_id': doctor_id, 'location': location}))
     group_path = f'/api/ksk/groups/{group_id}'
-    assert ok(operator.get(group_path))['location'] == 'Tại doanh nghiệp'
+    assert ok(operator.get(group_path))['location'] == location
     assert ok(operator.post(path + '/status', json={'status': 'active'})) == {'status': 'active'}
     assert operator.put(path, json=payload).status_code == 409
     assert operator.put(f'{path}/packages/{standard}', json={'name': 'Cơ bản', 'price': 1, 'services': rule}).status_code == 409

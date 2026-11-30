@@ -53,7 +53,7 @@ def test_postgres_upgrade_19_to_20_preserves_existing_data(monkeypatch):
         database.migrate()
         with psycopg.connect(url, row_factory=database.record_factory) as c:
             assert c.execute('SELECT 1 FROM schema_migrations WHERE version=20').fetchone()
-            assert c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0] == 25
+            assert c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0] == 26
             assert snapshot(c) == before
             assert not c.execute('SELECT * FROM visit_settlements').fetchall()
             assert [row[0] for row in c.execute('SELECT visit_id FROM legacy_completed_visits')] == [1]

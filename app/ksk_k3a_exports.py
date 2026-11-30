@@ -287,24 +287,25 @@ def report_table(rows):
     return table
 
 
-def report_xlsx(title, descriptor, sections):
+def report_xlsx(title, descriptor, sections, *, sheets=None, note=HEALTH_DATA):
     output = BytesIO()
     workbook = Workbook(write_only=True)
     header_fill = PatternFill('solid', fgColor='EAF4EF')
     bold = Font(bold=True, color='0B1F17')
     wrapped = Alignment(wrap_text=True, vertical='center')
-    sheets = [
-        ('Biểu mẫu 2', [21, 27, 15, 10, 10, 10, 10, 10]),
-        ('Theo giới', [16, 12, 18, 10, 10, 10, 10, 10, 20]),
-        ('Chuyên khoa', [39, 16]),
-        ('Từng người', [16, 35, 20, 12, 16]),
-    ]
+    if sheets is None:
+        sheets = [
+            ('Biểu mẫu 2', [21, 27, 15, 10, 10, 10, 10, 10]),
+            ('Theo giới', [16, 12, 18, 10, 10, 10, 10, 10, 20]),
+            ('Chuyên khoa', [39, 16]),
+            ('Từng người', [16, 35, 20, 12, 16]),
+        ]
     for (label, rows), (name, widths) in zip(sections, sheets):
         sheet = workbook.create_sheet(name)
         sheet.freeze_panes = 'B6'
         for column, width in enumerate(widths, start=1):
             sheet.column_dimensions[get_column_letter(column)].width = width
-        for number, row in enumerate([[title], [descriptor], [HEALTH_DATA], [label], *rows], start=1):
+        for number, row in enumerate([[title], [descriptor], [note], [label], *rows], start=1):
             cells = []
             for value in row:
                 cell = WriteOnlyCell(sheet, value=value)
