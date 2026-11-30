@@ -76,7 +76,11 @@ try {
             Start-Sleep -Milliseconds 300
             $run = Get-ScheduledTaskInfo -TaskName $taskName -TaskPath '\'
             $state = (Get-MinhDucScheduledTask -Name $taskName).State
-            $lines = if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath -Encoding UTF8 }
+            # Tác vụ đang ghi nhật ký (Add-Content giữ tệp không cho đọc chung) thì lần đọc này có thể trượt
+            # IOException; coi như chưa xong và đọc lại ở vòng sau, không nới điều kiện hoàn tất.
+            $lines = try {
+                if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath -Encoding UTF8 -ErrorAction Stop }
+            } catch [System.IO.IOException] { @() }
             $completed = @($lines).Count -gt $logCount -and $run.LastRunTime -ne $previous.LastRunTime -and
                 $state -eq 'Ready' -and $run.LastTaskResult -ne 267009
         } until ($completed -or (Get-Date) -ge $deadline)
