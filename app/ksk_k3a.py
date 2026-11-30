@@ -16,7 +16,7 @@ from .self_review import require_current_roles
 
 PREFIX = '/api/ksk/k3a'
 GROUP = PREFIX + '/groups/{group_id}'
-METHODS = {'direct': 'Trực tiếp', 'company': 'Gửi doanh nghiệp', 'other': 'Khác'}
+PRINT_NAMES = {'guide': 'phieu-chi-dan', 'paper': 'mau-03-ghi-tay', 'results': 'ket-qua-mau-03'}
 Stage = Literal['total', 'absent', 'admitted', 'lab', 'physical', 'clinical', 'ancillary', 'signed',
                 'delivered', 'pending_delivery']
 STAGES = ('total', 'absent', 'admitted', 'lab', 'physical', 'clinical', 'ancillary', 'signed',
@@ -165,7 +165,7 @@ def install_k3a(app, db, principal, require, audit, now):
             group = dict(get_row(c, GROUP_SQL + ' WHERE g.id=?', (group_id,), 'Không tìm thấy đoàn khám'))
             group['contract_id'] = group_row(c, group_id)['contract_id']
             output = batch_pdf(c, group, data.kind, data.member_ids)
-        return pdf_download(output, f'KSK-doan-{group_id}-{data.kind}.pdf')
+        return pdf_download(output, f'KSK-doan-{group_id}-{PRINT_NAMES[data.kind]}.pdf')
 
     @app.get(PREFIX + '/report/{scope}/{scope_id}')
     @export_slot
@@ -173,7 +173,8 @@ def install_k3a(app, db, principal, require, audit, now):
                include_people: bool = False, u=Depends(principal)):
         with read(u) as c:
             output = company_report(c, scope, scope_id, fmt, include_people)
-        name = f'Bao-cao-KSK-{scope}-{scope_id}.{fmt}'
+        scope_name = 'doan' if scope == 'group' else 'hop-dong'
+        name = f'Bao-cao-KSK-{scope_name}-{scope_id}.{fmt}'
         if fmt == 'pdf':
             return pdf_download(output, name)
         return Response(output, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

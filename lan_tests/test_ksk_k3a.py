@@ -88,6 +88,7 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
             form.locator('[name=kind]').select_option(kind)
             with page.expect_download() as pending:
                 form.get_by_role('button', name='Tải PDF').click()
+            assert pending.value.suggested_filename == f"KSK-doan-{fixture['group_id']}-{filename}.pdf"
             with pymupdf.open(pending.value.path(), filetype='pdf') as pdf:
                 assert members[0]['full_name'].casefold() in pdf[0].get_text().casefold()
                 if width == 1366:
@@ -101,6 +102,7 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
         expect(page.get_by_label('Kèm danh sách từng người (theo thỏa thuận hợp đồng)')).not_to_be_checked()
         with page.expect_download() as pending:
             page.get_by_role('button', name='Tải PDF', exact=True).click()
+        assert pending.value.suggested_filename == f"Bao-cao-KSK-doan-{fixture['group_id']}.pdf"
         with pymupdf.open(pending.value.path(), filetype='pdf') as report:
             assert 'BÁO CÁO KHÁM SỨC KHỎE DOANH NGHIỆP' in report[0].get_text()
             assert members[0]['full_name'] not in ''.join(p.get_text() for p in report)

@@ -108,7 +108,8 @@
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');
   link.href=url;
-  link.download=`KSK-doan-${state.group}-${body.kind}.pdf`;
+  const filename=response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/);
+  link.download=filename?.[1]||`KSK-doan-${state.group}.pdf`;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -125,7 +126,7 @@
   }else if(kind==='report'){
    const scope=values.get('scope'), format=submitter.value, id=scope==='group'?state.group:state.contract;
    await stockDownload(`${prefix}/report/${scope}/${id}?fmt=${format}&include_people=${values.has('include_people')}`,
-    `Bao-cao-KSK-${scope}-${id}.${format}`);
+    `Bao-cao-KSK-${scope==='group'?'doan':'hop-dong'}-${id}.${format}`);
    return;
   }else{
    const body={};
