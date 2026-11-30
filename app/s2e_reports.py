@@ -8,8 +8,10 @@ from fastapi.responses import Response
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
+from .ksk_billing import TRANSFER_LABEL, VALID_TRANSFERS
 from .labels import local_day, VN_TZ, vi, METHOD
 from .resources import export_slot
+from .self_review import require_current_roles
 from .stock import period
 
 
@@ -73,6 +75,16 @@ FROM sel LEFT JOIN ch ON ch.visit_id=sel.id LEFT JOIN adj ON adj.visit_id=sel.id
 ORDER BY sel.created_at,sel.id"""
 
 
+def ksk_transfers_in_period(c, start, end):
+    window, args = text_window('r.recorded_at', start, end)
+    for receipt in c.execute(f"""SELECT r.id,r.amount,r.transaction_code,r.recorded_at,k.number AS contract_number,
+        co.name AS company_name,u.full_name AS recorded_by FROM {VALID_TRANSFERS} r
+        JOIN ksk_contracts k ON k.id=r.contract_id JOIN ksk_companies co ON co.id=k.company_id
+        JOIN users u ON u.id=r.recorded_by WHERE {window} ORDER BY r.recorded_at,r.id""", args):
+        if in_period(receipt['recorded_at'], start, end):
+            yield receipt
+
+
 def revenue_report(c, start, end):
     """Current effective prices, classified by *actual* charge_sources codes.
 
@@ -125,6 +137,13 @@ def revenue_report(c, start, end):
             row = bucket(day(payment['created_at']))
             row['payments'] += payment['amount']
 
+    has_transfers = False
+    for receipt in ksk_transfers_in_period(c, start, end):
+        has_transfers = True
+        row = bucket(day(receipt['recorded_at']))
+        row['ksk_transfer'] = row.get('ksk_transfer', 0) + receipt['amount']
+        row['payments'] += receipt['amount']
+
     # The effective_adjustments view automatically excludes reversed discounts.
     # Reviewed-at is the accounting event day for discounts and paid refunds.
     window, args = text_window('reviewed_at', start, end)
@@ -139,6 +158,8 @@ def revenue_report(c, start, end):
     for row in rows:
         if has_ksk:
             row.setdefault('ksk', 0)
+        if has_transfers:
+            row.setdefault('ksk_transfer', 0)
         row['revenue'] = row['gross'] - row['discount']
         row['paid'] = row['payments'] - row['refund']
         row['outstanding'] = row['revenue'] - row['paid']
@@ -147,6 +168,8 @@ def revenue_report(c, start, end):
                'payments','refund','paid','outstanding','unpriced_count')}
     if has_ksk:
         totals['ksk'] = sum(row['ksk'] for row in rows)
+    if has_transfers:
+        totals['ksk_transfer'] = sum(row['ksk_transfer'] for row in rows)
 
     # Vietnamese midnight starts at 17:00 UTC on the preceding day.
     # Compare the raw UTC ISO timestamp so the partial index remains usable.
@@ -253,9 +276,15 @@ def cashier_report(c, start, end):
             'method_name': item['method_name'], 'count': 0, 'amount': 0})
         method['count'] += 1
         method['amount'] += item['amount']
-    return {'date_from': start, 'date_to': end, 'rows': rows, 'total': sum(r['amount'] for r in rows),
-            'by_cashier': sorted(by_cashier.values(), key=lambda r: (r['cashier_name'], r['cashier_id'])),
-            'by_method': sorted(by_method.values(), key=lambda r: r['method']), 'note': NOTE}
+    result = {'date_from': start, 'date_to': end, 'rows': rows, 'total': sum(r['amount'] for r in rows),
+              'by_cashier': sorted(by_cashier.values(), key=lambda r: (r['cashier_name'], r['cashier_id'])),
+              'by_method': sorted(by_method.values(), key=lambda r: r['method']), 'note': NOTE}
+    transfers = [dict(r, collected_at=local_stamp(r['recorded_at'])) for r in ksk_transfers_in_period(c, start, end)]
+    if transfers:
+        result['ksk_rows'] = transfers
+        result['ksk_transfer'] = sum(r['amount'] for r in transfers)
+        result['total'] += result['ksk_transfer']
+    return result
 
 
 SELF_REVIEW_COLUMNS = [
@@ -393,6 +422,9 @@ COLS = {
     'cashier': [('collected_at','Giờ thu (Việt Nam)',''),('patient_code','Mã người bệnh',''),
                 ('patient_name','Họ tên',''),('amount','Số tiền','n'),
                 ('method_name','Phương thức',''),('cashier_name','Người thu','')],
+    'ksk_transfer': [('collected_at','Giờ ghi nhận (Việt Nam)',''),('contract_number','Số hợp đồng',''),
+                     ('company_name','Doanh nghiệp',''),('transaction_code','Mã giao dịch',''),
+                     ('amount','Số tiền','n'),('recorded_by','Người ghi nhận','')],
     'corrections': [('type','Loại',''),('patient_code','Mã người bệnh',''),
                     ('content','Nội dung',''),('actor','Người thực hiện / duyệt',''),
                     ('occurred_at','Thời gian (Việt Nam)',''),('reason','Lý do',''),
@@ -435,6 +467,8 @@ def xlsx(kind, data):
     columns = COLS[kind]
     if kind == 'revenue' and 'ksk' in data['totals']:
         columns = [*columns, ('ksk', 'Gói KSK doanh nghiệp', 'n')]
+    if kind == 'revenue' and 'ksk_transfer' in data['totals']:
+        columns = [*columns, ('ksk_transfer', TRANSFER_LABEL, 'n')]
     add_sheet(sheet, columns, data['rows'])
     if kind == 'revenue':
         total = dict(data['totals'], day='TỔNG KỲ')
@@ -455,6 +489,13 @@ def xlsx(kind, data):
     if kind == 'cashier':
         add_sheet(book.create_sheet('Theo thu ngân'), [('cashier_name','Người thu',''),('count','Số lần','n'),('amount','Tổng tiền','n')], data['by_cashier'])
         add_sheet(book.create_sheet('Theo phương thức'), [('method_name','Phương thức',''),('count','Số lần','n'),('amount','Tổng tiền','n')], data['by_method'])
+        if data.get('ksk_rows'):
+            add_sheet(book.create_sheet(TRANSFER_LABEL), COLS['ksk_transfer'], data['ksk_rows'])
+            add_sheet(book.create_sheet('Tổng thu'), [('kind','Khoản thu',''),('amount','Số tiền','n')], [
+                {'kind': 'Thu theo lượt khám', 'amount': data['total'] - data['ksk_transfer']},
+                {'kind': TRANSFER_LABEL, 'amount': data['ksk_transfer']},
+                {'kind': 'Tổng tiền thu', 'amount': data['total']},
+            ])
     out = BytesIO()
     book.save(out)
     return out.getvalue()
@@ -468,7 +509,10 @@ def install_s2e_reports(app, db, principal, require):
     def read(kind, user, month, quarter, year, date_from, date_to):
         require(user, 'manager', 'admin')
         start, end = period(month, quarter, year, date_from, date_to)
-        with db() as c:
+        has_financial_data = kind in ('revenue', 'cashier')
+        with db(has_financial_data) as c:
+            if has_financial_data:
+                require_current_roles(c, user, 'manager', 'admin')
             return REPORTS[kind](c, start, end)
 
     # Distinct functions preserve the FastAPI OpenAPI route identity and signatures.

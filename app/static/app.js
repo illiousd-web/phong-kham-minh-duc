@@ -808,7 +808,7 @@ async function uploadPriceFile(confirm=false){
  const result=await r.json();if(!r.ok)throw new Error(result.detail||'Không nhập được bảng giá');return result;
 }
 function manualReport(r){
- return card(`<form data-form="manual-report" class="fields">${dateField('Ngày báo cáo (giờ Việt Nam)','report_day',true,r.day)}<div class="wide"><button class="btn">Xem báo cáo ngày</button></div></form>`+stats([['Thu thường',money(r.payments.regular.total)+' · '+r.payments.regular.count+' phiếu'],['Thu tạm',money(r.payments.provisional.total)+' · '+r.payments.provisional.count+' phiếu'],['Ứng trước',money(r.payments.advance.total)+' · '+r.payments.advance.count+' phiếu']])+stats([['Nhập giá lần đầu',money(r.total_entered)],['Điều chỉnh tăng / giảm',money(r.adjustment_delta)],['Khoản chưa có giá trong ngày',r.unpriced.length]])+t(r.entries.map(x=>`<tr><td>${showDay(x.occurred_at)}</td><td>#${x.charge_id} · lượt #${x.visit_id}<div>${esc(x.patient_name)}</div></td><td>${esc(x.label)}<div>${esc(x.description)}</div></td><td>${x.previous_amount==null?money(x.amount):money(x.previous_amount)+' → '+money(x.amount)}</td><td>${esc(x.actor_name)}${x.reviewer_name?'<div>Duyệt: '+esc(x.reviewer_name)+'</div>':''}</td><td>${x.kind==='entry'?'Nhập lần đầu':'Sửa đã duyệt'}${x.void_reason?'<div>Đã hủy: '+esc(x.void_reason)+'</div>':''}</td></tr>`),['Thời gian','Khoản / người bệnh','Nội dung cụ thể','Số tiền','Người nhập / người duyệt','Nghiệp vụ'])+(r.unpriced.length?t(r.unpriced.map(x=>`<tr><td>#${x.charge_id} · lượt #${x.visit_id}</td><td>${esc(x.patient_name)}</td><td>${esc(x.label)}</td><td>CHƯA CÓ GIÁ</td></tr>`),['Khoản','Người bệnh','Dịch vụ','Trạng thái']):''),'Khoản giá nhập tay — '+r.day)
+ return card(`<form data-form="manual-report" class="fields">${dateField('Ngày báo cáo (giờ Việt Nam)','report_day',true,r.day)}<div class="wide"><button class="btn">Xem báo cáo ngày</button></div></form>`+stats([['Thu thường',money(r.payments.regular.total)+' · '+r.payments.regular.count+' phiếu'],['Thu tạm',money(r.payments.provisional.total)+' · '+r.payments.provisional.count+' phiếu'],['Ứng trước',money(r.payments.advance.total)+' · '+r.payments.advance.count+' phiếu']])+stats([['KSK chuyển khoản',money(r.ksk_transfer.total)+' · '+r.ksk_transfer.count+' phiếu']])+stats([['Nhập giá lần đầu',money(r.total_entered)],['Điều chỉnh tăng / giảm',money(r.adjustment_delta)],['Khoản chưa có giá trong ngày',r.unpriced.length]])+t(r.entries.map(x=>`<tr><td>${showDay(x.occurred_at)}</td><td>#${x.charge_id} · lượt #${x.visit_id}<div>${esc(x.patient_name)}</div></td><td>${esc(x.label)}<div>${esc(x.description)}</div></td><td>${x.previous_amount==null?money(x.amount):money(x.previous_amount)+' → '+money(x.amount)}</td><td>${esc(x.actor_name)}${x.reviewer_name?'<div>Duyệt: '+esc(x.reviewer_name)+'</div>':''}</td><td>${x.kind==='entry'?'Nhập lần đầu':'Sửa đã duyệt'}${x.void_reason?'<div>Đã hủy: '+esc(x.void_reason)+'</div>':''}</td></tr>`),['Thời gian','Khoản / người bệnh','Nội dung cụ thể','Số tiền','Người nhập / người duyệt','Nghiệp vụ'])+(r.unpriced.length?t(r.unpriced.map(x=>`<tr><td>#${x.charge_id} · lượt #${x.visit_id}</td><td>${esc(x.patient_name)}</td><td>${esc(x.label)}</td><td>CHƯA CÓ GIÁ</td></tr>`),['Khoản','Người bệnh','Dịch vụ','Trạng thái']):''),'Khoản giá nhập tay — '+r.day)
 }
 // Quản lý → Lượt khám: tìm theo khoảng ngày (mặc định 7 ngày gần nhất, giờ Việt Nam), mã/tên/điện thoại,
 // trạng thái lượt, tình trạng tiền; 50 dòng một trang. Không dùng /api/dues (hàng chờ thu ngân chỉ có lượt còn việc).
@@ -871,6 +871,13 @@ async function managerScreen(){
 
 // ---------- Quản trị và cài đặt ----------
 function auditDetails(entry){
+ if(entry.event.startsWith('ksk_billing_')||entry.event.startsWith('ksk_transfer_')){
+  try{
+   const data=JSON.parse(entry.details);
+   return [data.contract_id?'Hợp đồng #'+data.contract_id:'',
+    data.amount!==undefined?money(data.amount):'',data.reason].filter(Boolean).join(' · ');
+  }catch{return vi(entry.event);}
+ }
  if(['ksk_contract_status','ksk_roster_imported','ksk_admitted','ksk_member_added','ksk_member_removed'].includes(entry.event)){
   try{
    const data=JSON.parse(entry.details);

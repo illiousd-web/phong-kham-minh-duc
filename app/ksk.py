@@ -22,8 +22,9 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max
 ID = Annotated[int, Field(gt=0)]
 CATALOG = """SELECT sc.id,sc.code,sc.name,sc.active,COALESCE(cat.category,'consultation') AS category
     FROM service_catalog sc LEFT JOIN service_categories cat ON cat.service_id=sc.id"""
-GROUP = """SELECT g.*,ct.status AS contract_status,ct.valid_from,ct.valid_to
-    FROM ksk_groups g JOIN ksk_contracts ct ON ct.id=g.contract_id WHERE g.id=?"""
+GROUP = """SELECT g.*,ct.status AS contract_status,ct.valid_from,ct.valid_to,
+    COALESCE(s.closed,0) AS billing_closed FROM ksk_groups g JOIN ksk_contracts ct ON ct.id=g.contract_id
+    LEFT JOIN ksk_settlements s ON s.contract_id=ct.id WHERE g.id=?"""
 MEMBER = """SELECT m.id,m.patient_id,m.full_name,m.date_of_birth,m.sex,m.document_number,m.phone,
     m.employee_code,m.department,m.differences,p.code AS patient_code,pkg.name AS package_name,
     a.visit_id,a.admitted_at,COALESCE(ab.active,0) AS absent FROM ksk_members m JOIN patients p ON p.id=m.patient_id
@@ -148,12 +149,22 @@ def group_row(c, group_id):
     return get_row(c, GROUP, (group_id,), 'Không tìm thấy đoàn khám')
 
 
+def billing_closed(c, contract_id):
+    return c.execute('SELECT 1 FROM ksk_settlements WHERE contract_id=? AND closed=1', (contract_id,)).fetchone() is not None
+
+
+def require_billing_open(closed):
+    if closed:
+        raise HTTPException(409, 'Hợp đồng đã chốt quyết toán. Cần quản lý mở lại trước khi thay đổi.')
+
+
 def require_draft(contract):
     if contract['status'] != 'draft':
         raise HTTPException(409, 'Chỉ sửa nội dung hợp đồng và gói khi hợp đồng còn nháp')
 
 
 def require_editable_roster(group):
+    require_billing_open(group['billing_closed'])
     if group['contract_status'] not in ('draft', 'active'):
         raise HTTPException(409, 'Hợp đồng đã xong hoặc đã thanh lý')
 
@@ -197,6 +208,7 @@ def save_contract(c, data, contract_id=None):
 
 
 def save_package(c, contract_id, data, package_id=None):
+    require_billing_open(billing_closed(c, contract_id))
     require_draft(contract_row(c, contract_id))
     name_key = key(data.name)
     found = c.execute('SELECT id FROM ksk_packages WHERE contract_id=? AND name_key=?',
@@ -223,6 +235,7 @@ def save_package(c, contract_id, data, package_id=None):
 
 def save_group(c, contract_id, data, ensure_doctor, group_id=None):
     contract = contract_row(c, contract_id)
+    require_billing_open(billing_closed(c, contract_id))
     if contract['status'] not in ('draft', 'active'):
         raise HTTPException(409, 'Hợp đồng đã xong hoặc đã thanh lý')
     if not contract['valid_from'] <= data.exam_date <= contract['valid_to']:
@@ -250,6 +263,8 @@ def save_group(c, contract_id, data, ensure_doctor, group_id=None):
 
 
 def contract_detail(c, contract_id):
+    from .ksk_billing import transfer_total
+
     result = dict(contract_row(c, contract_id))
     result['packages'] = [dict(row) for row in c.execute('SELECT id,name,price FROM ksk_packages WHERE contract_id=? ORDER BY id',
                                                         (contract_id,))]
@@ -266,7 +281,10 @@ def contract_detail(c, contract_id):
         LEFT JOIN ksk_admissions a ON a.member_id=m.id WHERE g.contract_id=?
         GROUP BY g.id,u.full_name ORDER BY g.exam_date,g.id''', (contract_id,))]
     result['debt'] = c.execute('''SELECT COALESCE(SUM(a.package_price),0) FROM ksk_members m
-        JOIN ksk_admissions a ON a.member_id=m.id WHERE m.contract_id=?''', (contract_id,)).fetchone()[0]
+        JOIN ksk_admissions a ON a.member_id=m.id
+        LEFT JOIN ksk_absences ab ON ab.member_id=m.id WHERE m.contract_id=? AND COALESCE(ab.active,0)=0''',
+                              (contract_id,)).fetchone()[0] - transfer_total(c, contract_id)
+    result['billing_closed'] = billing_closed(c, contract_id)
     return result
 
 
@@ -279,6 +297,7 @@ def matches_rule(member, rule, exam_date):
 
 
 def admit(c, group, data, u, audit, now, ensure_doctor):
+    require_billing_open(group['billing_closed'])
     selected = set(data.member_ids) if data.member_ids is not None else None
     members = list(c.execute('''SELECT m.*,p.price,a.visit_id,COALESCE(ab.active,0) AS absent FROM ksk_members m
         JOIN ksk_packages p ON p.id=m.package_id LEFT JOIN ksk_admissions a ON a.member_id=m.id
@@ -372,8 +391,7 @@ def install_ksk(app, db, principal, require, audit, now, ensure_doctor):
 
     @app.get(prefix + '/contracts/{contract_id}')
     def read_contract(contract_id: int, u=Depends(principal)):
-        require(u, *ROLES)
-        with db() as c:
+        with write(u) as c:
             return contract_detail(c, contract_id)
 
     @app.put(prefix + '/contracts/{contract_id}')

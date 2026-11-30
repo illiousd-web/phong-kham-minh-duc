@@ -95,3 +95,12 @@ DO $$ BEGIN
   REVOKE INSERT, DELETE, TRUNCATE ON ksk_m03_settings FROM clinic_app;
  END IF;
 END $$;
+
+-- K3b: phiếu chuyển khoản và chứng từ hủy chỉ được thêm mới.
+DO $$ BEGIN
+ IF to_regclass('public.ksk_transfer_receipts') IS NOT NULL THEN
+  REVOKE UPDATE, DELETE, TRUNCATE ON ksk_transfer_receipts, ksk_transfer_voids FROM clinic_app;
+  REVOKE DELETE, TRUNCATE ON ksk_settlements FROM clinic_app;
+  REVOKE INSERT, UPDATE, DELETE ON active_ksk_transfers FROM clinic_app;
+ END IF;
+END $$;

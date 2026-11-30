@@ -165,6 +165,7 @@ def migrate_profile_schema(c):
     from app.ksk_migration import migrate_ksk
     from app.ksk_mau03_migration import migrate_mau03
     from app.ksk_k3a_migration import migrate_k3a
+    from app.ksk_billing_migration import migrate_billing
     for _ in range(2):
         migrate_m0(c);migrate_administrative(c);migrate_public_catalog(c)
         migrate_m6(c,postgres=True);migrate_m5(c,postgres=True);migrate_d0(c,postgres=True);migrate_source_catalogs(c,postgres=True)
@@ -180,6 +181,7 @@ def migrate_profile_schema(c):
         migrate_ksk(c,postgres=True)
         migrate_mau03(c,postgres=True)
         migrate_k3a(c)
+        migrate_billing(c, postgres=True)
 
 
 def database_state(url):
@@ -444,7 +446,7 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
                     assert con.execute('SELECT COUNT(*) FROM patients WHERE allergies IS NOT NULL').fetchone()[0] == 0
                 new_state = database_state(url)
                 expected_state = {**old_state, 'tables': dict(old_state['tables'])}
-                expected_state['tables']['schema_migrations'] += 20  # versions 5–17 and 19–25; 18 is reserved
+                expected_state['tables']['schema_migrations'] += 21  # versions 5–17 and 19–26; 18 is reserved
                 expected_state['tables']['clinic_profile'] = 1
                 expected_state['tables']['user_signatures'] = 0
                 expected_state['tables']['document_signatures'] = 0
@@ -466,7 +468,8 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
                 from app.ksk_migration import TABLES as KSK_TABLES
                 from app.ksk_mau03_migration import TABLES as MAU03_TABLES
                 from app.ksk_k3a_migration import TABLES as K3A_TABLES
-                expected_state['tables'].update(dict.fromkeys(KSK_TABLES + MAU03_TABLES + K3A_TABLES, 0))
+                from app.ksk_billing_migration import TABLES as BILLING_TABLES
+                expected_state['tables'].update(dict.fromkeys(KSK_TABLES + MAU03_TABLES + K3A_TABLES + BILLING_TABLES, 0))
                 expected_state['tables']['ksk_m03_settings'] = 1
                 assert new_state == expected_state, 'Migration M0 làm đổi dữ liệu C5'
                 report['m0_migration'] = {'seconds': migration_seconds, 'preserved': True,

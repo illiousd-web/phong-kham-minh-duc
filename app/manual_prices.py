@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .domain import invoice
 from .financial_state import ensure_financial_open
+from .ksk_billing import VALID_TRANSFERS
 from .self_review import (FinancialReview, audit_self_review, mark_self_review,
                           require_current_roles, self_review_reason)
 
@@ -175,7 +176,8 @@ def install_manual_prices(app, db, principal, require, audit, now):
         except ValueError:
             raise HTTPException(422, 'Ngày báo cáo phải theo dd/mm/yyyy và là ngày có thật')
         begin, end = start.astimezone(timezone.utc).isoformat(timespec='seconds'), (start + timedelta(days=1)).astimezone(timezone.utc).isoformat(timespec='seconds')
-        with db() as c:
+        with db(True) as c:
+            require_current_roles(c, u, 'manager')
             entries = [dict(r) for r in c.execute('''SELECT mp.charge_id,ch.visit_id,ch.label,p.full_name AS patient_name,
                 mp.amount,mp.description,mp.priced_at AS occurred_at,u.full_name AS actor_name,mp.priced_by AS actor_id,
                 NULL AS previous_amount,NULL AS reviewer_name,'entry' AS kind,cv.reason AS void_reason
@@ -196,6 +198,8 @@ def install_manual_prices(app, db, principal, require, audit, now):
             payments = {k: {'count': 0, 'total': 0} for k in ('regular', 'provisional', 'advance')}
             for r in c.execute('SELECT kind,COUNT(*) AS n,COALESCE(SUM(amount),0) AS total FROM payments WHERE created_at>=? AND created_at<? GROUP BY kind', (begin, end)):
                 payments[r['kind']] = {'count': r['n'], 'total': r['total']}
-        return {'day': start.strftime('%d/%m/%Y'), 'payments': payments, 'entries': sorted(entries + changes, key=lambda r: (r['occurred_at'], r['charge_id'])),
+            ksk_transfer = dict(c.execute(f'''SELECT COUNT(*) AS count,COALESCE(SUM(amount),0) AS total
+                FROM {VALID_TRANSFERS} WHERE recorded_at>=? AND recorded_at<?''', (begin, end)).fetchone())
+        return {'day': start.strftime('%d/%m/%Y'), 'payments': payments, 'ksk_transfer': ksk_transfer, 'entries': sorted(entries + changes, key=lambda r: (r['occurred_at'], r['charge_id'])),
                 'total_entered': sum(r['amount'] for r in entries), 'adjustment_delta': sum(r['amount'] - r['previous_amount'] for r in changes),
                 'unpriced': unpriced}

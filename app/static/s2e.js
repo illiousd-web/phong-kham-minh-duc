@@ -66,6 +66,9 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
    if(Object.prototype.hasOwnProperty.call(data.totals,'ksk')){
     columns.push(['Gói KSK doanh nghiệp','ksk','money']);
    }
+   if(Object.prototype.hasOwnProperty.call(data.totals,'ksk_transfer')){
+    columns.push(['KSK chuyển khoản','ksk_transfer','money']);
+   }
    const unpaid=[
     ['Mã NB','patient_code'],['Họ tên','patient_name'],['Ngày khám','visit_date','date'],
     ['Phải thu','charged','money'],['Đã thu thuần (sau hoàn tiền)','paid','money'],['Còn thiếu','known_due','money'],
@@ -96,9 +99,14 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
     ['Số tiền','amount','money'],['Phương thức','method_name'],['Người thu','cashier_name']
    ];
    const totals=[['Số lần','count','number'],['Tổng tiền','amount','money']];
+   const transfers=data.ksk_rows?'<h3>KSK chuyển khoản</h3><p>'+esc(money(data.ksk_transfer))+'</p>'+
+    this.limitedTable('ksk-transfers',[
+     ['Thời gian ghi nhận','collected_at','date'],['Số hợp đồng','contract_number'],['Doanh nghiệp','company_name'],
+     ['Mã giao dịch','transaction_code'],['Số tiền','amount','money'],['Người ghi nhận','recorded_by']
+    ],data.ksk_rows):'';
    return `<p>Tổng tiền thu: <b>${esc(money(data.total))}</b></p>`+this.limitedTable('cashier',entries,data.rows)+
-    '<h3>Tổng theo người thu</h3>'+this.table('cashier-person',[['Người thu','cashier_name'],...totals],data.by_cashier)+
-    '<h3>Tổng theo phương thức</h3>'+this.table('cashier-method',[['Phương thức','method_name'],...totals],data.by_method);
+    '<h3>Tổng theo người thu tại quầy</h3>'+this.table('cashier-person',[['Người thu','cashier_name'],...totals],data.by_cashier)+
+    '<h3>Tổng theo phương thức tại quầy</h3>'+this.table('cashier-method',[['Phương thức','method_name'],...totals],data.by_method)+transfers;
   },
 
   corrections(data){

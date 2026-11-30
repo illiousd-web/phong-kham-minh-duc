@@ -19,7 +19,7 @@
   return `<button class="${className}" type="button" data-k3a="${action}" ${attrs}>${esc(label)}</button>`;
  }
 
- function roster(members,{manage,selection=false,delivery=false}){
+ function roster(members,{manage,selection=false,delivery=false,billingClosed=false}){
   const columns=[['Họ tên',216],['Mã người bệnh',145],['Gói khám',172],['Trạng thái',156,'c']];
   if(manage&&!selection)columns.push(['Ghi nhận',190],['Thao tác',136]);
   const rows=members.map(person=>{
@@ -30,7 +30,7 @@
     stockCell(person.patient_code||'—'),stockCell(person.package_name),stockCell(status,'c')];
    if(manage&&!selection){
     const returned=person.delivered?[showDay(person.returned_on),methods[person.method],person.recipient,person.notes].filter(Boolean).join(' · '):'';
-    const action=person.admitted?'':button(person.absent?'Bỏ vắng':'Đánh dấu vắng',person.absent?'clear':'absent',
+    const action=person.admitted||billingClosed?'':button(person.absent?'Bỏ vắng':'Đánh dấu vắng',person.absent?'clear':'absent',
      `data-member="${person.id}" data-name="${name}"`);
     cells.push(stockCell(returned||person.absence_reason||'—'),`<td>${action}</td>`);
    }
@@ -47,7 +47,7 @@
   const caption=state.stage==='pending_delivery'?'<p>Hồ sơ đã ký kết luận, đang chờ trả.</p>':'';
   return `<section class="card"><h2>Tiến độ đoàn</h2><div class="k3a-counts">${counters}</div></section>
    <section class="card"><h2>${esc(stages[state.stage])} · ${data.counts[state.stage]}</h2>${caption}
-   ${roster(data.members,{manage:data.manage})}</section>`;
+   ${roster(data.members,{manage:data.manage,billingClosed:data.billing_closed})}</section>`;
  }
 
  function selection(members,{delivery=false}={}){

@@ -709,6 +709,9 @@ table.table.s2b-table td[data-label]::before{display:none!important}
 .ksk-editor{margin-top:10px;border:1px solid #C9D6CF;border-radius:12px;padding:0 12px;background:#F1FAF6}
 .ksk-editor summary{padding:12px 0;font-weight:700;cursor:pointer}
 .ksk-form{min-width:0;padding-bottom:12px;align-items:start}
+.ksk-billing-actions,[data-ksk-billing-form="close"]{margin:0 0 12px}
+.ksk-billing-input{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ksk-billing-input>.full{grid-column:1/-1}
 .ksk-form>button,.ksk-rule>button,.ksk-upload>button{justify-self:start}
 .ksk-rule{min-width:0;margin:0 0 12px;padding:10px;border:1px solid #C9D6CF;border-radius:8px}
 .ksk-upload{display:grid;gap:12px;margin:12px 0}
