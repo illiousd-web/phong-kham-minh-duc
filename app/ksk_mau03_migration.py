@@ -12,6 +12,8 @@ def migrate_mau03(c, postgres=False, *, down=False):
     if down:
         if c.execute('SELECT 1 FROM ksk_m03_records LIMIT 1').fetchone():
             raise ValueError('Không thể quay lui migration 024 khi đã có hồ sơ Mẫu 03.')
+        if c.execute('SELECT 1 FROM schema_migrations WHERE version=25').fetchone():
+            raise ValueError('Cần quay lui migration 025 trước migration 024.')
         for table in reversed(TABLES):
             c.execute(f'DROP TABLE {table}')
         c.execute('DELETE FROM schema_migrations WHERE version=?', (VERSION,))

@@ -775,3 +775,31 @@ body[data-screen="ksk-mau03"] .trial-strip { position:sticky; top:var(--shell-h,
 }
 .mau03-fields > *, .mau03-fields label, .mau03-settings label { min-width:0; }
 .mau03-fields input:not([type=checkbox]), .mau03-fields select, .mau03-fields textarea { width:100%; min-width:0; }
+
+/* Tiến độ đoàn và các thao tác tại phòng khám sau buổi khám. */
+#k3a-screen { min-width: 0; }
+#k3a-screen button { min-height: 44px; }
+#k3a-screen .card { margin-top: 12px; min-width: 0; }
+.k3a-counts {
+ display: grid;
+ grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+ gap: 8px;
+}
+.k3a-counts button { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.k3a-counts button[aria-pressed="true"] { color: #fff; background: #008249; border-color: #008249; }
+.k3a-counts strong { font-variant-numeric: tabular-nums; }
+.k3a-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.k3a-form > label:not(.check) { display: grid; gap: 4px; max-width: 420px; }
+.k3a-form select, .k3a-form input:not([type="checkbox"], [type="radio"]), .k3a-form textarea { border-color: #6f8f7e; }
+.k3a-scope { display: flex; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
+.k3a-scope label { min-height: 44px; }
+.k3a-message:empty, [data-k3a-download-status]:empty { display: none; }
+.k3a-message { background: #eaf4ef; padding: 8px 12px; }
+#k3a-screen dialog { width: min(430px, calc(100% - 24px)); }
+#k3a-screen [data-k3a-pick] { min-width: 0; }
+#k3a-screen [data-k3a-pick][hidden] { display: none; }
+@media (max-width: 600px) {
+ #k3a-screen button { min-width: 88px; }
+ #k3a-screen .multi-actions { flex-wrap: wrap; }
+ .k3a-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

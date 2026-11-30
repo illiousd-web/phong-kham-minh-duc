@@ -155,16 +155,28 @@ Quản trị mở **Chỉ số xét nghiệm** để rà khung, nhập tham chi�
 
 Xem [hướng dẫn nhập file gốc, ICD-10 và liên kết mã](D0_DANH_MUC_CHUAN.md). Quy tắc bắt buộc mã bệnh chính mặc định bật; Năm file công khai ICD-10, mã CLS, kỹ thuật PL01/PL02 và mã xã được nạp sẵn; Quản trị có thể nhập phiên bản mới hoặc chủ động tắt bắt buộc mã bệnh khi chạy song song. Hồ sơ chữ cũ không được tự đoán mã.
 
-## Hồ sơ khám sức khỏe đoàn — Mẫu 03
+## Một đợt khám sức khỏe tại doanh nghiệp
 
-Danh sách đoàn nhận CCCD 12 số, CMND 9 số và hộ chiếu có chữ. Khi nhập Excel, để cột giấy tờ ở dạng văn bản để giữ số 0 đầu.
+### Trước ngày khám
 
-1. Quản trị vào **Cài đặt → Mẫu 03**, đặt ký hiệu cơ sở sau `GKSK-`. Tải ảnh chữ ký cho từng bác sĩ trong **Cài đặt → Ảnh chữ ký**.
-2. Trong **Khám sức khỏe đoàn**, mở hợp đồng, chọn đoàn rồi chọn **Hồ sơ Mẫu 03**. Mở **Phân công khám và kết luận**, chọn bác sĩ khám và một bác sĩ kết luận, điền số và ngày văn bản rồi lưu.
-3. Tại phòng khám, bác sĩ vào **Khám bệnh → Hồ sơ Mẫu 03**, chọn đoàn. Gõ mã người bệnh hoặc mã nhân viên vào **Mã người khám** và nhấn Enter. Máy quét mã vạch hoặc QR ở chế độ bàn phím cũng dùng ô này. Nếu trùng mã trong đoàn, dùng mã người bệnh để mở đúng hồ sơ.
-4. Kiểm tra hành chính đã điền sẵn, nhập lại từ giấy. Dùng Tab để đi theo thứ tự các ô. Lưu từng phần hoặc từng mục khám. Phần I tự tính BMI khi có chiều cao và cân nặng. Ở mục III khám định kỳ, chọn **Lưu kết quả mục III** để đưa kết quả đã duyệt của lượt khám vào Mẫu 03.
-5. Sau khi lưu, bác sĩ khám ký các mục II, III được phân công và nhập mật khẩu xác nhận. Bác sĩ kết luận lưu IV rồi chọn **Ký kết luận** để khóa hồ sơ. Tiến độ của đoàn nằm ngay dưới ô nhập mã.
-6. Chọn **In PDF Mẫu 03** để tải bản đã lưu hoặc **Mẫu 03 để ghi tay** để tải mẫu đã điền sẵn hành chính của người đang mở. In trên giấy A4. Ký và đóng dấu trên bản giấy theo phần dành cho người kết luận.
-7. Nếu cần sửa sau khi ký IV, bác sĩ kết luận chọn **Mở khóa để sửa** và ghi lý do. Kiểm tra mục có thông báo **cần ký lại** trước khi in. Khi đã đối chiếu xong, ký kết luận để khóa lại.
+1. Lập hợp đồng, gói khám và đoàn. Nhập danh sách từ Excel, kiểm tra gói, giới và ngày sinh. Để cột giấy tờ ở dạng văn bản để giữ số 0 đầu.
+2. Quản trị vào **Cài đặt → Mẫu 03** để đặt ký hiệu GKSK, rồi tải ảnh chữ ký từng bác sĩ tại **Cài đặt → Ảnh chữ ký**. Tại **Hồ sơ Mẫu 03 → Phân công khám và kết luận**, chọn bác sĩ khám và một bác sĩ kết luận, ghi số và ngày văn bản.
+3. Từ danh sách đoàn, mở **Tiến độ đoàn → In hàng loạt**. Chọn **Cả đoàn** hoặc **Người đã đánh dấu**, rồi tải hai tệp: **Phiếu chỉ dẫn** và **Mẫu 03 để ghi tay**. In trên giấy A4. Đối chiếu họ tên và mã trước khi xếp phiếu theo từng người.
+4. Trước khi khám lưu động tại doanh nghiệp, gửi hồ sơ đề nghị cho phép đến Sở Y tế có thẩm quyền theo Điều 82 và Điều 83 Nghị định 96/2023/NĐ-CP. [Toàn văn Nghị định](https://xaydungchinhsach.chinhphu.vn/toan-van-nghi-dinh-quy-dinh-chi-tiet-mot-so-dieu-cua-luat-kham-benh-chua-benh-119240115115947657.htm)
 
-Xem bảng ánh xạ ô trên mẫu và quy trình quay lui trong [K2 — Mẫu số 03](K2_MAU_03.md).
+### Ngày khám tại công ty
+
+1. Đối chiếu danh sách, phát phiếu chỉ dẫn cùng Mẫu 03 cho từng người. Dùng phiếu chỉ dẫn để đi qua các bàn khám, xét nghiệm và chẩn đoán hình ảnh theo gói. Bác sĩ ghi kết quả và ký các mục trên giấy.
+2. Với người vắng, vào **Tiến độ đoàn → Tổng**, chọn **Đánh dấu vắng** và nhập lý do. Nếu người đó đến, chọn **Bỏ vắng** trước khi tiếp nhận. **Tiếp nhận cả đoàn** bỏ qua người đang được đánh dấu vắng.
+
+### Khi về phòng khám
+
+1. Kiểm tra đã tiếp nhận đúng người có mặt. Vào **Hồ sơ Mẫu 03**, chọn đoàn, đặt con trỏ ở **Mã người khám** rồi quét QR bằng máy ở chế độ bàn phím. Có thể gõ mã người bệnh hoặc mã nhân viên và nhấn Enter. Khi hệ thống báo trùng mã, quét QR của người cần mở.
+2. Đối chiếu hành chính và nhập lại từ giấy. Dùng Tab để đi theo thứ tự ô. Lưu từng phần. Ở mục III khám định kỳ, chọn **Lưu kết quả mục III** để đưa kết quả đã duyệt của lượt khám vào Mẫu 03.
+3. Bác sĩ khám ký II, III trong phạm vi phân công và xác nhận mật khẩu. Bác sĩ kết luận lưu IV rồi **Ký kết luận** để khóa hồ sơ. Khi cần sửa, bác sĩ kết luận mở khóa, ghi lý do, đối chiếu các mục cần ký lại rồi ký kết luận lần nữa.
+4. Mở **Tiến độ đoàn** và bấm số để xem từng nhóm. Vào **In hàng loạt → Kết quả Mẫu 03 đã ký** để tải PDF. Xem danh sách hồ sơ chưa in ở cuối tệp nếu có. Ký và đóng dấu theo phần dành cho người kết luận trên bản giấy.
+5. Khi bàn giao, mở **Trả kết quả**. Chọn cả đoàn đủ điều kiện hoặc đánh dấu từng người. Nhập ngày trả, hình thức, người nhận, ghi chú nếu có rồi chọn **Ghi nhận đã trả**. Bấm **Đã trả kết quả** để đối chiếu thông tin. **Chưa trả** liệt kê hồ sơ đã ký đang chờ bàn giao.
+6. Từ đoàn hoặc hợp đồng, mở **Báo cáo doanh nghiệp** rồi tải Excel hoặc PDF. Chỉ bật **Kèm danh sách từng người (theo thỏa thuận hợp đồng)** nếu thỏa thuận cho phép. Bản có tên từng người chứa dữ liệu sức khỏe cá nhân.
+7. Lưu giấy khám sức khỏe tại cơ sở trong **02 năm** theo mục 48 Phụ lục Thông tư 33/2025/TT-BYT. [Thông tư và phụ lục](https://vbpl.moj.gov.vn/bogiaoducdaotao/Pages/vbpq-toanvan.aspx?ItemID=181190)
+
+Xem [ánh xạ ô Mẫu 03](K2_MAU_03.md) và [thiết kế in, tiến độ và quay lui](K3A_IN_TIEN_DO.md).

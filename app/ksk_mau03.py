@@ -16,6 +16,7 @@ from .document_signatures import SignInput
 from .ksk import ID, ROLES, get_row, group_row, required_date
 from .ksk_mau03_fields import (ANCILLARY_TITLES, CLINICAL, FAMILY_PROMPT, HEADINGS, HISTORY_TITLE, REASONS,
                                SECTIONS, SIGNABLE, TITLE, age_at, ancillary_section, clean_fields, visible_clinical)
+from .ksk_scan_code import explicit_member_id
 from .ksk_mau03_pdf import printed_model, render
 from .practitioners import printed_name
 from .self_review import require_current_roles
@@ -171,10 +172,8 @@ def store_section(c, record, key, fields, u, stamp):
         entered_at=excluded.entered_at''', (record['member_id'], key, json.dumps(fields, ensure_ascii=False), u['id'], stamp))
 
 
-def create_record(c, member, group, u, stamp):
-    patient = get_row(c, 'SELECT * FROM patients WHERE id=?', (member['patient_id'],), 'Không tìm thấy bệnh nhân')
-    profile = read_profile(c)
-    data = clean_fields('admin', {
+def roster_admin(member, patient, group):
+    return clean_fields('admin', {
         'name': member['full_name'], 'sex': member['sex'], 'birth': member['date_of_birth'],
         'document': member['document_number'], 'ethnicity': patient['ethnicity'] or '',
         'province': patient['province'] or '', 'commune': patient['commune'] or '',
@@ -182,6 +181,12 @@ def create_record(c, member, group, u, stamp):
         'occupation': patient['occupation'] or '', 'workplace': group['company'],
         'reason': REASONS[0], 'payer': 'Hợp đồng doanh nghiệp',
     }, group['exam_date'])
+
+
+def create_record(c, member, group, u, stamp):
+    patient = get_row(c, 'SELECT * FROM patients WHERE id=?', (member['patient_id'],), 'Không tìm thấy bệnh nhân')
+    profile = read_profile(c)
+    data = roster_admin(member, patient, group)
     updated = c.execute('''UPDATE ksk_m03_settings SET last_number=last_number+1 WHERE id=1 AND symbol<>''
         RETURNING last_number,symbol''').fetchone()
     if not updated:
@@ -331,9 +336,14 @@ def install_mau03(app, db, principal, require, audit, now, ensure_doctor):
             permissions = group_access(c, group_id, u, roles)
             group = get_row(c, GROUP_SQL + ' WHERE g.id=?', (group_id,), 'Không tìm thấy đoàn khám')
             code = data.code.upper()
-            matches = c.execute('''SELECT m.* FROM ksk_members m JOIN patients p ON p.id=m.patient_id
-                WHERE m.group_id=? AND (UPPER(p.code)=? OR UPPER(m.employee_code)=?) LIMIT 2''',
-                                (group_id, code, code)).fetchall()
+            member_id = explicit_member_id(code)
+            if member_id is not None:
+                matches = c.execute('SELECT * FROM ksk_members WHERE group_id=? AND id=?',
+                                    (group_id, member_id)).fetchall()
+            else:
+                matches = c.execute('''SELECT m.* FROM ksk_members m JOIN patients p ON p.id=m.patient_id
+                    WHERE m.group_id=? AND (UPPER(p.code)=? OR UPPER(m.employee_code)=?) LIMIT 2''',
+                                    (group_id, code, code)).fetchall()
             if not matches:
                 raise HTTPException(404, 'Không tìm thấy mã người khám trong đoàn này')
             if len(matches) > 1:

@@ -141,7 +141,8 @@
    <p>Công nợ hợp đồng <strong>${money(contract.debt)}</strong></p>
    ${contract.payment_terms?`<p>Điều khoản thanh toán ${esc(contract.payment_terms)}</p>`:''}
    ${contract.status==='draft'?contractForm(data.companies,contract):''}
-   ${next?button('Chuyển sang '+statusNames[next],'status',next):''}</section>
+   ${next?button('Chuyển sang '+statusNames[next],'status',next):''}
+   <button type="button" class="ghost" data-k3a-contract="${contract.id}">Báo cáo doanh nghiệp</button></section>
    <section class="card"><h2>Gói khám</h2>${packageList(contract,data.services)}</section>
    <section class="card"><h2>Đoàn khám</h2>${groupList(contract,data.doctors)}</section>`;
  }
@@ -159,14 +160,14 @@
    ['Họ tên',215],['Ngày sinh',128,'c'],['Giới',92,'c'],['Số giấy tờ',144],['Điện thoại',140],
    ['Mã nhân viên',128],['Bộ phận',172],['Gói',160],['Trạng thái',160,'c'],['Đối chiếu hồ sơ',315],['',110]
   ],group.members.map(x=>{
-   const checkbox=x.visit_id||group.contract_status!=='active'?'':`<input type="checkbox" data-ksk-member="${x.id}"
+   const checkbox=x.visit_id||x.absent||group.contract_status!=='active'?'':`<input type="checkbox" data-ksk-member="${x.id}"
     aria-label="Chọn ${esc(x.full_name)}">`;
    return row([
     `<td title="${esc(x.full_name)}"><label class="ksk-person">${checkbox}<span>${esc(x.full_name)}</span></label></td>`,
     stockCell(showDay(x.date_of_birth),'c'),stockCell(x.sex,'c'),stockCell(x.document_number),stockCell(x.phone),
     stockCell(x.employee_code),stockCell(x.department),stockCell(x.package_name),
-    stockCell(x.visit_id?'Đã tiếp nhận #'+x.visit_id:'Chờ tiếp nhận','c'),stockCell(differences(x.differences)),
-    `<td>${editable&&!x.visit_id?button('Bỏ người','remove-member',x.id):''}</td>`
+    stockCell(x.visit_id?'Đã tiếp nhận #'+x.visit_id:x.absent?'Vắng':'Chờ tiếp nhận','c'),stockCell(differences(x.differences)),
+    `<td>${editable&&!x.visit_id&&!x.absent?button('Bỏ người','remove-member',x.id):''}</td>`
    ]);
   }));
  }
@@ -174,10 +175,11 @@
  function groupView(data,contract,group){
   const editable=['draft','active'].includes(contract.status);
   const admitted=group.members.filter(x=>x.visit_id).length;
-  const canAdmit=contract.status==='active'&&admitted<group.members.length;
+  const canAdmit=contract.status==='active'&&group.members.some(x=>!x.visit_id&&!x.absent);
   const doctor=data.doctors.find(x=>x.id===group.doctor_id);
   return `<div class="multi-actions">${button('Về hợp đồng','back-groups')}
-   <button type="button" class="btn" data-mau03-group="${group.id}">Hồ sơ Mẫu 03</button></div>
+   <button type="button" class="btn" data-mau03-group="${group.id}">Hồ sơ Mẫu 03</button>
+   <button type="button" class="ghost" data-k3a-group="${group.id}" data-k3a-contract="${contract.id}">Tiến độ đoàn</button></div>
    <section class="card"><h2>Đoàn ngày ${esc(showDay(group.exam_date))}</h2>
    <p>Hợp đồng ${esc(contract.number)} · ${esc(group.location)}</p>
    ${doctor?`<p>Bác sĩ trưởng đoàn ${esc(doctor.full_name)}</p>`:''}

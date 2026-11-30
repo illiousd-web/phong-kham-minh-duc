@@ -195,3 +195,5 @@ def migrate():
         migrate_ksk(PGConnection(con), postgres=True)
         from .ksk_mau03_migration import migrate_mau03
         migrate_mau03(PGConnection(con), postgres=True)
+        from .ksk_k3a_migration import migrate_k3a
+        migrate_k3a(PGConnection(con))

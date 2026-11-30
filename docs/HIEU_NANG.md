@@ -352,3 +352,21 @@ hạn hai CPU logic/8 GiB như phương pháp đã ghi.
 
 Hai việc này chưa thực hiện trong lần sửa hàng chờ, không dùng để giải thích
 hoặc thay thế kết quả đo lại.
+
+## K3a — Tạo PDF cho đoàn 300 người
+
+Đo bằng PostgreSQL 17.12 trên Linux, CPU AMD EPYC 9V74, giới hạn 2 CPU và 8 GiB RAM. Dữ liệu giả lập gồm 150 nam, 150 nữ, tất cả có Mẫu 03 với các mục khám, sáu dòng kết quả cận lâm sàng và chữ ký kết luận. Mỗi loại chạy một lần trong một tiến trình Python mới. Thời gian tính từ lúc mở kết nối để đọc đoàn đến khi PDF đã ghi xong. Bộ đo lấy RSS tiến trình Python mỗi 10 ms trong lúc tạo, trước khi đọc PDF để kiểm đủ 300 trang bắt đầu hồ sơ.
+
+| PDF | Số trang | Thời gian (giây) | RSS nền (MiB) | RSS đỉnh (MiB) | RSS tăng (MiB) | Tệp (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Phiếu chỉ dẫn có QR | 300 | 1,56 | 87,1 | 104,8 | 17,6 | 0,56 |
+| Mẫu 03 ghi tay có QR | 900 | 9,21 | 87,1 | 118,5 | 31,4 | 2,40 |
+| Kết quả Mẫu 03 đã ký | 900 | 6,71 | 87,1 | 117,9 | 30,9 | 2,24 |
+
+Trình kết xuất dựng nội dung từng người rồi ghi vào cùng một tài liệu PDF. RSS trên gồm tiến trình Python tạo PDF. Cần đo riêng trên máy i3 Windows 11 để biết thời gian tại phòng khám.
+
+Để đo lại, đặt `CLINIC_TEST_DATABASE_URL` trỏ đến PostgreSQL thử nghiệm trên máy cục bộ, rồi chạy:
+
+```bash
+MINHDUC_K3A_BENCHMARK=1 python -m pytest lan_tests/test_ksk_k3a.py -q -s -k batch_300
+```

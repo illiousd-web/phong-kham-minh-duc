@@ -4,7 +4,7 @@ from io import BytesIO
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Image, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, Image, Paragraph, Spacer, Table, TableStyle
 
 from .form_pagination import KeepEnd, build_pdf
 from .forms import WATERMARK, fmt_date, pdf_safe
@@ -40,7 +40,7 @@ def printed_model(record, values, *, paper=False):
         source = {} if paper else values.get(ancillary, {})
         ancillary_rows.append(('d) Kết quả khám cận lâm sàng khác', answer(source, 'other', 'other_detail')))
     return {
-        'number': f"{record['number']:06d}/GKSK-{record['symbol']}",
+        'number': f"{record['number']:06d}/GKSK-{record['symbol']}" if record['number'] else '…………/GKSK-' + record['symbol'],
         'facility': record['facility_name'], 'governing': record['governing_body'], 'exam_date': record['exam_date'],
         'admin': text('admin'),
         'family': answer(history, 'family', 'family_detail'),
@@ -55,7 +55,18 @@ def printed_model(record, values, *, paper=False):
     }
 
 
-def render(model, signatures, notices, *, paper):
+class HeaderQR(Flowable):
+    def __init__(self, draw_code):
+        super().__init__()
+        self.width = self.height = 56
+        self.draw_code = draw_code
+
+    def draw(self):
+        self.draw_code(self.canv, 0, 0, self.width)
+
+
+
+def render(model, signatures, notices, *, paper, shared_canvas=None, draw_qr=None):
     font = print_font()
     style = ParagraphStyle('GKSK', fontName=font, fontSize=9, leading=11, spaceAfter=2)
     center = ParagraphStyle('GKSKCenter', parent=style, alignment=1)
@@ -95,10 +106,15 @@ def render(model, signatures, notices, *, paper):
         image = Image(BytesIO(bytes(signed['image'])), 84 if final else 68, 30 if final else 14, kind='proportional')
         return [image, par(signed['signer_name'], center if final else small_center)]
 
-    story = [bold('Mẫu số 03', center), grid([[
+    header = [
         par('\n'.join(p for p in (model['governing'], model['facility'], 'Số: ' + model['number']) if p)),
         bold('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nĐộc lập - Tự do - Hạnh phúc', center),
-    ]], [width*.39, width*.61]), Spacer(1, 6), bold(TITLE.upper(), title)]
+    ]
+    header_widths = [width*.39, width*.61]
+    if draw_qr:
+        header.append(HeaderQR(draw_qr))
+        header_widths = [width*.32, width*.68-68, 68]
+    story = [bold('Mẫu số 03', center), grid([header], header_widths), Spacer(1, 6), bold(TITLE.upper(), title)]
     admin = model['admin']
     for start, end in ((0, 1), (1, 4), (4, 5), (5, 7), (7, 9), (9, 11), (11, 14), (14, 16), (16, 17)):
         story.append(par(pairs(admin[start:end])))
@@ -171,9 +187,11 @@ def render(model, signatures, notices, *, paper):
     def footer(canvas, doc):
         canvas.setFont(font, 7)
         canvas.drawCentredString(A4[0]/2, 16, WATERMARK)
+        if shared_canvas:
+            canvas.drawRightString(A4[0]-40, 14, f'Trang {doc.page}')
         if doc.page > 1:
             canvas.drawString(40, A4[1]-24, f"{model['number']}   ·   {model['admin'][0][1]}")
 
     build_pdf(out, story, font=font, pagesize=A4, left=34, right=34, first_top=26, later_top=32, bottom=28,
-              first_header=footer, later_header=footer, title=TITLE)
+              first_header=footer, later_header=footer, shared_canvas=shared_canvas, title=TITLE)
     return out.getvalue()
