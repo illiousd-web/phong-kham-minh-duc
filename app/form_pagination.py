@@ -32,7 +32,7 @@ class NumberedCanvas(Canvas):
 
 
 def build_pdf(output, story, *, font, pagesize, left, right, first_top, later_top, bottom,
-              first_header, later_header, **metadata):
+              first_header, later_header, shared_canvas=None, **metadata):
     doc = BaseDocTemplate(output, pagesize=pagesize, leftMargin=left, rightMargin=right,
                           topMargin=first_top, bottomMargin=bottom, **metadata)
     w, h = pagesize
@@ -43,7 +43,11 @@ def build_pdf(output, story, *, font, pagesize, left, right, first_top, later_to
                      autoNextPageTemplate='later'),
         PageTemplate(id='later', frames=[frame(later_top, 'later-frame')], onPage=later_header),
     ])
-    doc.build(story, canvasmaker=lambda *a, **kw: NumberedCanvas(*a, counter_font=font, **kw))
+    if shared_canvas is None:
+        doc.build(story, canvasmaker=lambda *a, **kw: NumberedCanvas(*a, counter_font=font, **kw))
+    else:
+        doc._doSave = False
+        doc.build(story, canvasmaker=lambda *a, **kw: shared_canvas)
 
 
 def stack(flowables, width):

@@ -26,9 +26,9 @@ GROUP = """SELECT g.*,ct.status AS contract_status,ct.valid_from,ct.valid_to
     FROM ksk_groups g JOIN ksk_contracts ct ON ct.id=g.contract_id WHERE g.id=?"""
 MEMBER = """SELECT m.id,m.patient_id,m.full_name,m.date_of_birth,m.sex,m.document_number,m.phone,
     m.employee_code,m.department,m.differences,p.code AS patient_code,pkg.name AS package_name,
-    a.visit_id,a.admitted_at FROM ksk_members m JOIN patients p ON p.id=m.patient_id
+    a.visit_id,a.admitted_at,COALESCE(ab.active,0) AS absent FROM ksk_members m JOIN patients p ON p.id=m.patient_id
     JOIN ksk_packages pkg ON pkg.id=m.package_id LEFT JOIN ksk_admissions a ON a.member_id=m.id
-    WHERE m.group_id=?"""
+    LEFT JOIN ksk_absences ab ON ab.member_id=m.id WHERE m.group_id=?"""
 
 
 def required_date(value):
@@ -280,15 +280,17 @@ def matches_rule(member, rule, exam_date):
 
 def admit(c, group, data, u, audit, now, ensure_doctor):
     selected = set(data.member_ids) if data.member_ids is not None else None
-    members = list(c.execute('''SELECT m.*,p.price,a.visit_id FROM ksk_members m
+    members = list(c.execute('''SELECT m.*,p.price,a.visit_id,COALESCE(ab.active,0) AS absent FROM ksk_members m
         JOIN ksk_packages p ON p.id=m.package_id LEFT JOIN ksk_admissions a ON a.member_id=m.id
-        WHERE m.group_id=? ORDER BY m.id''', (group['id'],)))
+        LEFT JOIN ksk_absences ab ON ab.member_id=m.id WHERE m.group_id=? ORDER BY m.id''', (group['id'],)))
     if selected is not None:
         members = [member for member in members if member['id'] in selected]
         if len(members) != len(selected):
             raise HTTPException(422, 'Có người được chọn không thuộc đoàn khám')
-    waiting = [member for member in members if member['visit_id'] is None]
-    result = {'admitted': len(waiting), 'already_admitted': len(members)-len(waiting), 'visit_ids': []}
+    if selected is not None and any(member['absent'] for member in members):
+        raise HTTPException(409, 'Hãy bỏ đánh dấu vắng trước khi tiếp nhận người đã chọn')
+    waiting = [m for m in members if m['visit_id'] is None and not m['absent']]
+    result = {'admitted': len(waiting), 'already_admitted': sum(m['visit_id'] is not None for m in members), 'visit_ids': []}
     if not waiting:
         return result
     if group['contract_status'] != 'active':
@@ -450,6 +452,8 @@ def install_ksk(app, db, principal, require, audit, now, ensure_doctor):
             if c.execute('''SELECT 1 FROM ksk_m03_records r JOIN ksk_members m ON m.id=r.member_id
                 WHERE r.member_id=? AND m.group_id=?''', (member_id, group_id)).fetchone():
                 raise HTTPException(409, 'Người đã có hồ sơ Mẫu 03 không thể bỏ khỏi danh sách')
+            if c.execute('SELECT 1 FROM ksk_absences WHERE member_id=? AND active=1', (member_id,)).fetchone():
+                raise HTTPException(409, 'Hãy bỏ đánh dấu vắng trước khi bỏ người khỏi danh sách')
             if not c.execute('DELETE FROM ksk_members WHERE id=? AND group_id=?', (member_id, group_id)).rowcount:
                 raise HTTPException(404, 'Không tìm thấy người trong đoàn')
             audit(c, u, 'ksk_member_removed', 'ksk_member', member_id, json.dumps({'group_id': group_id, 'source': 'tay'}))

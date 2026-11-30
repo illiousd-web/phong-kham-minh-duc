@@ -14,6 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('migrate')
+    sub.add_parser('rollback-ksk-k3a', help='Quay lui migration 025 khi chưa có dữ liệu K3a')
     sub.add_parser('rollback-ksk-mau03', help='Quay lui migration 024 khi chưa có hồ sơ Mẫu 03')
     sub.add_parser('rollback-ksk', help='Quay lui migration 023 khi chưa có dữ liệu khám sức khỏe đoàn')
     sub.add_parser('rollback-manual-prices', help='Quay lui migration giá nhập tay nếu chưa có dữ liệu của chức năng này')
@@ -28,6 +29,15 @@ def main():
     user.add_argument('--password-env', help='Unattended install only: read the password from this '
                       'environment variable (removed immediately), never from the command line')
     args = parser.parse_args()
+    if args.command == 'rollback-ksk-k3a':
+        from app.ksk_k3a_migration import migrate_k3a
+        try:
+            with db(True) as c:
+                migrate_k3a(c, down=True)
+        except ValueError as exc:
+            parser.exit(1, f'{exc}\n')
+        print('Đã quay lui migration 025.')
+        return
     if args.command == 'rollback-ksk-mau03':
         from app.ksk_mau03_migration import migrate_mau03
         try:

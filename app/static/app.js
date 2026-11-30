@@ -164,7 +164,7 @@ if(shellHeader){new ResizeObserver(measureShellHeader).observe(shellHeader);wind
 
 function pagesFor(r){
  const pages=[...(menus[r]||menus.reception),['password','Đổi mật khẩu']];
- if(['doctor','ksk','manager','admin'].includes(r))pages.push(['ksk-mau03','Hồ sơ Mẫu 03']);
+ if(['doctor','ksk','manager','admin'].includes(r))pages.push(['ksk-mau03','Hồ sơ Mẫu 03'],['ksk-k3a','Khám sức khỏe đoàn']);
  return pages;
 }
 function viewInit(){if(!auth){renderLogin();return}document.body.classList.remove('login-view');const r=role();const m=pagesFor(r);

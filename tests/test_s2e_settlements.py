@@ -459,7 +459,7 @@ def test_sqlite_upgrade_19_to_20_preserves_existing_data(monkeypatch, tmp_path):
     with database.db(True) as c:
         assert snapshot(c) == before
         assert c.execute('SELECT 1 FROM schema_migrations WHERE version=20').fetchone()
-        assert c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0] == 24
+        assert c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0] == 25
         assert not c.execute('SELECT * FROM visit_settlements').fetchall()
         c.execute("""INSERT INTO visit_settlements(visit_id,actor_id,created_at,charged,paid,due,refund_due,kind,waived_amount,reason,approved_by)
                      VALUES(1,1,'2026-01-02',1000,700,300,0,'mien_thu',300,?,1)""", (REASON,))

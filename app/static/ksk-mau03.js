@@ -79,7 +79,8 @@
   const controls=`<div class="mau03-fields"><label for="mau03-group">Đoàn khám<select id="mau03-group" ${groups.length?'':'disabled'}>${groupOptions}</select></label>
    ${data?`<form data-mau03-form="scan"><label>Mã người khám<input name="code" placeholder="Quét mã hoặc gõ mã" required maxlength="100" autocomplete="off" autocapitalize="characters"></label>
    <button class="btn">Mở hồ sơ</button></form>`:''}</div>`;
-  const info=data?`<p>${esc(data.company)} · ${esc(showDay(data.exam_date))} · ${esc(data.location)}</p>${progress(data.progress)}`:'';
+  const info=data?`<p>${esc(data.company)} · ${esc(showDay(data.exam_date))} · ${esc(data.location)}</p>${progress(data.progress)}
+   <button type="button" class="ghost" data-k3a-group="${state.group}">Tiến độ đoàn</button>`:'';
   return card(controls+info,'Hồ sơ Mẫu 03')+(data?assignment(data):'');
  }
 

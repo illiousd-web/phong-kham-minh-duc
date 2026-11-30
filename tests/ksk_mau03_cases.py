@@ -10,6 +10,7 @@ import pymupdf
 import pytest
 
 from app.ksk_import import COLUMNS
+from app.ksk_k3a_migration import migrate_k3a
 from app.ksk_mau03_fields import CLINICAL, REASONS, TITLE
 from app.ksk_mau03_migration import TABLES, migrate_mau03
 from tests.ksk_cases import id_of, ok, person, setup_group, upload, workbook
@@ -219,10 +220,12 @@ def check_mau03(clients, db, doctor_id, conclusion_id, passwords, *, postgres=Fa
         with pytest.raises(ValueError, match='đã có hồ sơ'):
             migrate_mau03(c, postgres=postgres, down=True)
         assert c.execute('SELECT COUNT(*) FROM ksk_m03_records').fetchone()[0] >= len(codes)
-        assert c.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0] == 24
+        assert c.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0] == 25
+        assert c.execute('SELECT 1 FROM schema_migrations WHERE version=24').fetchone()
 
 
 def check_rollback(c, table_names, *, postgres=False):
+    migrate_k3a(c, down=True)
     migrate_mau03(c, postgres=postgres, down=True)
     migrate_mau03(c, postgres=postgres, down=True)
     before = table_names()
@@ -234,6 +237,7 @@ def check_rollback(c, table_names, *, postgres=False):
     migrate_mau03(c, postgres=postgres, down=True)
     assert table_names() == before
     migrate_mau03(c, postgres=postgres)
+    migrate_k3a(c)
 
 
 def check_legacy_documents(clients, db, doctor_id):
