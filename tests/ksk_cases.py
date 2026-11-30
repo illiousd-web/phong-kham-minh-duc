@@ -154,6 +154,7 @@ def check_ksk(clients, db, doctor_id):
             (member_id,))]
         assert [e for e, _ in events] == ['ksk_member_added', 'ksk_member_removed']
         assert events[0][1]['source'] == 'tay'
+        assert events[1][1]['source'] == 'tay'
         excel = [json.loads(r[0]) for r in c.execute(
             "SELECT details FROM audit_log WHERE event='ksk_member_added' AND object_type='ksk_member'")]
         assert sum(1 for d in excel if d['source'] == 'excel' and d['preview_id'] == preview['preview_id']) == 300

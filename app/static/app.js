@@ -162,7 +162,11 @@ function measureShellHeader(){
 new ResizeObserver(measureShellHeader).observe(document.getElementById('navigation'));
 if(shellHeader){new ResizeObserver(measureShellHeader).observe(shellHeader);window.addEventListener('resize',measureShellHeader);measureShellHeader();}
 
-function pagesFor(r){return [...(menus[r]||menus.reception),['password','Đổi mật khẩu']]}
+function pagesFor(r){
+ const pages=[...(menus[r]||menus.reception),['password','Đổi mật khẩu']];
+ if(['doctor','ksk','manager','admin'].includes(r))pages.push(['ksk-mau03','Hồ sơ Mẫu 03']);
+ return pages;
+}
 function viewInit(){if(!auth){renderLogin();return}document.body.classList.remove('login-view');const r=role();const m=pagesFor(r);
  if(!m.some(x=>x[0]===active))active=m[0][0];document.body.dataset.screen=active;$('page-title').textContent=m.find(x=>x[0]===active)[1];$('user-label').textContent=auth.user.name;document.querySelector('.account-trigger').setAttribute('aria-label',auth.user.name+' · '+roles[r]);document.querySelector('.account-initial').textContent=auth.user.name.trim().split(/\s+/).pop().charAt(0).toUpperCase();$('logout').classList.remove('hidden');$('change-password').classList.remove('hidden');
  const switcher=auth.user.roles.filter(k=>menus[k]).length>1?selectField('Vai trò đang dùng','role_switch',auth.user.roles.filter(k=>menus[k]).map(k=>[k,roles[k]])):'';

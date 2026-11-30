@@ -84,3 +84,14 @@ DO $$ BEGIN
   REVOKE UPDATE, TRUNCATE ON ksk_members FROM clinic_app;
  END IF;
 END $$;
+
+-- K2: ảnh và nội dung đã ký là chứng cứ chỉ được thêm mới.
+DO $$ BEGIN
+ IF to_regclass('public.ksk_m03_records') IS NOT NULL THEN
+  REVOKE DELETE, TRUNCATE ON ksk_m03_records, ksk_m03_sections FROM clinic_app;
+  REVOKE UPDATE, DELETE, TRUNCATE ON ksk_m03_signatures FROM clinic_app;
+  EXECUTE (SELECT 'REVOKE UPDATE ('||string_agg(quote_ident(attname),',')||') ON ksk_m03_signatures FROM clinic_app'
+           FROM pg_attribute WHERE attrelid='ksk_m03_signatures'::regclass AND attnum>0 AND NOT attisdropped);
+  REVOKE INSERT, DELETE, TRUNCATE ON ksk_m03_settings FROM clinic_app;
+ END IF;
+END $$;
