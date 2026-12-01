@@ -378,3 +378,7 @@
 }
 
 .sample-form-row > .sample-button { align-self: center; }
+
+/* UI-0c: mẫu cũ chuyển HTML tĩnh — liên kết điều hướng đủ vùng bấm 44px. */
+nav a, .pg nav a, .mnav a, .pg [class*="nav"] a { min-height: 44px; box-sizing: border-box; }
+div[style*="position: absolute"][style*="bottom: 22px"] > a { min-height: 44px; box-sizing: border-box; }
