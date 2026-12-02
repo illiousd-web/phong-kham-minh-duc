@@ -703,6 +703,35 @@ def test_u1r2_manager_reception_sees_waiting_visit(https_server, clients, visit,
             expect(waiting).to_contain_text(patient['patient_name'])
             expect(waiting).to_contain_text('Chờ khám')
             no_horizontal_scroll(page)
+            if width == 390:
+                nav = page.locator('#navigation')
+                nav.evaluate('nav => { nav.scrollLeft = 0; }')
+                expect(nav.get_by_text('Vai trò đang dùng', exact=True)).to_be_visible()
+                geometry = nav.evaluate("""nav => {
+                    const inner = {left: nav.clientLeft, top: nav.clientTop,
+                        width: nav.clientWidth, height: nav.clientHeight};
+                    const box = nav.getBoundingClientRect();
+                    const label = nav.querySelector('label[for=role_switch]');
+                    const range = document.createRange();
+                    range.selectNodeContents(label);
+                    const text = range.getBoundingClientRect();
+                    return {
+                        height: box.height,
+                        labelFits: range.getClientRects().length === 1
+                            && text.left >= box.left + inner.left
+                            && text.right <= box.left + inner.left + inner.width
+                            && text.top >= box.top + inner.top
+                            && text.bottom <= box.top + inner.top + inner.height,
+                    };
+                }""")
+                assert geometry['height'] <= 76, geometry
+                assert geometry['labelFits'], geometry
+                page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+                clearance = page.locator('footer').evaluate("""footer =>
+                    document.querySelector('#navigation').getBoundingClientRect().top
+                    - footer.getBoundingClientRect().bottom
+                """)
+                assert clearance >= 16, clearance
             assert not errors, errors
         finally:
             browser.close()

@@ -964,7 +964,10 @@ textarea {
   color: var(--card);
 }
 
-.status {
+.status,
+.r2-checks span,
+.r3-allergy,
+.m5-abnormal {
   border: 1px solid currentColor;
 }
 
@@ -973,6 +976,10 @@ textarea {
 .r2-reception [data-r2-stat=in_progress] {
   background: var(--ink);
   color: var(--card);
+}
+
+.status.progress {
+  border-color: var(--ink);
 }
 
 .doctor-waiting .status.results-pending,
@@ -1049,8 +1056,32 @@ button:disabled {
     font-size: 16px !important;
   }
 
+  html {
+    scroll-padding-bottom: calc(var(--role-nav-h, 64px) + 22px + var(--s-4));
+  }
+
   .app {
     padding-bottom: calc(var(--role-nav-h, 64px) + 22px + var(--s-4));
+  }
+
+  #navigation {
+    align-items: center;
+  }
+
+  #navigation > .field {
+    flex: 0 0 auto;
+    max-width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  #navigation label[for=role_switch] {
+    white-space: nowrap;
+  }
+
+  #role_switch {
+    width: clamp(112px, 50vw, 196px);
   }
 }
 
