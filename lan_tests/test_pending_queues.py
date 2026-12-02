@@ -119,7 +119,7 @@ def test_r5_pharmacy_and_nurse_layouts(https_server, clients, visit):
                     page.set_viewport_size({'width': width, 'height': 844})
                     pick(page, 'pharmacy-rx' if role == 'pharmacy' else 'nurse-visit', rid if role == 'pharmacy' else visit)
                     expect(page.locator('.r5-hero h1')).to_have_text('Nhà thuốc' if role == 'pharmacy' else 'Điều dưỡng')
-                    expect(page.locator('.r5-hero')).to_have_css('background-color', 'rgba(0, 118, 66, 0.9)')
+                    expect(page.locator('.r5-hero')).to_have_css('background-color', 'rgb(0, 100, 56)')
                     no_horizontal_scroll(page)
                     page.evaluate('window.scrollTo(0,0)')
                     page.screenshot(path=str(evidence / f'{role}-{width}.png'))
