@@ -167,6 +167,9 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
         entry = audit.get_by_role('row').filter(has_text='Ghi nhận trả kết quả khám đoàn')
         expect(entry).to_contain_text('Người nhận: Đầu mối công ty giả lập')
         expect(entry).to_contain_text('Ghi chú: Đã đối chiếu hồ sơ giấy')
+        entry.get_by_text('Ghi chú: Đã đối chiếu hồ sơ giấy', exact=False).evaluate(
+            "node => node.scrollIntoView({block: 'center', inline: 'nearest'})")
+        expect(audit.locator('#toast')).to_be_hidden()
         capture_pr_ui(audit, 'nhat-ky', browser_version=browser.version)
         browser.close()
     assert not errors, errors

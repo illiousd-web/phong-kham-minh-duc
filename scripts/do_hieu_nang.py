@@ -359,7 +359,7 @@ def run_profile(source, label, env, data, manifest, pg_pid, output, browser):
                 for context in contexts:
                     context.close()
             # Đóng phiên đo và dừng app giả lập trước khi chụp trạng thái nguồn.
-            # Request GET cũ có thể còn ghi last_seen/nhật ký sau browser.close;
+            # Request GET cũ có thể còn ghi last_seen/nhật ký sau khi đóng context;
             # không so snapshot trước request với backup sau request rồi báo sai.
             app.terminate()
             try:app.wait(timeout=15)
@@ -370,6 +370,7 @@ def run_profile(source, label, env, data, manifest, pg_pid, output, browser):
                 if not remaining:break
                 time.sleep(.05)
             else:raise RuntimeError('Phiên dịch vụ giả lập chưa đóng, chưa đo backup')
+            yield  # Dừng cả hai dịch vụ duyệt màn trước khi đo backup từng bản.
             before=database_state(env['CLINIC_DATABASE_URL']);attachments=files_state(data/'attachments')
             cmd=[sys.executable,str(ROOT/'scripts/do_hieu_nang.py'),'--source',str(source),'--workspace',str(profile)]
             subprocess.run(cmd+['--worker','backup','--output',str(profile/'backup.json')],env=env,check=True,timeout=960)
@@ -522,8 +523,10 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
                 for label in profiles:
                     screens[label][key]=paired[label]
             for label,profile in profiles.items():
+                profile.send(screens[label])
+            for label,profile in profiles.items():
                 try:
-                    profile.send(screens[label])
+                    next(profile)
                     raise AssertionError('Profile C5 chưa hoàn tất')
                 except StopIteration as completed:
                     report['profiles'][label]=completed.value

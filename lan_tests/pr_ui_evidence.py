@@ -11,6 +11,8 @@ def capture_pr_ui(page, name, *, browser_version):
     width, height = (page.viewport_size[key] for key in ('width', 'height'))
     assert (width, height) in {(1366, 768), (390, 844)}
     expect(page.locator('#workspace')).to_have_attribute('aria-busy', 'false')
+    scroll = page.evaluate('() => [scrollX, scrollY]')
+    page.keyboard.press('Tab')
     metrics = page.evaluate("""() => {
       const root = document.getElementById('workspace');
       const visible = element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible';
@@ -51,20 +53,20 @@ def capture_pr_ui(page, name, *, browser_version):
                   width: box.width, height: box.height, enabled: !el.disabled,
                   border: Math.round(100 * contrast(composite(rgb(style.borderTopColor), bg), bg)) / 100};
         });
-      const focus = [...root.querySelectorAll('button, input, select, textarea')].find(el => visible(el) && !el.disabled);
-      const scroll = [scrollX, scrollY];
-      let focusStyle = null;
-      if (focus) {
-        focus.focus({preventScroll: true});
-        const style = getComputedStyle(focus);
-        focusStyle = {width: style.outlineWidth, color: style.outlineColor, style: style.outlineStyle,
-                      shadow: style.boxShadow};
-        focus.blur();
-        scrollTo(...scroll);
-      }
+      const focus = document.activeElement;
+      const style = getComputedStyle(focus);
+      const focusStyle = {visible: focus.matches(':focus-visible'), width: style.outlineWidth,
+                          color: style.outlineColor, style: style.outlineStyle, shadow: style.boxShadow};
+      const assets = performance.getEntriesByType('resource')
+        .filter(item => ['link', 'css', 'script', 'font'].includes(item.initiatorType));
+      const externalAssets = assets.filter(item => new URL(item.name).origin !== location.origin).length;
+      const status = [...root.querySelectorAll('.status,[role=status]')].filter(visible);
       return {innerWidth, innerHeight, scrollWidth: document.documentElement.scrollWidth,
-              text, controls, focus: focusStyle, unresolvedTemplate: root.innerText.includes('{'+'{')};
+              text, controls, focus: focusStyle, externalAssets,
+              statusCount: status.length, unlabeledStatusCount: status.filter(el => !el.innerText.trim()).length,
+              unresolvedTemplate: root.innerText.includes('{'+'{')};
     }""")
+    page.evaluate('scroll => { document.activeElement.blur(); scrollTo(...scroll); }', scroll)
     assert not metrics['unresolvedTemplate']
     metrics['browser'] = browser_version
     stem = f'pr-nho-{name}-{width}x{height}'
