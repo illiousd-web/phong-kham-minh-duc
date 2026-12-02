@@ -465,8 +465,24 @@ body[data-screen=doctor] .toolbar,body[data-screen=m6-list] .toolbar{display:non
 body[data-screen=doctor] #workspace button,body[data-screen=m6-list] #workspace button{min-height:44px}
 
 .r3-drug-search{display:flex;flex-direction:row;align-items:center;height:62px;padding:0 24px;border-radius:999px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow-1);}.r3-drug-search input{width:100%;min-width:0;background:transparent;border:0;font-size:18px}
-.r3-lock-primary,.r3-primary-link{background:var(--primary);color:var(--card);border:0;border-radius:999px;font-weight:900;padding:10px 24px}
-.r3-exam-dock [data-target=orders]{min-height:50px;padding:0 22px;background:var(--blue);color:var(--card);font-size:15px;font-weight:800}.r3-exam-dock [data-target=rx],.r3-rx-dock [data-m6=lock]{min-height:50px;padding:0 26px;font-size:16px;font-weight:900}.r3-rx-dock [data-r3-print]{min-height:50px;padding:0 20px;background:var(--card);font-size:15px;font-weight:800}
+/* In each dock, the submit button keeps the primary treatment. */
+.r3-lock-primary,
+.r3-primary-link,
+.r3-exam-dock [data-target=orders] {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--input-line);
+  border-radius: 999px;
+  font-weight: 900;
+  padding: 10px 24px;
+}
+
+.r3-lock-primary:hover,
+.r3-primary-link:hover,
+.r3-exam-dock [data-target=orders]:hover {
+  background: var(--primary-soft);
+}
+.r3-exam-dock [data-target=orders]{min-height:50px;padding:0 22px;font-size:15px;font-weight:800}.r3-exam-dock [data-target=rx],.r3-rx-dock [data-m6=lock]{min-height:50px;padding:0 26px;font-size:16px;font-weight:900}.r3-rx-dock [data-r3-print]{min-height:50px;padding:0 20px;background:var(--card);font-size:15px;font-weight:800}
 .r3-mobile-label{display:none}.r3-exam-export-buttons{display:contents}
 @media(max-width:900px){.r3-desktop-label{display:none}.r3-mobile-label{display:inline}.r3-exam-dock{flex-wrap:nowrap}.r3-exam-dock>button,.r3-exam-dock [data-target=orders],.r3-exam-dock [data-target=rx]{flex:1 1 0;min-width:88px;height:48px;min-height:48px;max-height:48px;padding:0 6px;white-space:nowrap;font-size:14px}.r3-exam-export-buttons{display:flex;gap:8px;flex-wrap:wrap}.r3-exam-documents{margin-top:16px;padding:16px;border-radius:20px;background:var(--card)}.r3-exam-documents[hidden]{display:none}}
 body[data-screen=lab] .toolbar,body[data-screen=cashier] .toolbar,body[data-screen=m5-queue] .toolbar{display:none}
@@ -802,7 +818,7 @@ body[data-screen="ksk-mau03"] .trial-strip { position:sticky; top:var(--shell-h,
  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
  gap: 8px;
 }
-.k3a-counts button { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.k3a-counts button { display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
 .k3a-counts button[aria-pressed="true"] { color: var(--card); background: var(--primary); border-color: var(--primary); }
 .k3a-counts strong { font-variant-numeric: tabular-nums; }
 .k3a-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
