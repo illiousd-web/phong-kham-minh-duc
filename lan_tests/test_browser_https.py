@@ -735,3 +735,48 @@ def test_u1r2_manager_reception_sees_waiting_visit(https_server, clients, visit,
             assert not errors, errors
         finally:
             browser.close()
+
+
+def test_ui_0b_search_border_feedback_and_pill_spacing():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=os.getenv('CHROMIUM_PATH', '/usr/bin/chromium'),
+            headless=True,
+            args=['--no-sandbox', '--disable-dev-shm-usage'],
+        )
+        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        page.set_content("""
+            <section class="r2-hero"><form class="searchbar"><input id="search-patients"></form></section>
+            <section class="r2-hero r2-ink"><input id="price-filter"></section>
+            <div class="notice">Bản thử nghiệm</div>
+            <div class="r2-field-error">Lỗi nhập liệu</div>
+            <div class="r3-rx-form"><div class="m6-row">
+                <div class="notice">Cảnh báo kê đơn</div>
+                <div class="m6-errors">Lỗi dòng thuốc</div>
+            </div><div class="m6-error">Lỗi đơn thuốc</div></div>
+            <div class="r2-service-pills"><button>Khám</button><button>Xét nghiệm</button></div>
+            <div class="r2-price-tabs"><button>Tất cả</button><button>Giá cố định</button></div>
+        """)
+        page.add_style_tag(path=Path(__file__).resolve().parents[1] / 'app/static/styles.css')
+        for field in ('#search-patients', '#price-filter'):
+            control = page.locator(field)
+            expect(control).to_have_css('border-top-color', 'rgb(111, 143, 126)')
+            ratios = control.evaluate("""el => {
+                const luminance = rgb => rgb.match(/\\d+/g).map(Number).reduce((sum, byte, i) => {
+                    const value = byte / 255;
+                    const linear = value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                    return sum + [0.2126, 0.7152, 0.0722][i] * linear;
+                }, 0);
+                const style = getComputedStyle(el);
+                const border = luminance(style.borderTopColor);
+                return [style.backgroundColor, getComputedStyle(document.body).backgroundColor].map(color => {
+                    const background = luminance(color);
+                    return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
+                });
+            }""")
+            assert min(ratios) >= 3, (field, ratios)
+        for message in page.locator('.notice, .r2-field-error, .m6-error, .m6-errors').all():
+            expect(message).to_have_css('font-size', '14px')
+        for group in ('.r2-service-pills', '.r2-price-tabs'):
+            assert page.locator(group).evaluate('el => parseFloat(getComputedStyle(el).columnGap)') >= 8
+        browser.close()
