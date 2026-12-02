@@ -853,13 +853,24 @@ button.tab {
 }
 
 output,
+.badge,
+.stepno,
 .date-vn,
 td.price,
 .r4-bill-line > b,
+.r5-pharmacy .table td,
+.r5-nurse .table td,
+.r6-screen .table td,
+table.table.s2b-table td.r,
 .mau03-progress dd,
 .k3a-counts strong {
   font-size: 15px;
   font-variant-numeric: tabular-nums;
+}
+
+#vitals-flags .status:first-child:not(.warn),
+#workspace[data-page=prices] td:last-child {
+  font-size: 15px;
 }
 
 input:not([type=hidden], [type=checkbox], [type=radio]),
@@ -906,14 +917,14 @@ textarea {
 }
 
 .btn-danger,
-.r6-approval [data-value=reject] {
+.r6-screen button:not(.btn):not(.tab):not(.r4-person)[data-value=reject] {
   background: var(--card);
   border: 1px solid var(--error);
   color: var(--error);
 }
 
 .btn-danger:hover,
-.r6-approval [data-value=reject]:hover {
+.r6-screen button:not(.btn):not(.tab):not(.r4-person)[data-value=reject]:hover {
   background: var(--error-soft);
   color: var(--error);
 }
@@ -938,9 +949,20 @@ textarea {
 }
 
 .doctor-waiting .status.results-pending,
+.s2b-table td[title="Dưới tối thiểu"] .status,
 .r4-stat.r4-stage-pending_review {
   background: var(--info-soft);
   color: var(--info-ink);
+}
+
+.s2b-table td[title="Hết hạn"] .status {
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.r4-bill-line .status.error {
+  background: var(--neutral-soft);
+  color: var(--neutral-ink);
 }
 
 .r2-reception [data-r2-stat=waiting] {
@@ -1020,6 +1042,11 @@ button:disabled {
   .account-trigger {
     min-width: 88px;
     justify-content: center;
+  }
+
+  #workspace[data-page=m6-admin] summary {
+    font-size: 14px;
+    overflow-wrap: anywhere;
   }
 
   .account-options {
