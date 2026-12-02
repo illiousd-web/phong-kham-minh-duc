@@ -30,13 +30,15 @@ Chủ dự án là người duy nhất bấm Merge.
 
 ## GIAO DIỆN (chuẩn v2)
 
+UI-0a (#86) và UI-0c (#87) đã hợp nhất vào main. Bộ mẫu hiện có 27 màn.
+
 - Bảng mới dùng `<table>` thật, `table-layout:fixed`, một `<colgroup>` chung cho đầu và thân.
   Số/tiền căn phải, `font-variant-numeric:tabular-nums`, không cắt số; ngày/trạng thái
   căn giữa; chữ căn trái. Cột số có độ rộng tối thiểu đủ nội dung, kể cả khi kéo thu hẹp.
 - Chữ dài dùng `text-overflow:ellipsis` và `title` đầy đủ. Khung bảng cuộn ngang/dọc;
   tiêu đề `sticky top`, cột đầu `sticky left`. Kéo vạch mép tiêu đề để giãn cột;
   lưu độ rộng vào `localStorage`, mọi lần đọc/ghi đều bọc `try/catch`.
-- Mẫu bắt buộc nằm ở docs/ui-mau (PNG và HTML). Làm đúng bố cục, thứ tự khối,
+- Mẫu bắt buộc nằm ở [`docs/ui-mau/`](docs/ui-mau/) (PNG và HTML). Làm đúng bố cục, thứ tự khối,
   màu, cỡ chữ của mẫu; không tự sáng tác.
 - Chữ nhỏ nhất 13px. Nút, tab, mục menu cao ít nhất 44px. Ở 390px, nút rộng
   ít nhất 88px, nhãn nút không xuống quá 2 dòng.
@@ -47,6 +49,8 @@ Chủ dự án là người duy nhất bấm Merge.
 - Không thêm data-action trùng với selector đã có; nút phụ dùng tên action riêng.
 - Mỗi hàm JS mới viết nhiều dòng, không dồn cả hàm trên 1 dòng.
   Không định dạng lại mã cũ nếu lệnh không yêu cầu.
+
+Đối chiếu [`docs/RA_SOAT_UI.md`](docs/RA_SOAT_UI.md) khi rà giao diện. Ghi kết quả, số đo và tên ảnh Chromium 109 vào mô tả PR.
 
 ## KIỂM THỬ
 

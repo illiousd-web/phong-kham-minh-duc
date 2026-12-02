@@ -157,7 +157,8 @@ def install_k3a(app, db, principal, require, audit, now):
                     c.execute('''INSERT INTO ksk_deliveries(member_id,returned_on,method,recipient,notes,recorded_at,recorded_by)
                         VALUES(?,?,?,?,?,?,?)''', (row['id'], data.returned_on, data.method, data.recipient, data.notes, stamp, u['id']))
                     log(c, u, 'ksk_delivered', row['id'], {'group_id': group_id, 'returned_on': data.returned_on,
-                                                          'method': data.method})
+                                                          'method': data.method, 'recipient': data.recipient,
+                                                          'notes': data.notes})
                     count += 1
             return {'delivered': count, 'unsigned': unsigned, 'already_delivered': sum(bool(row['delivered']) for row in rows)}
 

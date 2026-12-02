@@ -142,3 +142,14 @@ def test_a_retry_same_order_request_key_does_not_bill_twice():
     bad=client.post('/api/orders',headers=d,json={**body,'category':'ecg'})
     assert bad.status_code==409
 
+
+
+def test_nursing_today_sqlite(monkeypatch):
+    from app.main import db
+    from fastapi.testclient import TestClient
+    from tests.nursing_today_cases import check_nursing_today
+
+    with TestClient(client.app, headers=token('bs_noi')) as doctor, TestClient(
+            client.app, headers=token('dieuduong')) as nurse:
+        nurse_id = doctor.get('/api/nurses').json()[0]['id']
+        check_nursing_today(nurse, doctor, lambda: prepare_visit()[1], nurse_id, db, monkeypatch)

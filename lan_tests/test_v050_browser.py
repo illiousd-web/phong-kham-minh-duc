@@ -7,6 +7,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from .conftest import ROOT,PASSWORDS,IDS
 from .test_v050_abcd import medicine,service
+from .test_tls_chrome_compat import https_server as https_server
 from .browser_helpers import settle,go,pick,send,submit,no_horizontal_scroll,small_targets
 
 
@@ -218,3 +219,41 @@ def test_v050_all_workflows_https_browser(clients,visit):
             server.terminate()
             try:server.wait(timeout=10)
             except subprocess.TimeoutExpired:server.kill();server.wait()
+
+
+@pytest.mark.parametrize('width,height', [(1366, 768), (390, 844)])
+def test_nursing_completed_today_chromium(https_server, clients, visit, width, height):
+    from .pr_ui_evidence import capture_pr_ui
+
+    assigned = clients['doctor'].post(f'/api/visits/{visit}/nurses', json={'nurse_id': IDS['nurse']})
+    assert assigned.status_code == 201, assigned.text
+    origin, certdir = https_server
+    cert = x509.load_pem_x509_certificate((certdir / 'server.crt').read_bytes())
+    public_key = cert.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    pin = base64.b64encode(hashlib.sha256(public_key).digest()).decode()
+    errors = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH', '/usr/bin/chromium'),
+                                    args=['--no-sandbox', '--disable-dev-shm-usage',
+                                          '--ignore-certificate-errors-spki-list=' + pin])
+        expected = os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR')
+        if expected:
+            assert browser.version.split('.')[0] == expected, browser.version
+        page = browser.new_page(viewport={'width': width, 'height': height})
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.goto(origin)
+        page.locator('[name=username]').fill('test_nurse')
+        page.locator('[name=password]').fill(PASSWORDS['nurse'])
+        page.locator('[data-form=login] button').click()
+        pick(go(page, 'nurse'), 'nurse-visit', visit)
+        count = page.locator('[data-r2-stat=completed] strong')
+        first = int(count.inner_text())
+        form = page.locator('[data-form=care-note]')
+        for value in ('Đã ghi chăm sóc giả lập', 'Bổ sung chăm sóc cùng lượt'):
+            form.locator('[name=content]').fill(value)
+            submit(page, 'care-note')
+            expect(count).to_have_text(str(first+1))
+        page.evaluate('window.scrollTo(0,0)')
+        capture_pr_ui(page, 'dieu-duong', browser_version=browser.version)
+        browser.close()
+    assert not errors, errors

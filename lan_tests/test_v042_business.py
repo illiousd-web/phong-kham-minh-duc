@@ -67,3 +67,24 @@ def test_nurse_assignment_and_close_lock_lan(clients,visit):
         assert add.status_code==201,add.text
         assert clients['manager'].post(f"/api/visits/addenda/{add.json()['id']}/review",json={'approve':True}).status_code==200
     finally:n.close()
+
+
+def test_nursing_today_postgres(clients, monkeypatch):
+    from .conftest import SERVICE, db
+    from tests.nursing_today_cases import check_nursing_today
+
+    def new_visit():
+        reception = clients['reception']
+        patient = reception.post('/api/patients', json={'full_name': 'Người bệnh thử bộ đếm điều dưỡng',
+                                 'date_of_birth': '1990-01-01', 'sex': 'Nữ', 'phone': '0900000010'})
+        assert patient.status_code == 201, patient.text
+        visit = reception.post('/api/visits', json={'patient_id': patient.json()['id'],
+                               'doctor_id': IDS['doctor'], 'service_id': SERVICE})
+        assert visit.status_code == 201, visit.text
+        return visit.json()['id']
+
+    nurse = client_for('nurse')
+    try:
+        check_nursing_today(nurse, clients['doctor'], new_visit, IDS['nurse'], db, monkeypatch)
+    finally:
+        nurse.close()

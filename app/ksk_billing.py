@@ -168,6 +168,8 @@ def install_billing(app, db, principal, require, audit, now):
                 if (old['contract_id'], old['recorded_by'], old['amount'], old['transaction_code']) != (
                         contract_id, user['id'], data.amount, data.transaction_code):
                     raise HTTPException(409, 'Mã thao tác đã được sử dụng với dữ liệu khác')
+                if c.execute('SELECT 1 FROM ksk_transfer_voids WHERE receipt_id=?', (old['id'],)).fetchone():
+                    raise HTTPException(409, 'Phiếu chuyển khoản đã hủy')
                 return {'id': old['id'], 'status': 'already_recorded'}
             if c.execute('SELECT 1 FROM ksk_transfer_receipts WHERE transaction_code=?',
                          (data.transaction_code,)).fetchone():

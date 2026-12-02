@@ -347,9 +347,10 @@ function r5SearchText(value) {
  return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();
 }
 async function nurseScreen(){
- const open=await api('/visits');const visits=open;
+ const [open,today]=await Promise.all([api('/visits'),api('/nurse/completed-today')]);
+ const visits=open;
  if(!visits.some(v=>v.id===sel.nurseVisit))sel.nurseVisit=open[0]?.id??null;
- const top=`<div class="r5-top">${r5Hero('Điều dưỡng','Lượt được bác sĩ giao: đo sinh hiệu, làm thủ thuật, ghi chép.')}<div>${r2Stats([['assigned','Được giao',open.length],['working','Đang làm',open.filter(x=>x.status==='in_progress').length],['completed','Đã xong hôm nay','—']])}<p class="r5-stat-note">Chưa có tổng hợp số lượt đã xong hôm nay.</p></div></div>`;
+ const top=`<div class="r5-top">${r5Hero('Điều dưỡng','Lượt được bác sĩ giao: đo sinh hiệu, làm thủ thuật, ghi chép.')}<div>${r2Stats([['assigned','Được giao',open.length],['working','Đang làm',open.filter(x=>x.status==='in_progress').length],['completed','Đã xong hôm nay',today.count]])}<p class="r5-stat-note">Lượt được giao có ghi nhận chăm sóc hôm nay.</p></div></div>`;
  const head=card(r4Queue(open.map(v=>({id:v.id,name:v.patient_name,sub:v.patient_code+' · '+vi(v.status)})),'nurse-visit',sel.nurseVisit,'Chưa có lượt nào được bác sĩ phân công.'),`Lượt được giao (${open.length})`);
  if(!sel.nurseVisit)return `<div class="r5-nurse">${top}<div class="r5-nurse-layout"><aside>${head}</aside>${empty('Chọn lượt được giao để ghi nhận chăm sóc.')}</div></div>`;
  const vid=sel.nurseVisit;const [v,care,cls,orders]=await Promise.all([api('/visits/'+vid),api('/visits/'+vid+'/care'),api('/cls-services'),api('/orders?visit_id='+vid)]);const done=!OPEN(v);
@@ -871,6 +872,15 @@ async function managerScreen(){
 
 // ---------- Quản trị và cài đặt ----------
 function auditDetails(entry){
+ if(entry.event==='ksk_delivered'){
+  try{
+   const data=JSON.parse(entry.details);
+   const methods={direct:'Trực tiếp',company:'Gửi doanh nghiệp',other:'Khác'};
+   return [data.group_id?'Đoàn #'+data.group_id:'',data.returned_on?showDay(data.returned_on):'',
+    methods[data.method],data.recipient?'Người nhận: '+data.recipient:'',
+    data.notes?'Ghi chú: '+data.notes:''].filter(Boolean).join(' · ');
+  }catch{return vi(entry.event);}
+ }
  if(entry.event.startsWith('ksk_billing_')||entry.event.startsWith('ksk_transfer_')){
   try{
    const data=JSON.parse(entry.details);

@@ -169,8 +169,13 @@ def check_settlement_and_payments(clients, db, ids, password, *, postgres=False)
     assert ok(manager.post(void, json={'reason': reason})) == {'id': receipt_id, 'status': 'voided'}
     assert manager.post(void, json={'reason': reason}).status_code == 409
     assert manager.post(path + '/receipts', json=transfer(1, valid_input['transaction_code'])).status_code == 409
-    assert ok(manager.post(path + '/receipts', json=valid_input), 201)['id'] == receipt_id
+    after_void = ok(manager.get(path))
+    retry = manager.post(path + '/receipts', json=valid_input)
+    assert retry.status_code == 409
+    assert retry.json()['detail'] == 'Phiếu chuyển khoản đã hủy'
     after = ok(manager.get(path))
+    assert after == after_void
+    assert after['receipts'][0]['id'] == receipt_id
     assert after['paid'] == 0 and after['due'] == 850_000
     assert {key: after['receipts'][0][key] for key in ('id', 'amount', 'transaction_code', 'payment_status', 'recorded_at')} == {
         key: receipt[key] for key in ('id', 'amount', 'transaction_code', 'payment_status', 'recorded_at')}

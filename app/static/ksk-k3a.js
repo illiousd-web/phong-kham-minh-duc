@@ -7,7 +7,7 @@
   delivered:'Đã trả kết quả',pending_delivery:'Chưa trả'};
  const methods={direct:'Trực tiếp',company:'Gửi doanh nghiệp',other:'Khác'};
  const tabs={progress:'Tiến độ',print:'In hàng loạt',delivery:'Trả kết quả',report:'Báo cáo doanh nghiệp'};
- const state={user:null,group:null,contract:null,tab:'progress',stage:'total',back:'ksk',message:''};
+ const state={user:null,group:null,contract:null,tab:'progress',stage:'total',back:'ksk',message:'',handover:null};
  Object.assign(LABEL,{ksk_absent:'Đánh dấu vắng khám đoàn',ksk_absence_cleared:'Bỏ đánh dấu vắng khám đoàn',
   ksk_delivered:'Ghi nhận trả kết quả khám đoàn'});
 
@@ -62,7 +62,7 @@
    <label>Loại giấy<select name="kind"><option value="guide">Phiếu chỉ dẫn</option>
     <option value="paper">Mẫu 03 để ghi tay</option><option value="results">Kết quả Mẫu 03 đã ký</option></select></label>
    ${selection(data.members)}
-   <div><button class="btn" ${data.members.length?'':'disabled'}>Tải PDF</button></div>
+   <div><button type="submit" class="btn" ${data.members.length?'':'disabled'}>Tải PDF</button></div>
    <p role="status" data-k3a-download-status></p></form></section>`;
  }
 
@@ -140,8 +140,7 @@
     return;
    }
    for(const key of ['returned_on','method','recipient','notes'])body[key]=values.get(key);
-   const result=await api(path()+'/delivery',{method:'POST',body});
-   state.message=`Đã ghi nhận ${result.delivered} người · ${result.already_delivered} đã trả trước đó · ${result.unsigned} chưa ký kết luận.`;
+   state.handover=await api(path()+'/delivery',{method:'POST',body});
   }
   await render();
  }
@@ -167,6 +166,7 @@
      return;
     }
     state.message='';
+    state.handover=null;
     if(action==='back')active=state.back;
     if(action==='tab')state.tab=control.dataset.tab;
     if(action==='stage')state.stage=control.dataset.stage;
@@ -187,7 +187,23 @@
    const form=e.target.closest('[data-k3a-form]');
    if(!form)return;
    e.preventDefault();
-   run(()=>submit(form,e.submitter));
+   const submitter=e.submitter;
+   const kind=form.dataset.k3aForm;
+   const pdfButton=kind==='print'?form.querySelector('button[type=submit]'):kind==='report'&&submitter?.value==='pdf'?submitter:null;
+   run(async()=>{
+    if(pdfButton){
+     pdfButton.disabled=true;
+     pdfButton.setAttribute('aria-busy','true');
+    }
+    try{
+     await submit(form,submitter);
+    }finally{
+     if(pdfButton){
+      pdfButton.disabled=false;
+      pdfButton.removeAttribute('aria-busy');
+     }
+    }
+   });
   });
   bindStockTables(root);
  }
@@ -203,8 +219,12 @@
   const navigation=data?.manage?Object.entries(tabs).map(([key,label])=>
    button(label,'tab',`data-tab="${key}" aria-pressed="${current===key}"`,current===key?'btn':'ghost')).join(''):'';
   const subtitle=data?`<p class="k3a-context">${esc(data.company)} · ${esc(showDay(data.exam_date))} · ${esc(data.location)}</p>`:'';
+  const handover=state.handover;
+  const message=handover&&current==='delivery'
+   ?`Đã ghi nhận ${handover.delivered} người · ${handover.already_delivered} đã trả trước đó · ${handover.unsigned} chưa ký kết luận. Còn ${data.counts.pending_delivery} hồ sơ chưa trả.`
+   :state.message;
   return {html:`<div id="k3a-screen"><div class="multi-actions">${button('Quay lại','back')}${navigation}</div>
-   ${subtitle}<p class="k3a-message" role="status">${esc(state.message)}</p>${content}<dialog aria-label="Đánh dấu vắng"></dialog></div>`,
+   ${subtitle}<p class="k3a-message" role="status">${esc(message)}</p>${content}<dialog aria-label="Đánh dấu vắng"></dialog></div>`,
   after(){bind($('k3a-screen'));}};
  };
 
@@ -213,7 +233,7 @@
   if(!control)return;
   if(document.querySelector('[data-mau03-dirty]')&&!window.confirm('Còn ô chưa lưu. Tiếp tục và bỏ các thay đổi chưa lưu?'))return;
   Object.assign(state,{user:auth,group:Number(control.dataset.k3aGroup)||null,contract:Number(control.dataset.k3aContract)||null,
-   back:active,stage:'total',tab:control.dataset.k3aGroup?'progress':'report',message:''});
+   back:active,stage:'total',tab:control.dataset.k3aGroup?'progress':'report',message:'',handover:null});
   active='ksk-k3a';
   render();
  });

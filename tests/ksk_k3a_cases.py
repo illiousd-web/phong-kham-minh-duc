@@ -1,4 +1,5 @@
 """Synthetic evidence shared by SQLite and PostgreSQL K3a tests."""
+from datetime import date, timedelta
 from io import BytesIO
 import json
 from pathlib import Path
@@ -160,11 +161,31 @@ def check_operations(clients, db, doctor, conclusion, password, tmp_path):
         assert [row['event'] for row in logged if row['event'] != 'ksk_member_added'] == [
             'ksk_absent', 'ksk_absence_cleared', 'ksk_absent']
         assert json.loads(logged[-1]['details'])['reason'] == 'Nghỉ ca'
-        assert c.execute("SELECT COUNT(*) FROM audit_log WHERE event='ksk_delivered' AND object_id=?",
-                         (first['id'],)).fetchone()[0] == 1
+        delivery_log = c.execute("SELECT details FROM audit_log WHERE event='ksk_delivered' AND object_id=?",
+                                 (first['id'],)).fetchall()
+        assert len(delivery_log) == 1
+        assert json.loads(delivery_log[0]['details']) == {'group_id': fixture['group_id'], **delivery}
         with pytest.raises(ValueError, match='đã ghi nhận'):
             migrate_k3a(c, down=True)
         assert c.execute('SELECT MAX(version) FROM schema_migrations').fetchone()[0] == 26
+
+    birthday = date.fromisoformat(fixture['today']) - timedelta(days=17*365)
+    minor_values = dict(zip(COLUMNS, person(42, born=birthday.strftime('%d/%m/%Y'))))
+    minor = id_of(operator.post(fixture['group'] + '/members', json=minor_values))
+    minor_open = operator.post(m03 + '/open', json={'code': minor_values['employee_code']})
+    assert minor_open.status_code == 422, minor_open.text
+    assert 'từ đủ 18 tuổi' in minor_open.json()['detail']
+    guide_minor = download_pdf(operator, group, 'guide', [minor])
+    with pymupdf.open(stream=guide_minor, filetype='pdf') as doc:
+        assert len(doc) == 1
+        assert minor_values['full_name'] in doc[0].get_text()
+    paper_minor = download_pdf(operator, group, 'paper', [first['id'], minor])
+    with pymupdf.open(stream=paper_minor, filetype='pdf') as doc:
+        assert len(doc) == 4
+        assert 'Chưa đủ 18 tuổi tại ngày khám' in doc[-1].get_text()
+        assert minor_values['full_name'] in doc[-1].get_text()
+        assert minor_values['full_name'].upper() not in ''.join(page.get_text() for page in doc[:-1])
+    assert ok(operator.get(m03))['progress']['records'] == 5
 
     duplicate_id = id_of(operator.post(fixture['contract'] + '/groups', json={
         'exam_date': fixture['today'], 'doctor_id': doctor}))
