@@ -144,3 +144,52 @@ def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server
         expect(page.locator('[data-form="clinical"] button.btn')).to_be_disabled()
         assert not errors
         browser.close()
+
+
+def test_mobile_allergy_warning_scrolls_to_end():
+    allergy = ('Thuốc thử: phát ban; ' * 20)[:300]
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=os.getenv('CHROMIUM_PATH', '/usr/bin/chromium'),
+            headless=True,
+            args=['--no-sandbox', '--disable-dev-shm-usage'],
+        )
+        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        page.set_content("""
+            <div class="doctor-layout"><div class="doctor-record">
+              <div class="doctor-sticky"><div class="doctor-patient">
+                <div class="allergy-warning" tabindex="0" aria-label="Dị ứng thuốc">
+                  <b>DỊ ỨNG:</b> <span></span>
+                </div>
+              </div></div>
+            </div></div>
+        """)
+        page.add_style_tag(path=Path(__file__).resolve().parents[1] / 'app/static/styles.css')
+        warning = page.locator('.doctor-sticky .allergy-warning')
+        text = warning.locator('span')
+        text.evaluate('(el, value) => { el.textContent = value; }', allergy)
+        expect(text).to_have_text(allergy)
+        expect(warning).to_have_css('overflow-y', 'auto')
+        expect(warning).to_have_css('-webkit-line-clamp', 'none')
+        visible, scrollable, full = warning.evaluate("""el => {
+            const full = el.cloneNode(true);
+            full.style.maxHeight = 'none';
+            el.after(full);
+            const heights = [el.clientHeight, el.scrollHeight, full.clientHeight];
+            full.remove();
+            return heights;
+        }""")
+        assert scrollable > visible
+        assert scrollable == full
+        warning.press('End')
+        page.wait_for_function("""() => {
+            const el = document.querySelector('.doctor-sticky .allergy-warning');
+            return Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1;
+        }""")
+        no_horizontal_scroll(page)
+        browser.close()
+
+
+def test_stylesheet_braces_are_balanced():
+    css = (Path(__file__).resolve().parents[1] / 'app/static/styles.css').read_text(encoding='utf-8')
+    assert css.count('{') == css.count('}')
