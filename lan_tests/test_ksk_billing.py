@@ -17,6 +17,7 @@ import pytest
 from app import database, main
 from tests.ksk_billing_cases import check_empty_migration, check_settlement_and_payments, hand_over, prepare_bill, transfer
 from tests.ksk_cases import ok
+from .pr_ui_evidence import capture_pr_ui
 from .browser_helpers import go, no_horizontal_scroll, send, settle
 from .conftest import IDS, PASSWORDS, client_for, db
 from .test_ksk import isolated_ksk_database as isolated_ksk_database, operator as operator
@@ -119,7 +120,7 @@ def test_ksk_billing_chromium(clients, operator, https_server, width):
         expected = os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR')
         if expected:
             assert browser.version.split('.')[0] == expected, browser.version
-        page = browser.new_page(viewport={'width': width, 'height': 900}, accept_downloads=True)
+        page = browser.new_page(viewport={'width': width, 'height': {1366: 768, 390: 844}[width]}, accept_downloads=True)
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('dialog', lambda dialog: dialog.accept())
         page.goto(origin)
@@ -138,7 +139,7 @@ def test_ksk_billing_chromium(clients, operator, https_server, width):
         records = page.locator('[data-ksk-billing-form=record]')
         records.get_by_label('Số tiền về (đồng)').fill('275000')
         records.get_by_label('Mã giao dịch').fill('CK-GIA-LAP-' + contract_id)
-        send(page, records.get_by_role('button', name='Ghi nhận tiền về'))
+        recorded = send(page, records.get_by_role('button', name='Ghi nhận tiền về'))
         expect(summary.filter(has_text='Còn phải thu')).to_contain_text('575.000 đ')
         expect(summary.filter(has_text='Đã thu')).to_contain_text('275.000 đ')
         expect(page.locator('[data-stock-table=ksk-billing-receipts]')).to_contain_text('275.000 đ')
@@ -168,5 +169,21 @@ def test_ksk_billing_chromium(clients, operator, https_server, width):
             page.locator('[data-stock-table=ksk-billing-receipts]').locator('..').evaluate('(node) => node.scrollLeft = 450')
         page.evaluate('window.scrollTo(0,0)')
         page.screenshot(path=evidence / f'k3b-phieu-huy-{width}.png', full_page=True)
+        # Simulate a client retry carrying its original key after a second
+        # operator voided the receipt.
+        retry = recorded.request.post_data_json
+        payload = {'amount': retry['amount'], 'transaction_code': retry['transaction_code']}
+        key = retry['request_key']
+        page.evaluate("({path, body, key}) => actionKeys.set('ksk-transfer:'+path+JSON.stringify(body), key)",
+                      {'path': path.removeprefix('/api'), 'body': payload, 'key': key})
+        records.get_by_label('Số tiền về (đồng)').fill(str(retry['amount']))
+        records.get_by_label('Mã giao dịch').fill(retry['transaction_code'])
+        with page.expect_response(lambda res: res.url.endswith('/receipts') and res.request.method == 'POST') as replay:
+            records.get_by_role('button', name='Ghi nhận tiền về').click()
+        assert replay.value.status == 409
+        expect(page.locator('#toast')).to_have_text('Phiếu chuyển khoản đã hủy')
+        expect(summary.filter(has_text='Còn phải thu')).to_contain_text('850.000 đ')
+        page.evaluate('window.scrollTo(0,0)')
+        capture_pr_ui(page, 'phieu-da-huy', browser_version=browser.version)
         browser.close()
     assert not errors, errors

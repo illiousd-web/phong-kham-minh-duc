@@ -1,7 +1,7 @@
 """C5: đo trước/sau cùng dữ liệu qua HTTPS và Chromium; không dùng dữ liệu thật."""
 import argparse
 import ast
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import platform
 import secrets
+import shutil
 import socket
 import ssl
 import statistics
@@ -125,22 +126,38 @@ class Memory:
 
 
 def measure(label, action, *, samples=20, prepare=lambda:None):
-    values=[];errors=[]
-    try:
-        prepare();action()  # Một lần làm nóng, không đưa vào mẫu.
-        for _ in range(samples):
-            prepare()  # Mở màn hình trước đó; không cộng hai thao tác vào một.
-            started=time.perf_counter();action();values.append(time.perf_counter()-started)
-    except Exception as error:
-        # Baseline có thể chậm/hỏng: ghi lại, không biến timeout thành mẫu đạt.
-        errors.append(type(error).__name__+': '+str(error)[:240])
-    result={'samples_seconds':values,'sample_count':len(values),'errors':errors,
-            'median_seconds':statistics.median(values) if values else None,
-            'p95_seconds':sorted(values)[math.ceil(.95*len(values))-1] if values else None,
-            'max_seconds':max(values) if values else None}
-    result['passed']=not errors and len(values)==samples and result['median_seconds']<=1.5 and result['p95_seconds']<=3
-    print(label+': '+json.dumps({k:v for k,v in result.items() if k!='samples_seconds'},ensure_ascii=False),flush=True)
-    return result
+    return measure_interleaved({'single': (label, action, prepare)}, samples=samples)['single']
+
+
+def measure_interleaved(operations, *, samples=20):
+    """Làm nóng từng bản, rồi đổi bản chạy trước sau mỗi cặp mẫu."""
+    results={key:{'samples_seconds':[],'errors':[]} for key in operations}
+    order=list(operations)
+    for round_index in range(samples+1):
+        keys=order if round_index % 2 == 0 else reversed(order)
+        for key in keys:
+            _, action, prepare=operations[key]
+            result=results[key]
+            if result['errors']:
+                continue
+            try:
+                prepare()
+                if round_index == 0:
+                    action()
+                else:
+                    started=time.perf_counter()
+                    action()
+                    result['samples_seconds'].append(time.perf_counter()-started)
+            except Exception as error:
+                result['errors'].append(type(error).__name__+': '+str(error)[:240])
+    for key,result in results.items():
+        values=result['samples_seconds']
+        result.update(sample_count=len(values),median_seconds=statistics.median(values) if values else None,
+                      p95_seconds=sorted(values)[math.ceil(.95*len(values))-1] if values else None,
+                      max_seconds=max(values) if values else None)
+        result['passed']=not result['errors'] and len(values)==samples and result['median_seconds']<=1.5 and result['p95_seconds']<=3
+        print(operations[key][0]+': '+json.dumps({k:v for k,v in result.items() if k!='samples_seconds'},ensure_ascii=False),flush=True)
+    return results
 
 
 def migrate_profile_schema(c):
@@ -261,18 +278,13 @@ def worker(args):
     args.output.write_text(json.dumps(result),encoding='utf-8')
 
 
-def run_profile(source, label, env, data, manifest, pg_pid, output):
-    from playwright.sync_api import sync_playwright,expect
-    import base64
-    from cryptography import x509
-    from cryptography.hazmat.primitives import serialization
+def run_profile(source, label, env, data, manifest, pg_pid, output, browser):
+    from playwright.sync_api import expect
     credentials=json.loads((data/'credentials.json').read_text(encoding='utf-8'))
     result={'screens':{},'source':str(source),'errors':[],'restored_exact':False,'passed':False}
     profile=data/label;profile.mkdir()
     log=(profile/'service.log').open('w',encoding='utf-8')
     app=subprocess.Popen([sys.executable,'-m','scripts.run_lan'],cwd=source,env=env,stdout=log,stderr=log)
-    cert=x509.load_pem_x509_certificate(Path(env['CLINIC_TLS_CERT']).read_bytes())
-    pin=base64.b64encode(hashlib.sha256(cert.public_key().public_bytes(serialization.Encoding.DER,serialization.PublicFormat.SubjectPublicKeyInfo)).digest()).decode()
     try:
         with Memory(app.pid,pg_pid) as memory:
             for _ in range(150):
@@ -281,69 +293,120 @@ def run_profile(source, label, env, data, manifest, pg_pid, output):
                     httpx.get(env['CLINIC_ORIGIN']+'/api/health',verify=ssl.create_default_context(cafile=str(data/'certs/ca.crt')),trust_env=False,timeout=1).raise_for_status();break
                 except (httpx.HTTPError,OSError):time.sleep(.1)
             else:raise RuntimeError('Dịch vụ kiểm thử chưa sẵn sàng')
-            with sync_playwright() as p:
-                browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None,headless=True,
-                    args=['--no-sandbox','--disable-dev-shm-usage','--ignore-certificate-errors-spki-list='+pin])
-                result['browser_version']=browser.version
-                pages={}
-                def settled(page):
-                    expect(page.locator('#workspace')).to_have_attribute('aria-busy','false')
-                    assert 'Không thể tải trang:' not in page.locator('#workspace').inner_text()
-                def go(page,where):
-                    page.locator(f'#navigation [data-page="{where}"]').click()
-                    expect(page.locator('#workspace')).to_have_attribute('data-page',where);settled(page)
-                for role,value in credentials.items():
-                    context=browser.new_context(accept_downloads=True,viewport={'width':1440,'height':1000})
-                    page=context.new_page();page.set_default_timeout(15000);pages[role]=page
+            result['browser_version']=browser.version
+            def settled(page):
+                expect(page.locator('#workspace')).to_have_attribute('aria-busy','false')
+                assert 'Không thể tải trang:' not in page.locator('#workspace').inner_text()
+
+            def go(page,where):
+                page.locator(f'#navigation [data-page="{where}"]').click()
+                expect(page.locator('#workspace')).to_have_attribute('data-page',where)
+                settled(page)
+
+            @contextmanager
+            def signed_in(role):
+                # Chỉ mở hai phiên của màn đang đo. Các hàng chờ khác không
+                # tiếp tục thăm dò khi lấy mẫu của ca này.
+                value=credentials[role]
+                context=browser.new_context(accept_downloads=True,viewport={'width':1440,'height':1000})
+                try:
+                    page=context.new_page()
+                    page.set_default_timeout(15000)
                     page.on('pageerror',lambda error:result['errors'].append(str(error)))
-                    page.goto(env['CLINIC_ORIGIN']);page.locator('[name="username"]').fill(value['username']);page.locator('[name="password"]').fill(value['password'])
-                    page.locator('[data-form="login"] button').click();wait_for_login(page)
-                    where={'technician':'lab'}.get(role,role)
-                    result['screens']['hang_cho_'+role]=measure('Hàng chờ '+role,lambda page=page,where=where:go(page,where))
-                # Ngoài khoảng đo: chứng minh tốc độ không đến từ việc cắt mất hàng chờ.
-                result['queue_coverage']={}
-                for role in ('technician','reception','doctor','nurse'):
-                    path='/orders' if role=='technician' else '/visits'
-                    rows=pages[role].evaluate("async path=>await api(path)",path)
-                    status='ordered' if role=='technician' else None
-                    ids=[row['id'] for row in rows if row['status']==status or (status is None and row['status'] not in ('completed','cancelled'))]
-                    expected=manifest['active_visits']*(4 if role=='technician' else 1)
-                    key='lab' if role=='technician' else role
-                    badge=pages[role].evaluate("async key=>(await api('/queue-counts'))[key]",key)
-                    result['queue_coverage'][role]={'actual':len(ids),'badge':badge,'expected':expected,'unique':len(set(ids))==len(ids)}
-                    if label=='after' and (len(ids)!=expected or badge!=expected or len(set(ids))!=len(ids)):
-                        result['errors'].append('Hàng chờ '+role+' thiếu hoặc trùng việc')
-                doctor=pages['doctor'];visit=manifest['doctor_visit']
-                def clinical():
-                    doctor.locator(f'[data-action="pick"][data-kind="visit"][data-id="{visit}"]').click();settled(doctor)
-                    expect(doctor.locator('[data-form="clinical"] [name="diagnosis"]')).to_have_value('Chẩn đoán giả lập C5')
-                result['screens']['phieu_kham']=measure('Mở phiếu khám',clinical,prepare=lambda:go(doctor,'doctor'))
-                reception=pages['reception']
-                def patient_search():
-                    go(reception,'reception');reception.locator('#search-patients').fill(manifest['patient_query'])
-                    with reception.expect_response(lambda r:'/api/patients?' in r.url):reception.locator('[data-form="patient-search"] button.btn').click()
-                    settled(reception);expect(reception.locator('#workspace')).to_contain_text(manifest['patient_query'])
-                result['screens']['tim_benh_nhan']=measure('Tìm bệnh nhân',patient_search)
-                manager=pages['manager'];today=datetime.fromisoformat(manifest['today']);end=today.replace(day=1)-timedelta(days=1);begin=end.replace(day=1)
-                def month():
-                    go(manager,'manager');manager.get_by_role('tab',name='Lượt khám',exact=True).click();settled(manager)
-                    manager.locator('[name="vs_from"]').fill(begin.strftime('%d/%m/%Y'));manager.locator('[name="vs_to"]').fill(end.strftime('%d/%m/%Y'))
-                    manager.locator('[name="vs_q"]').fill('');manager.locator('[name="vs_money"]').select_option('')
-                    with manager.expect_response(lambda r:'/api/manager/visits?' in r.url) as response:
-                        manager.locator('[data-form="mgr-visit-search"] button').click()
-                    assert response.value.status==200 and response.value.json()['total']>0;settled(manager)
-                result['screens']['tra_cuu_thang']=measure('Tra cứu lượt khám trọn tháng',month)
-                def pdf():
-                    with doctor.expect_download() as download:doctor.locator('[data-form="clinical"] [data-kind="visit"][data-format="pdf"]').click()
-                    path=profile/'phieu-kham.pdf';download.value.save_as(str(path))
-                    import pymupdf
-                    with pymupdf.open(path) as doc:assert len(doc)>0 and 'Chẩn đoán giả lập C5' in ''.join(p.get_text() for p in doc)
-                def prepare_pdf():
-                    go(doctor,'doctor');clinical()
-                result['screens']['in_pdf']=measure('In PDF phiếu khám',pdf,prepare=prepare_pdf)
-                browser.close()
+                    page.goto(env['CLINIC_ORIGIN'])
+                    page.locator('[name="username"]').fill(value['username'])
+                    page.locator('[name="password"]').fill(value['password'])
+                    page.locator('[data-form="login"] button').click()
+                    wait_for_login(page)
+                    yield page
+                finally:
+                    context.close()
+
+            result['queue_coverage']={}
+
+            @contextmanager
+            def queue_operation(role):
+                key='lab' if role=='technician' else role
+                with signed_in(role) as page:
+                    # Ngoài khoảng đo: tốc độ không được đến từ việc cắt hàng chờ.
+                    if role in ('technician','reception','doctor','nurse'):
+                        path='/orders' if role=='technician' else '/visits'
+                        rows=page.evaluate("async path=>await api(path)",path)
+                        ids=[row['id'] for row in rows if row['status']=='ordered'] if role=='technician' else [
+                            row['id'] for row in rows if row['status'] not in ('completed','cancelled')]
+                        expected=manifest['active_visits']*(4 if role=='technician' else 1)
+                        badge=page.evaluate("async key=>(await api('/queue-counts'))[key]",key)
+                        unique=len(set(ids))==len(ids)
+                        result['queue_coverage'][role]={'actual':len(ids),'badge':badge,'expected':expected,'unique':unique}
+                        if label=='after' and (len(ids)!=expected or badge!=expected or not unique):
+                            result['errors'].append('Hàng chờ '+role+' thiếu hoặc trùng việc')
+                    yield 'Hàng chờ '+role,lambda:go(page,key),lambda:None
+
+            @contextmanager
+            def clinical_operation(printing=False):
+                with signed_in('doctor') as doctor:
+                    visit=manifest['doctor_visit']
+                    def clinical():
+                        doctor.locator(f'[data-action="pick"][data-kind="visit"][data-id="{visit}"]').click()
+                        settled(doctor)
+                        expect(doctor.locator('[data-form="clinical"] [name="diagnosis"]')).to_have_value('Chẩn đoán giả lập C5')
+
+                    def pdf():
+                        with doctor.expect_download() as download:
+                            doctor.locator('[data-form="clinical"] [data-kind="visit"][data-format="pdf"]').click()
+                        path=profile/'phieu-kham.pdf'
+                        download.value.save_as(str(path))
+                        import pymupdf
+                        with pymupdf.open(path) as doc:
+                            assert len(doc)>0 and 'Chẩn đoán giả lập C5' in ''.join(p.get_text() for p in doc)
+
+                    def prepare_pdf():
+                        go(doctor,'doctor')
+                        clinical()
+
+                    if printing:
+                        yield 'In PDF phiếu khám',pdf,prepare_pdf
+                    else:
+                        yield 'Mở phiếu khám',clinical,lambda:go(doctor,'doctor')
+
+            @contextmanager
+            def patient_search_operation():
+                with signed_in('reception') as page:
+                    def patient_search():
+                        go(page,'reception')
+                        page.locator('#search-patients').fill(manifest['patient_query'])
+                        with page.expect_response(lambda r:'/api/patients?' in r.url):
+                            page.locator('[data-form="patient-search"] button.btn').click()
+                        settled(page)
+                        expect(page.locator('#workspace')).to_contain_text(manifest['patient_query'])
+                    yield 'Tìm bệnh nhân',patient_search,lambda:None
+
+            @contextmanager
+            def month_operation():
+                with signed_in('manager') as page:
+                    today=datetime.fromisoformat(manifest['today'])
+                    end=today.replace(day=1)-timedelta(days=1)
+                    begin=end.replace(day=1)
+                    def month():
+                        go(page,'manager')
+                        page.get_by_role('tab',name='Lượt khám',exact=True).click()
+                        settled(page)
+                        page.locator('[name="vs_from"]').fill(begin.strftime('%d/%m/%Y'))
+                        page.locator('[name="vs_to"]').fill(end.strftime('%d/%m/%Y'))
+                        page.locator('[name="vs_q"]').fill('')
+                        page.locator('[name="vs_money"]').select_option('')
+                        with page.expect_response(lambda r:'/api/manager/visits?' in r.url) as response:
+                            page.locator('[data-form="mgr-visit-search"] button').click()
+                        assert response.value.status==200 and response.value.json()['total']>0
+                        settled(page)
+                    yield 'Tra cứu lượt khám trọn tháng',month,lambda:None
+
+            operations={'hang_cho_'+role:lambda role=role:queue_operation(role) for role in credentials}
+            operations.update(phieu_kham=clinical_operation,tim_benh_nhan=patient_search_operation,
+                              tra_cuu_thang=month_operation,in_pdf=lambda:clinical_operation(printing=True))
+            result['screens']=yield operations
             # Đóng phiên đo và dừng app giả lập trước khi chụp trạng thái nguồn.
-            # Request GET cũ có thể còn ghi last_seen/nhật ký sau browser.close;
+            # Request GET cũ có thể còn ghi last_seen/nhật ký sau khi đóng context;
             # không so snapshot trước request với backup sau request rồi báo sai.
             app.terminate()
             try:app.wait(timeout=15)
@@ -354,6 +417,7 @@ def run_profile(source, label, env, data, manifest, pg_pid, output):
                 if not remaining:break
                 time.sleep(.05)
             else:raise RuntimeError('Phiên dịch vụ giả lập chưa đóng, chưa đo backup')
+            yield  # Dừng cả hai dịch vụ duyệt màn trước khi đo backup từng bản.
             before=database_state(env['CLINIC_DATABASE_URL']);attachments=files_state(data/'attachments')
             cmd=[sys.executable,str(ROOT/'scripts/do_hieu_nang.py'),'--source',str(source),'--workspace',str(profile)]
             subprocess.run(cmd+['--worker','backup','--output',str(profile/'backup.json')],env=env,check=True,timeout=960)
@@ -424,73 +488,129 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
             'baseline_ref':args.baseline_ref,'dataset':manifest,'profiles':{}}
     print('C5 môi trường: '+json.dumps(report['environment'],ensure_ascii=False),flush=True)
     print('C5 dữ liệu: '+json.dumps(manifest,ensure_ascii=False),flush=True)
+    cloned=[]
     try:
         since=datetime.now(timezone(timedelta(hours=7))).replace(hour=0,minute=0,second=0,microsecond=0).astimezone(timezone.utc).isoformat(timespec='seconds')
         report['query_probes']=query_probes(url,since,args.output.parent/'query-probes.json')
-        for label,source in [('before',baseline),('after',ROOT)]:
-            if label == 'after':
-                # M0 migration is deliberately applied only AFTER the old-code profile.
-                # Same populated C5 database, no regenerated or reduced dataset.
-                from app.m6_migration import TABLES
-                from app.m5_migration import TABLES as M5_TABLES, FRAMEWORK
-                from app.d0_migration import TABLES as D0_TABLES
-                from app.d0_source_migration import TABLES as SOURCE_TABLES
-                from app.d0_sources import SOURCES
-                from app.database import PGConnection, record_factory
-                old_state = database_state(url)
-                with psycopg.connect(url, row_factory=record_factory) as con:
-                    legacy_result_count = con.execute("SELECT COUNT(*) FROM orders WHERE result_text<>''").fetchone()[0]
-                    started = time.perf_counter()
-                    migrate_profile_schema(PGConnection(con))
-                    migration_seconds = time.perf_counter() - started
-                    assert con.execute('SELECT COUNT(*) FROM patients WHERE allergies IS NOT NULL').fetchone()[0] == 0
-                new_state = database_state(url)
-                expected_state = {**old_state, 'tables': dict(old_state['tables'])}
-                expected_state['tables']['schema_migrations'] += 21  # versions 5–17 and 19–26; 18 is reserved
-                expected_state['tables']['clinic_profile'] = 1
-                expected_state['tables']['user_signatures'] = 0
-                expected_state['tables']['document_signatures'] = 0
-                expected_state['tables'].update(stock_receipts=0, stock_issues=0, stock_document_sequences=0)
-                expected_state['tables'].update({name: 0 for name in TABLES+M5_TABLES+D0_TABLES+SOURCE_TABLES})
-                expected_state['tables']['lab_tests'] = sum(len(v) for v in FRAMEWORK.values())
-                expected_state['tables']['audit_log'] += 7  # D0 plus one TT18 source-seed audit
-                expected_state['tables']['catalog_imports'] = 7
-                expected_state['tables']['controlled_substances'] = 122
-                expected_state['tables']['controlled_substance_aliases'] = 202  # exact two SHA-pinned TT18 files
-                expected_state['tables']['order_result_versions'] = legacy_result_count
-                for kind,spec in SOURCES.items():expected_state['tables'][kind]=spec[1]
-                expected_state['tables']['tech_catalog_pl01']=19438
-                expected_state['tables']['tech_pl02_links']=8252 # exact fragments in the SHA-256-pinned public PL02
-                expected_state['tables']['patient_catalog'] = 3411
-                expected_state['tables'].update(imaging_templates=28, imaging_reports=0, imaging_images=0,
-                                                visit_settlements=0, visit_settlement_reopens=0,
-                                                legacy_completed_visits=manifest['counts']['visits']-manifest['active_visits'])
-                from app.ksk_migration import TABLES as KSK_TABLES
-                from app.ksk_mau03_migration import TABLES as MAU03_TABLES
-                from app.ksk_k3a_migration import TABLES as K3A_TABLES
-                from app.ksk_billing_migration import TABLES as BILLING_TABLES
-                expected_state['tables'].update(dict.fromkeys(KSK_TABLES + MAU03_TABLES + K3A_TABLES + BILLING_TABLES, 0))
-                expected_state['tables']['ksk_m03_settings'] = 1
-                assert new_state == expected_state, 'Migration M0 làm đổi dữ liệu C5'
-                report['m0_migration'] = {'seconds': migration_seconds, 'preserved': True,
-                    'visits': new_state['tables']['visits'], 'patients': new_state['tables']['patients']}
-            print('C5 profile: '+label,flush=True)
-            report['profiles'][label]=run_profile(source,label,env,data,manifest,pg_pid,args.output.parent/(label+'.json'))
-            value=report['profiles'][label]
-            print('C5 '+label+' tổng kết: '+json.dumps({k:value[k] for k in
-                  ('backup_seconds','verify_seconds','backup_verify_seconds','restore_seconds','service_peak_mb','postgres_peak_mb','backup_verified','restored_exact','queue_coverage','passed')
-                  if k in value},ensure_ascii=False),flush=True)
-            args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+        from app.m6_migration import TABLES
+        from app.m5_migration import TABLES as M5_TABLES, FRAMEWORK
+        from app.d0_migration import TABLES as D0_TABLES
+        from app.d0_source_migration import TABLES as SOURCE_TABLES
+        from app.d0_sources import SOURCES
+        from app.database import PGConnection, record_factory
+        old_state = database_state(url)
+        with psycopg.connect(url, row_factory=record_factory) as con:
+            legacy_result_count = con.execute("SELECT COUNT(*) FROM orders WHERE result_text<>''").fetchone()[0]
+            started = time.perf_counter()
+            migrate_profile_schema(PGConnection(con))
+            migration_seconds = time.perf_counter() - started
+            assert con.execute('SELECT COUNT(*) FROM patients WHERE allergies IS NOT NULL').fetchone()[0] == 0
+        new_state = database_state(url)
+        expected_state = {**old_state, 'tables': dict(old_state['tables'])}
+        expected_state['tables']['schema_migrations'] += 21  # versions 5–17 and 19–26; 18 is reserved
+        expected_state['tables']['clinic_profile'] = 1
+        expected_state['tables']['user_signatures'] = 0
+        expected_state['tables']['document_signatures'] = 0
+        expected_state['tables'].update(stock_receipts=0, stock_issues=0, stock_document_sequences=0)
+        expected_state['tables'].update({name: 0 for name in TABLES+M5_TABLES+D0_TABLES+SOURCE_TABLES})
+        expected_state['tables']['lab_tests'] = sum(len(v) for v in FRAMEWORK.values())
+        expected_state['tables']['audit_log'] += 7  # D0 plus one TT18 source-seed audit
+        expected_state['tables']['catalog_imports'] = 7
+        expected_state['tables']['controlled_substances'] = 122
+        expected_state['tables']['controlled_substance_aliases'] = 202  # exact two SHA-pinned TT18 files
+        expected_state['tables']['order_result_versions'] = legacy_result_count
+        for kind,spec in SOURCES.items():expected_state['tables'][kind]=spec[1]
+        expected_state['tables']['tech_catalog_pl01']=19438
+        expected_state['tables']['tech_pl02_links']=8252 # exact fragments in the SHA-256-pinned public PL02
+        expected_state['tables']['patient_catalog'] = 3411
+        expected_state['tables'].update(imaging_templates=28, imaging_reports=0, imaging_images=0,
+                                        visit_settlements=0, visit_settlement_reopens=0,
+                                        legacy_completed_visits=manifest['counts']['visits']-manifest['active_visits'])
+        from app.ksk_migration import TABLES as KSK_TABLES
+        from app.ksk_mau03_migration import TABLES as MAU03_TABLES
+        from app.ksk_k3a_migration import TABLES as K3A_TABLES
+        from app.ksk_billing_migration import TABLES as BILLING_TABLES
+        expected_state['tables'].update(dict.fromkeys(KSK_TABLES + MAU03_TABLES + K3A_TABLES + BILLING_TABLES, 0))
+        expected_state['tables']['ksk_m03_settings'] = 1
+        assert new_state == expected_state, 'Migration M0 làm đổi dữ liệu C5'
+        report['m0_migration'] = {'seconds': migration_seconds, 'preserved': True,
+            'visits': new_state['tables']['visits'], 'patients': new_state['tables']['patients']}
+        from playwright.sync_api import sync_playwright
+        import base64
+        from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
+
+        cert=x509.load_pem_x509_certificate(Path(env['CLINIC_TLS_CERT']).read_bytes())
+        pin=base64.b64encode(hashlib.sha256(cert.public_key().public_bytes(
+            serialization.Encoding.DER,serialization.PublicFormat.SubjectPublicKeyInfo)).digest()).decode()
+        with sync_playwright() as p, ExitStack() as stack:
+            browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None,headless=True,
+                args=['--no-sandbox','--disable-dev-shm-usage','--ignore-certificate-errors-spki-list='+pin])
+            stack.callback(browser.close)
+            profiles={}
+            operations={}
+            for label,source in [('before',baseline),('after',ROOT)]:
+                profile_name=name+'_'+label
+                with psycopg.connect(source_url,autocommit=True) as c:
+                    c.execute(sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(profile_name),sql.Identifier(name)))
+                cloned.append(profile_name)
+                profile_data=temporary/profile_name
+                shutil.copytree(data,profile_data)
+                profile_env={**env,'CLINIC_DATABASE_URL':urlunsplit(urlsplit(url)._replace(path='/'+profile_name)),
+                             'CLINIC_DATA_DIR':str(profile_data),'CLINIC_UPLOAD_DIR':str(profile_data/'attachments'),
+                             'CLINIC_ORIGIN':f'https://127.0.0.1:{free_port()}'}
+                profiles[label]=run_profile(source,label,profile_env,profile_data,manifest,pg_pid,
+                                            args.output.parent/(label+'.json'),browser)
+                stack.callback(profiles[label].close)
+                operations[label]=next(profiles[label])
+            assert operations['before'].keys()==operations['after'].keys(), 'Các màn đo trước và sau khác nhau'
+            screens={label:{} for label in profiles}
+            labels={}
+            for key in operations['before']:
+                with ExitStack() as pair_stack:
+                    pair={}
+                    for label,profile_operations in operations.items():
+                        title,action,prepare=pair_stack.enter_context(profile_operations[key]())
+                        labels[key]=title
+                        pair[label]=(f'{label} | {title}',action,prepare)
+                    paired=measure_interleaved(pair)
+                for label in profiles:
+                    screens[label][key]=paired[label]
+            for label,profile in profiles.items():
+                profile.send(screens[label])
+            for label,profile in profiles.items():
+                try:
+                    next(profile)
+                    raise AssertionError('Profile C5 chưa hoàn tất')
+                except StopIteration as completed:
+                    report['profiles'][label]=completed.value
+                value=report['profiles'][label]
+                print('C5 '+label+' tổng kết: '+json.dumps({k:value[k] for k in
+                      ('backup_seconds','verify_seconds','backup_verify_seconds','restore_seconds','service_peak_mb','postgres_peak_mb','backup_verified','restored_exact','queue_coverage','passed')
+                      if k in value},ensure_ascii=False),flush=True)
+                args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+
+        rows=['| Thao tác | Base (giây) | Head (giây) |', '| --- | ---: | ---: |']
+        for key,before in screens['before'].items():
+            after=screens['after'][key]
+            left,right=(row['median_seconds'] for row in (before,after))
+            rows.append(f"| {labels[key]} | {left if left is None else round(left,3)} | {right if right is None else round(right,3)} |")
+        table='\n'.join(rows)+'\n'
+        (args.output.parent/'median.md').write_text(table,encoding='utf-8')
+        if os.getenv('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as out:
+                out.write(f'## C5 · Base `{args.baseline_ref}`\n\n'+table)
         return 0 if report['profiles']['after']['passed'] else 1
     finally:
         with psycopg.connect(source_url,autocommit=True) as c:
-            c.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
+            for database_name in [*cloned,name]:
+                c.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(database_name)))
 
 
 def main():
     parser=argparse.ArgumentParser(description='Đo C5 trên PostgreSQL giả lập mới, HTTPS và Chromium')
     parser.add_argument('--output',type=Path,required=True)
-    parser.add_argument('--baseline-ref',default='2fd1e9c9f811cd0d62f689ef7b18355c3f738113')
+    parser.add_argument('--baseline-ref')
     parser.add_argument('--pg-bin',type=Path)
     parser.add_argument('--pg-pid',type=int)
     parser.add_argument('--worker',choices=['backup','restore'])
@@ -498,6 +618,7 @@ def main():
     parser.add_argument('--workspace',type=Path)
     args=parser.parse_args()
     if args.worker:worker(args);return 0
+    if not args.baseline_ref:parser.error('--baseline-ref phải là mốc base cần so sánh')
     limits=windows_limits()
     with tempfile.TemporaryDirectory(prefix='minhduc-c5-') as temporary:
         root=Path(temporary)

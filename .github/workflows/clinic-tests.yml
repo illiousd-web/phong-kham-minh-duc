@@ -758,6 +758,8 @@ jobs:
       - name: Recover the real MinhDuc service startup mode after abrupt PowerShell termination
         run: .\.github\scripts\Test-ServiceStartModeRecovery.ps1
       - name: C5 — two-year performance on disposable PostgreSQL, 2 logical CPUs and 8 GiB job
+        env:
+          C5_BASELINE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           $py = 'C:\MinhDuc\.venv\Scripts\python.exe'
           & $py -m pip install -r requirements-test.lock
@@ -771,7 +773,7 @@ jobs:
           $pgServices | Stop-Service -Force
           try {
             $result = Join-Path $env:GITHUB_WORKSPACE 'test_evidence\c5\windows.json'
-            & $py -m scripts.do_hieu_nang --pg-bin 'C:\Program Files\PostgreSQL\17\bin' --baseline-ref 2fd1e9c9f811cd0d62f689ef7b18355c3f738113 --output $result
+            & $py -m scripts.do_hieu_nang --pg-bin 'C:\Program Files\PostgreSQL\17\bin' --baseline-ref $env:C5_BASELINE_REF --output $result
             if ($LASTEXITCODE) { throw "C5 performance failed: $LASTEXITCODE; see test_evidence/c5" }
           } finally {
             $pgServices | Start-Service

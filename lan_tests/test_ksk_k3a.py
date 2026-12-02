@@ -13,7 +13,8 @@ import pytest
 
 from app import database
 from tests.ksk_k3a_cases import EVIDENCE, check_k3a_migration, check_operations, decode_qr, prepare
-from .browser_helpers import no_horizontal_scroll
+from .browser_helpers import go, no_horizontal_scroll
+from .pr_ui_evidence import capture_pr_ui
 from .conftest import IDS, PASSWORDS, db
 from .test_ksk import isolated_ksk_database as isolated_ksk_database, operator as operator
 from .test_tls_chrome_compat import https_server as https_server
@@ -42,7 +43,7 @@ def test_ksk_k3a_migration_postgres(monkeypatch):
 def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
     web, account = operator
     fixture, _, _, members = prepare({**clients, 'ksk': web}, db, IDS['doctor'], IDS['doctor2'], PASSWORDS['doctor2'],
-                                     number=3, signed=1)
+                                     number=3, signed=2)
     origin, certdir = https_server
     cert = x509.load_pem_x509_certificate((certdir / 'server.crt').read_bytes())
     spki = cert.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -55,7 +56,7 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
         expected = os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR')
         if expected:
             assert browser.version.split('.')[0] == expected, browser.version
-        page = browser.new_page(accept_downloads=True, viewport={'width': width, 'height': 900})
+        page = browser.new_page(accept_downloads=True, viewport={'width': width, 'height': {1366: 768, 390: 844}[width]})
         page.on('pageerror', lambda exc: errors.append(str(exc)))
         page.goto(origin)
         page.locator('[name=username]').fill(account['username'])
@@ -88,8 +89,26 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
         capture('in-hang-loat')
         for kind, filename in [('guide', 'phieu-chi-dan'), ('paper','mau-03-ghi-tay'), ('results','ket-qua-mau-03')]:
             form.locator('[name=kind]').select_option(kind)
-            with page.expect_download() as pending:
-                form.get_by_role('button', name='Tải PDF').click()
+            button = form.get_by_role('button', name='Tải PDF')
+            if kind == 'guide':
+                print_requests = []
+                page.route('**/print', lambda route: print_requests.append(route))
+                with page.expect_request(lambda request: request.url.endswith('/print')):
+                    button.click()
+                expect(button).to_be_disabled()
+                box = button.bounding_box()
+                page.mouse.click(box['x'] + box['width']/2, box['y'] + box['height']/2)
+                expect(button).to_be_disabled()
+                assert len(print_requests) == 1
+                capture_pr_ui(page, 'in-hang-loat', browser_version=browser.version)
+                with page.expect_download() as pending:
+                    print_requests[0].continue_()
+                expect(button).to_be_enabled()
+                assert len(print_requests) == 1
+                page.unroute('**/print')
+            else:
+                with page.expect_download() as pending:
+                    button.click()
             assert pending.value.suggested_filename == f"KSK-doan-{fixture['group_id']}-{filename}.pdf"
             with pymupdf.open(pending.value.path(), filetype='pdf') as pdf:
                 assert members[0]['full_name'].casefold() in pdf[0].get_text().casefold()
@@ -102,6 +121,7 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
 
         page.get_by_role('button', name='Báo cáo doanh nghiệp', exact=True).click()
         expect(page.get_by_label('Kèm danh sách từng người (theo thỏa thuận hợp đồng)')).not_to_be_checked()
+        capture_pr_ui(page, 'bao-cao-doanh-nghiep', browser_version=browser.version)
         with page.expect_download() as pending:
             page.get_by_role('button', name='Tải PDF', exact=True).click()
         assert pending.value.suggested_filename == f"Bao-cao-KSK-doan-{fixture['group_id']}.pdf"
@@ -117,9 +137,16 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
         form.get_by_label('Hình thức').select_option('company')
         form.get_by_label('Người nhận').fill('Đầu mối công ty giả lập')
         form.get_by_label('Ghi chú').fill('Đã đối chiếu hồ sơ giấy')
+        form.get_by_label('Người đã đánh dấu').check()
+        form.get_by_role('checkbox', name='Chọn ' + members[0]['full_name'], exact=True).check()
         capture('tra-ket-qua')
         form.get_by_role('button', name='Ghi nhận đã trả').click()
-        expect(page.locator('.k3a-message')).to_contain_text('Đã ghi nhận 1 người')
+        message = page.locator('.k3a-message')
+        expect(message).to_contain_text('Đã ghi nhận 1 người')
+        expect(message).to_contain_text('Còn 1 hồ sơ chưa trả.')
+        expect(page.get_by_text('1 hồ sơ đã ký đang chờ trả.', exact=True)).to_be_visible()
+        page.evaluate('window.scrollTo(0,0)')
+        capture_pr_ui(page, 'tra-ket-qua', browser_version=browser.version)
 
         page.locator('[data-k3a=back]').click()
         page.locator('[data-mau03-group]').click()
@@ -129,6 +156,21 @@ def test_ksk_k3a_chromium(https_server, clients, operator, width, tmp_path):
             scan.press('Enter')
         assert scanned.value.status == 200, scanned.value.text()
         assert scanned.value.json()['member_id'] == members[0]['id']
+        audit = browser.new_page(viewport=page.viewport_size)
+        audit.on('pageerror', lambda exc: errors.append(str(exc)))
+        audit.goto(origin)
+        audit.locator('[name=username]').fill('test_admin')
+        audit.locator('[name=password]').fill(PASSWORDS['admin'])
+        audit.locator('[data-form=login] button').click()
+        go(audit, 'admin')
+        audit.get_by_role('tab', name='Nhật ký').click()
+        entry = audit.get_by_role('row').filter(has_text='Ghi nhận trả kết quả khám đoàn')
+        expect(entry).to_contain_text('Người nhận: Đầu mối công ty giả lập')
+        expect(entry).to_contain_text('Ghi chú: Đã đối chiếu hồ sơ giấy')
+        entry.get_by_text('Ghi chú: Đã đối chiếu hồ sơ giấy', exact=False).evaluate(
+            "node => node.scrollIntoView({block: 'center', inline: 'nearest'})")
+        expect(audit.locator('#toast')).to_be_hidden()
+        capture_pr_ui(audit, 'nhat-ky', browser_version=browser.version)
         browser.close()
     assert not errors, errors
 

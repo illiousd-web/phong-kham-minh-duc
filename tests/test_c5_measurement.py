@@ -47,3 +47,16 @@ def test_loi_manifest_duoc_ghi_la_khong_dat_khong_co_so_khoi_phuc(tmp_path,monke
     assert not result['backup_verified'] and result['verified_files']==0
     assert result['verification_error']=='ValueError: Backup manifest mismatch'
     assert 'restore_seconds' not in result
+
+
+def test_c5_lam_nong_va_doi_luot_truoc_sau(monkeypatch):
+    from scripts.do_hieu_nang import measure_interleaved
+    calls = []
+    ticks = iter(range(8))
+    monkeypatch.setattr('scripts.do_hieu_nang.time.perf_counter', lambda: next(ticks))
+    results = measure_interleaved({
+        'before': ('Base', lambda: calls.append('base'), lambda: None),
+        'after': ('Head', lambda: calls.append('head'), lambda: None),
+    }, samples=2)
+    assert calls == ['base', 'head', 'head', 'base', 'base', 'head']
+    assert all(result['samples_seconds'] == [1, 1] and result['passed'] for result in results.values())

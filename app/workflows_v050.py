@@ -1,10 +1,11 @@
 """v0.5 routes for billing, returns, controlled custody, care and immutable history."""
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from .work_queues import approval_predicate,history_limit
 from fastapi import Depends,HTTPException
 from pydantic import BaseModel,Field
 from .domain import ensure_open,authorize_order,invoice,revision
 from .financial_state import ensure_financial_open
+from .labels import VN_TZ
 from .self_review import (CONTROLLED_RETURN_ITEMS, FinancialReview, audit_self_review,
                           mark_self_review, require_current_roles,
                           self_review_reason)
@@ -283,6 +284,19 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
     def controlled_ledger(u=Depends(principal)):
         require(u,'controlled_pharmacy','controlled_reviewer')
         with db() as c:return [dict(x) for x in c.execute('SELECT * FROM controlled_ledger ORDER BY id DESC LIMIT 200')]
+
+    @app.get('/api/nurse/completed-today')
+    def completed_care_today(u=Depends(principal)):
+        require(u, 'nurse')
+        midnight = datetime.fromisoformat(now()).astimezone(VN_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = midnight.astimezone(timezone.utc).isoformat(timespec='seconds')
+        end = (midnight + timedelta(days=1)).astimezone(timezone.utc).isoformat(timespec='seconds')
+        with db() as c:
+            count = c.execute('''SELECT COUNT(*) FROM visit_nurses a
+                WHERE a.nurse_id=? AND a.active=1 AND EXISTS (
+                    SELECT 1 FROM nursing_notes n WHERE n.visit_id=a.visit_id AND n.nurse_id=a.nurse_id
+                        AND n.created_at>=? AND n.created_at<?)''', (u['id'], start, end)).fetchone()[0]
+        return {'count': count}
 
     @app.get('/api/visits/{vid}/care')
     def care(vid:int,u=Depends(principal)):
