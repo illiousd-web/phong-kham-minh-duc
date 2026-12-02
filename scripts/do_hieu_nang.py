@@ -294,70 +294,117 @@ def run_profile(source, label, env, data, manifest, pg_pid, output, browser):
                 except (httpx.HTTPError,OSError):time.sleep(.1)
             else:raise RuntimeError('Dịch vụ kiểm thử chưa sẵn sàng')
             result['browser_version']=browser.version
-            operations={}
-            contexts=[]
-            pages={}
             def settled(page):
                 expect(page.locator('#workspace')).to_have_attribute('aria-busy','false')
                 assert 'Không thể tải trang:' not in page.locator('#workspace').inner_text()
+
             def go(page,where):
                 page.locator(f'#navigation [data-page="{where}"]').click()
-                expect(page.locator('#workspace')).to_have_attribute('data-page',where);settled(page)
-            for role,value in credentials.items():
+                expect(page.locator('#workspace')).to_have_attribute('data-page',where)
+                settled(page)
+
+            @contextmanager
+            def signed_in(role):
+                # Chỉ mở hai phiên của màn đang đo. Các hàng chờ khác không
+                # tiếp tục thăm dò khi lấy mẫu của ca này.
+                value=credentials[role]
                 context=browser.new_context(accept_downloads=True,viewport={'width':1440,'height':1000})
-                contexts.append(context)
-                page=context.new_page();page.set_default_timeout(15000);pages[role]=page
-                page.on('pageerror',lambda error:result['errors'].append(str(error)))
-                page.goto(env['CLINIC_ORIGIN']);page.locator('[name="username"]').fill(value['username']);page.locator('[name="password"]').fill(value['password'])
-                page.locator('[data-form="login"] button').click();wait_for_login(page)
-                where={'technician':'lab'}.get(role,role)
-                operations['hang_cho_'+role]=('Hàng chờ '+role,lambda page=page,where=where:go(page,where),lambda:None)
-            # Ngoài khoảng đo: chứng minh tốc độ không đến từ việc cắt mất hàng chờ.
-            result['queue_coverage']={}
-            for role in ('technician','reception','doctor','nurse'):
-                path='/orders' if role=='technician' else '/visits'
-                rows=pages[role].evaluate("async path=>await api(path)",path)
-                status='ordered' if role=='technician' else None
-                ids=[row['id'] for row in rows if row['status']==status or (status is None and row['status'] not in ('completed','cancelled'))]
-                expected=manifest['active_visits']*(4 if role=='technician' else 1)
-                key='lab' if role=='technician' else role
-                badge=pages[role].evaluate("async key=>(await api('/queue-counts'))[key]",key)
-                result['queue_coverage'][role]={'actual':len(ids),'badge':badge,'expected':expected,'unique':len(set(ids))==len(ids)}
-                if label=='after' and (len(ids)!=expected or badge!=expected or len(set(ids))!=len(ids)):
-                    result['errors'].append('Hàng chờ '+role+' thiếu hoặc trùng việc')
-            doctor=pages['doctor'];visit=manifest['doctor_visit']
-            def clinical():
-                doctor.locator(f'[data-action="pick"][data-kind="visit"][data-id="{visit}"]').click();settled(doctor)
-                expect(doctor.locator('[data-form="clinical"] [name="diagnosis"]')).to_have_value('Chẩn đoán giả lập C5')
-            operations['phieu_kham']=('Mở phiếu khám',clinical,lambda:go(doctor,'doctor'))
-            reception=pages['reception']
-            def patient_search():
-                go(reception,'reception');reception.locator('#search-patients').fill(manifest['patient_query'])
-                with reception.expect_response(lambda r:'/api/patients?' in r.url):reception.locator('[data-form="patient-search"] button.btn').click()
-                settled(reception);expect(reception.locator('#workspace')).to_contain_text(manifest['patient_query'])
-            operations['tim_benh_nhan']=('Tìm bệnh nhân',patient_search,lambda:None)
-            manager=pages['manager'];today=datetime.fromisoformat(manifest['today']);end=today.replace(day=1)-timedelta(days=1);begin=end.replace(day=1)
-            def month():
-                go(manager,'manager');manager.get_by_role('tab',name='Lượt khám',exact=True).click();settled(manager)
-                manager.locator('[name="vs_from"]').fill(begin.strftime('%d/%m/%Y'));manager.locator('[name="vs_to"]').fill(end.strftime('%d/%m/%Y'))
-                manager.locator('[name="vs_q"]').fill('');manager.locator('[name="vs_money"]').select_option('')
-                with manager.expect_response(lambda r:'/api/manager/visits?' in r.url) as response:
-                    manager.locator('[data-form="mgr-visit-search"] button').click()
-                assert response.value.status==200 and response.value.json()['total']>0;settled(manager)
-            operations['tra_cuu_thang']=('Tra cứu lượt khám trọn tháng',month,lambda:None)
-            def pdf():
-                with doctor.expect_download() as download:doctor.locator('[data-form="clinical"] [data-kind="visit"][data-format="pdf"]').click()
-                path=profile/'phieu-kham.pdf';download.value.save_as(str(path))
-                import pymupdf
-                with pymupdf.open(path) as doc:assert len(doc)>0 and 'Chẩn đoán giả lập C5' in ''.join(p.get_text() for p in doc)
-            def prepare_pdf():
-                go(doctor,'doctor');clinical()
-            operations['in_pdf']=('In PDF phiếu khám',pdf,prepare_pdf)
-            try:
-                result['screens']=yield operations
-            finally:
-                for context in contexts:
+                try:
+                    page=context.new_page()
+                    page.set_default_timeout(15000)
+                    page.on('pageerror',lambda error:result['errors'].append(str(error)))
+                    page.goto(env['CLINIC_ORIGIN'])
+                    page.locator('[name="username"]').fill(value['username'])
+                    page.locator('[name="password"]').fill(value['password'])
+                    page.locator('[data-form="login"] button').click()
+                    wait_for_login(page)
+                    yield page
+                finally:
                     context.close()
+
+            result['queue_coverage']={}
+
+            @contextmanager
+            def queue_operation(role):
+                key='lab' if role=='technician' else role
+                with signed_in(role) as page:
+                    # Ngoài khoảng đo: tốc độ không được đến từ việc cắt hàng chờ.
+                    if role in ('technician','reception','doctor','nurse'):
+                        path='/orders' if role=='technician' else '/visits'
+                        rows=page.evaluate("async path=>await api(path)",path)
+                        ids=[row['id'] for row in rows if row['status']=='ordered'] if role=='technician' else [
+                            row['id'] for row in rows if row['status'] not in ('completed','cancelled')]
+                        expected=manifest['active_visits']*(4 if role=='technician' else 1)
+                        badge=page.evaluate("async key=>(await api('/queue-counts'))[key]",key)
+                        unique=len(set(ids))==len(ids)
+                        result['queue_coverage'][role]={'actual':len(ids),'badge':badge,'expected':expected,'unique':unique}
+                        if label=='after' and (len(ids)!=expected or badge!=expected or not unique):
+                            result['errors'].append('Hàng chờ '+role+' thiếu hoặc trùng việc')
+                    yield 'Hàng chờ '+role,lambda:go(page,key),lambda:None
+
+            @contextmanager
+            def clinical_operation(printing=False):
+                with signed_in('doctor') as doctor:
+                    visit=manifest['doctor_visit']
+                    def clinical():
+                        doctor.locator(f'[data-action="pick"][data-kind="visit"][data-id="{visit}"]').click()
+                        settled(doctor)
+                        expect(doctor.locator('[data-form="clinical"] [name="diagnosis"]')).to_have_value('Chẩn đoán giả lập C5')
+
+                    def pdf():
+                        with doctor.expect_download() as download:
+                            doctor.locator('[data-form="clinical"] [data-kind="visit"][data-format="pdf"]').click()
+                        path=profile/'phieu-kham.pdf'
+                        download.value.save_as(str(path))
+                        import pymupdf
+                        with pymupdf.open(path) as doc:
+                            assert len(doc)>0 and 'Chẩn đoán giả lập C5' in ''.join(p.get_text() for p in doc)
+
+                    def prepare_pdf():
+                        go(doctor,'doctor')
+                        clinical()
+
+                    if printing:
+                        yield 'In PDF phiếu khám',pdf,prepare_pdf
+                    else:
+                        yield 'Mở phiếu khám',clinical,lambda:go(doctor,'doctor')
+
+            @contextmanager
+            def patient_search_operation():
+                with signed_in('reception') as page:
+                    def patient_search():
+                        go(page,'reception')
+                        page.locator('#search-patients').fill(manifest['patient_query'])
+                        with page.expect_response(lambda r:'/api/patients?' in r.url):
+                            page.locator('[data-form="patient-search"] button.btn').click()
+                        settled(page)
+                        expect(page.locator('#workspace')).to_contain_text(manifest['patient_query'])
+                    yield 'Tìm bệnh nhân',patient_search,lambda:None
+
+            @contextmanager
+            def month_operation():
+                with signed_in('manager') as page:
+                    today=datetime.fromisoformat(manifest['today'])
+                    end=today.replace(day=1)-timedelta(days=1)
+                    begin=end.replace(day=1)
+                    def month():
+                        go(page,'manager')
+                        page.get_by_role('tab',name='Lượt khám',exact=True).click()
+                        settled(page)
+                        page.locator('[name="vs_from"]').fill(begin.strftime('%d/%m/%Y'))
+                        page.locator('[name="vs_to"]').fill(end.strftime('%d/%m/%Y'))
+                        page.locator('[name="vs_q"]').fill('')
+                        page.locator('[name="vs_money"]').select_option('')
+                        with page.expect_response(lambda r:'/api/manager/visits?' in r.url) as response:
+                            page.locator('[data-form="mgr-visit-search"] button').click()
+                        assert response.value.status==200 and response.value.json()['total']>0
+                        settled(page)
+                    yield 'Tra cứu lượt khám trọn tháng',month,lambda:None
+
+            operations={'hang_cho_'+role:lambda role=role:queue_operation(role) for role in credentials}
+            operations.update(phieu_kham=clinical_operation,tim_benh_nhan=patient_search_operation,
+                              tra_cuu_thang=month_operation,in_pdf=lambda:clinical_operation(printing=True))
+            result['screens']=yield operations
             # Đóng phiên đo và dừng app giả lập trước khi chụp trạng thái nguồn.
             # Request GET cũ có thể còn ghi last_seen/nhật ký sau khi đóng context;
             # không so snapshot trước request với backup sau request rồi báo sai.
@@ -518,8 +565,15 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
                 operations[label]=next(profiles[label])
             assert operations['before'].keys()==operations['after'].keys(), 'Các màn đo trước và sau khác nhau'
             screens={label:{} for label in profiles}
+            labels={}
             for key in operations['before']:
-                paired=measure_interleaved({label:(f'{label} | '+ops[key][0],*ops[key][1:]) for label,ops in operations.items()})
+                with ExitStack() as pair_stack:
+                    pair={}
+                    for label,profile_operations in operations.items():
+                        title,action,prepare=pair_stack.enter_context(profile_operations[key]())
+                        labels[key]=title
+                        pair[label]=(f'{label} | {title}',action,prepare)
+                    paired=measure_interleaved(pair)
                 for label in profiles:
                     screens[label][key]=paired[label]
             for label,profile in profiles.items():
@@ -540,7 +594,7 @@ def benchmark(args,source_url,pg_pid,temporary,limits):
         for key,before in screens['before'].items():
             after=screens['after'][key]
             left,right=(row['median_seconds'] for row in (before,after))
-            rows.append(f"| {operations['before'][key][0]} | {left if left is None else round(left,3)} | {right if right is None else round(right,3)} |")
+            rows.append(f"| {labels[key]} | {left if left is None else round(left,3)} | {right if right is None else round(right,3)} |")
         table='\n'.join(rows)+'\n'
         (args.output.parent/'median.md').write_text(table,encoding='utf-8')
         if os.getenv('GITHUB_STEP_SUMMARY'):
