@@ -1010,6 +1010,8 @@ button + button {
 .tabs,
 .doctor-tabs,
 .r3-layout .doctor-tabs,
+.r3-exam-dock,
+.r3-rx-dock,
 .r4-tabs {
   gap: var(--s-2);
 }
