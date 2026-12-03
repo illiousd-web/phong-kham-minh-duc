@@ -371,6 +371,7 @@ class Day:
             t.locator('[data-form="result"] [name="result_text"]').fill(text)
             submit(t, 'result')
             d = self.ui('doctor')
+            pick(d, 'visit', v['id'])
             send(d, d.locator(f'[data-action="approve"][data-id="{oid}"]'))
         else:
             self.call('technician', 'PUT', f'/api/orders/{oid}/result', {'version': 0, 'result_text': text})
@@ -399,6 +400,7 @@ class Day:
         expect(review).to_contain_text('12,5')
         send(doctor, review.locator('[data-m5="approve"]'))
         self.audit('lab_approved', 'lab_report', rid, 'doctor')
+        pick(doctor, 'visit', v['id'])
         doctor.locator(f'[data-s2c-sign="lab_report"][data-id="{rid}"]').click()
         confirm = doctor.locator('.s2c-sign-dialog')
         confirm.locator('input').fill(PASSWORDS['doctor'])
@@ -428,6 +430,7 @@ class Day:
         editor.locator('[data-s2d-close]').click()
 
         doctor = self.ui('doctor')
+        pick(doctor, 'visit', v['id'])
         doctor.locator(f'[data-s2d-order="{oid}"]').click()
         dialog = doctor.locator('.s2d-dialog').first
         dialog.locator(f'[data-s2d-read="{rid}"]').click()
@@ -465,6 +468,7 @@ class Day:
     def settle_visit(self, v):
         cashier = self.ui('cashier')
         vid = v['id']
+        pick(cashier, 'cash-settlement', vid)
         button = cashier.locator(f'[data-s2e-settlement="settle"][data-visit="{vid}"]')
         done = send(cashier, button, 'Đã kết thúc tài chính').json()
         assert done['kind'] == 'du_thu'
