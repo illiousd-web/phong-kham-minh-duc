@@ -75,7 +75,9 @@ def test_c3_manual_price_browser(https_server, clients, visit, width, ordering_r
         expected_major = os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR')
         if expected_major:
             assert browser.version.split('.')[0] == expected_major
-        contexts = {role: browser.new_context(accept_downloads=True, viewport={'width': width, 'height': 1000}) for role in (ordering_role, 'cashier', 'manager')}
+        contexts = {role: browser.new_context(accept_downloads=True,
+            viewport={'width': max(width, 481) if role == 'cashier' else width, 'height': 1000})
+            for role in (ordering_role, 'cashier', 'manager')}
         pages = {role: context.new_page() for role, context in contexts.items()}
         for role, page in pages.items():
             page.on('pageerror', lambda e: errors.append(str(e)))

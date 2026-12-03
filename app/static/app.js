@@ -37,7 +37,7 @@ function notify(message,bad=false,duration=bad?6000:3700){if(!message)return;$('
 const saves = new WeakSet();
 const drafts = new WeakMap();
 let deferDraftRender=false;
-const readForms = new Set(['login','patient-search','doctor-filter','manual-report','mgr-visit-search','s2b-period','price-preview']);
+const readForms = new Set(['login','patient-search','doctor-filter','manual-report','mgr-visit-search','s2b-period','price-preview','cashier-lookup']);
 const financialForms = new Set(['payment','advance','adjustment','reprice','cancel-visit','close-abandoned','manual-price','manual-price-change','return']);
 const writeActions = new Set(['price-confirm','review-manual-price','review-adjustment','review-cancel','review-addendum','review-return','review-controlled-receipt','authorize-order','approve','cancel-rx','dispense','complete-visit','cancel-order','execute-task','cancel-task','reverse-discount']);
 
@@ -69,7 +69,7 @@ function showSaveError(anchor,error,retry) {
  box.className='ui6-error';
  box.setAttribute('role','alert');
  const message=document.createElement('span');
- message.textContent=error.network?error.message:'Không lưu được. '+error.message;
+ message.textContent=error.network||error.reload?error.message:'Không lưu được. '+error.message;
  box.append(message);
  if((error.unsent||error.retryable)&&retry){
   const button=document.createElement('button');
@@ -79,12 +79,12 @@ function showSaveError(anchor,error,retry) {
   button.onclick=retry;
   box.append(button);
  }
- if(error.status===409){
+ if(error.reload||error.status===409){
   const button=document.createElement('button');
   button.type='button';
   button.className='ghost';
-  button.textContent='Tải lại';
-  button.onclick=async()=>{if(await canLeave($('workspace')))await render();};
+  button.textContent=error.reload?'Tải lại lượt':'Tải lại';
+  button.onclick=error.reload||(async()=>{if(await canLeave($('workspace')))await render();});
   box.append(button);
  }
  const close=document.createElement('button');
@@ -156,10 +156,11 @@ function dirtyForms(root) {
 let sharedDialog=null;
 /* exported openSharedDialog, confirmDiscardChanges, connectedFetch, readConnected, showSaveError, savingButton, stockDownload, runSaving */
 function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSave=false,run,reasonLength=0,
- reasonLabel='Lý do bắt buộc',reasonMax,trigger=document.activeElement}) {
+ reasonLabel='Lý do bắt buộc',reasonMax,trigger=document.activeElement,returnOnReload=false}) {
  if(sharedDialog)return Promise.resolve(false);
  sharedDialog=document.createElement('dialog');
  sharedDialog.id='ui6-dialog';
+ if(returnOnReload)sharedDialog.classList.add('cashier-confirmation');
  sharedDialog.setAttribute('aria-labelledby','ui6-title');
  sharedDialog.setAttribute('aria-describedby','ui6-description');
  sharedDialog.innerHTML=`<h2 id="ui6-title">${esc(title)}</h2><p id="ui6-description">${esc(message)}</p>
@@ -171,6 +172,7 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
  const confirm=sharedDialog.querySelector('[data-ui6-accept]');
  const reason=sharedDialog.querySelector('textarea');
  return new Promise(resolve=>{
+  let reloadRequired=false;
   const finish=result=>{
    sharedDialog.oncancel=null;
    sharedDialog.close();
@@ -190,7 +192,7 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
   const discard=sharedDialog.querySelector('[data-ui6-discard]');
   if(discard)discard.onclick=()=>finish('discard');
   confirm.onclick=async()=>{
-   if(saves.has(sharedDialog))return;
+   if(reloadRequired||saves.has(sharedDialog))return;
    if(reason&&reason.value.trim().length<reasonLength){
     showSaveError(reason,new Error(reasonLength===1?'Cần nhập '+reasonLabel.toLowerCase()+'.':'Cần nhập ít nhất '+reasonLength+' ký tự.'));
     reason.focus();
@@ -202,10 +204,20 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
     cancel.disabled=true;
     if(reason)reason.readOnly=true;
     try{
-     const saved=await runSaving(sharedDialog,confirm,()=>run(reason?.value.trim()),()=>confirm.click());
+     const saved=await runSaving(sharedDialog,confirm,async()=>{
+      try{return await run(reason?.value.trim());}
+      catch(error){
+       if(returnOnReload&&error.reload){
+        reloadRequired=true;
+        error.reload=()=>finish(false);
+       }
+       throw error;
+      }
+     },()=>confirm.click());
      if(saved===false)return;
     }finally{
      cancel.disabled=false;
+     if(reloadRequired)confirm.disabled=true;
      if(reason)reason.readOnly=false;
     }
    }
@@ -521,7 +533,7 @@ function renderState(kind='empty',message='Chưa có dữ liệu') {
 function empty(text) {
  return renderState('empty',text);
 }
-const PATIENT_SEARCH='#search-patients,#doctor_query,[data-r5-search],#vs_q';
+const PATIENT_SEARCH='#search-patients,#doctor_query,[data-r5-search],#vs_q,#cashier-search';
 const QUEUE_PAGES=new Set(['reception','doctor','nurse','lab','m5-queue','pharmacy','cashier']);
 const QUEUE_STATUS={
  waiting:['warn','Chờ khám'],in_progress:['working','Đang khám'],
@@ -686,7 +698,9 @@ async function render(){
   rememberDrafts(workspace);
  }catch(e){
   if(epoch!==renderEpoch||!auth)return;
-  workspace.innerHTML=isQueue?queueLoadError(e):renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message);
+  const uncertain=page==='cashier'&&cashierUncertain.has(sel.cashVisit)?
+   '<p class="ui6-error" role="alert">Chưa rõ đã thu chưa — kiểm tra lại.</p>':'';
+  workspace.innerHTML=uncertain+(isQueue?queueLoadError(e):renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message));
   presentQueue(page);
  }finally{
   clearTimeout(timer);
@@ -888,8 +902,8 @@ function stockSummaryMoney(value) {
 function stockCell(value,kind='') {
  return `<td class="${kind}" title="${esc(value)}">${esc(value)}</td>`;
 }
-function stockTable(key,columns,rows) {
- return `<div class="s2b-table-wrap" tabindex="0" aria-label="Bảng cuộn ngang và dọc"><table class="s2b-table table" data-stock-table="${key}"><colgroup>${columns.map(([,width])=>`<col data-stock-width="${width}">`).join('')}</colgroup><thead><tr>${columns.map(([title,,kind=''])=>`<th class="${kind}" title="${esc(title)}">${esc(title)}<span class="s2b-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Đổi độ rộng cột ${esc(title)}"></span></th>`).join('')}</tr></thead><tbody>${rows.length?rows.join(''):`<tr><td colspan="${columns.length}">Chưa có dữ liệu</td></tr>`}</tbody></table></div><p class="hint">Tên dài có dấu …; rê chuột để xem đủ. Kéo vạch tiêu đề để nới cột; bảng hẹp thì vuốt ngang.</p>`;
+function stockTable(key,columns,rows,{emptyLabel='Chưa có dữ liệu',showHint=true}={}) {
+ return `<div class="s2b-table-wrap" tabindex="0" aria-label="Bảng cuộn ngang và dọc"><table class="s2b-table table" data-stock-table="${key}"><colgroup>${columns.map(([,width])=>`<col data-stock-width="${width}">`).join('')}</colgroup><thead><tr>${columns.map(([title,,kind=''])=>`<th class="${kind}" title="${esc(title)}">${esc(title)}<span class="s2b-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Đổi độ rộng cột ${esc(title)}"></span></th>`).join('')}</tr></thead><tbody>${rows.length?rows.join(''):`<tr><td colspan="${columns.length}">${esc(emptyLabel)}</td></tr>`}</tbody></table></div>${showHint?'<p class="hint">Tên dài có dấu …; rê chuột để xem đủ. Kéo vạch tiêu đề để nới cột; bảng hẹp thì vuốt ngang.</p>':''}`;
 }
 function bindStockTables(root) {
  root.querySelectorAll('[data-stock-table]').forEach(table=>{
@@ -1089,6 +1103,10 @@ function capCheck(form){if(!form||form.dataset.unpriced!=='1')return false;const
  const total=Number(form.dataset.before)+amount,priced=Number(form.dataset.priced),over=form.dataset.forceCap==='1'||total>CAP.total||total>CAP.multiple*priced;
  const box=form.querySelector('[data-cap-confirm]');box.classList.toggle('hidden',!over);if(!over)box.querySelector('[name="confirm_over_limit"]').checked=false;
  box.querySelector('[data-cap-text]').textContent=`Tổng thu tạm của lượt sẽ là ${money(total)}, vượt trần (5.000.000 đ hoặc 3 lần ${money(priced)} đã có giá). `;return over}
+const cashierReadOnly=window.matchMedia('(max-width: 480px)');
+const cashierUncertain=new Map();
+let cashierNotice=null;
+
 function r5PaymentChange(form) {
  const box=form.querySelector('[data-r5-cash]'),given=box.querySelector('input'),amount=form.querySelector('[name=amount]');
  box.hidden=form.querySelector('[name=method]:checked')?.value!=='cash';given.disabled=box.hidden;
@@ -1096,44 +1114,183 @@ function r5PaymentChange(form) {
  box.querySelector('output').textContent=given.value===''||amount.value===''?'—':delta<0?'Thiếu '+money(-delta):money(delta);
  const short=!box.hidden&&given.value!==''&&delta<0;
  box.querySelector('[data-r5-cash-short]').hidden=!short;
- form.querySelector('button').disabled=short||saves.has(form);
+ const button=form.querySelector('button[type=submit]');
+ if(!saves.has(form)){
+  button.textContent=box.hidden?'Ghi nhận chuyển khoản':form.dataset.unpriced==='1'?'Thu tạm một phần':'Thu tiền';
+ }
+ button.disabled=short||saves.has(form);
  return short;
 }
+
+function cashierStatus(state,hasCounterCharges,pending) {
+ const {clinical_status:clinical,billing:bill,cashier}=state;
+ const approval=pending?queueStatus('pending_review'):'';
+ if(clinical==='cancelled')return queueStatus(clinical)+approval;
+ let payment;
+ if(cashier.ksk_package&&!hasCounterCharges)payment='<span class="queue-chip queue-chip-info">Không thu tại quầy</span>';
+ else if(bill.paid>0&&(bill.unpriced_count||bill.due>0)){
+  const due=bill.due===null?money(bill.known_due)+' đã biết':money(bill.due);
+  payment='<span class="queue-chip queue-chip-info">Thu một phần · Còn phải thu '+esc(due)+'</span>';
+ }else payment=queueStatus(bill.due===0?'paid':'unpaid');
+ return queueStatus(clinical)+payment+approval;
+}
+
+function cashierBill(lines,bill,kskPackage) {
+ const rows=lines.map(x=>{
+  const label=[x.label,x.description,x.void_reason&&'Đã hủy – '+x.void_reason].filter(Boolean).join(' · ');
+  return '<tr>'+stockCell(label)+stockCell(money(x.amount),'r')+'</tr>';
+ });
+ if(kskPackage)rows.unshift('<tr class="cashier-package">'+stockCell('Gói KSK · '+kskPackage)+stockCell('0 ₫','r')+'</tr>');
+ const totals=[['Phải thu',bill.charged,'charged'],['Đã thu',bill.paid,'paid'],['Còn phải thu',bill.due,'due']];
+ if(bill.refund_due)totals.push(['Cần hoàn',bill.refund_due,'refund_due']);
+ const summary=totals.map(([label,amount,key])=>`<div><dt>${label}</dt><dd data-cashier-total="${key}">${money(amount)}</dd></div>`).join('');
+ return stockTable('cashier-charges',[['Khoản thu',160],['Số tiền',155,'r']],rows,{emptyLabel:'Chưa có khoản thu',showHint:false})+
+  (kskPackage?'<p class="cashier-ksk-note">Tiền gói do doanh nghiệp chuyển khoản; Quản lý ghi nhận ở màn quyết toán hợp đồng</p>':'')+
+  '<dl class="cashier-totals">'+summary+'</dl>';
+}
+
+function cashierReceiptHistory(receipts) {
+ const rows=receipts.map(x=>{
+  const stamp=showDay(x.created_at),label=`Phiếu #${x.id} · ${PAYMENT_KIND[x.kind]||''}`;
+  return `<tr><td class="c cashier-receipt" title="${esc(stamp+' · '+label)}"><div>${esc(stamp)}</div>
+   <div class="muted">${esc(label)}</div>${receiptButton(x,true)}</td>
+   ${stockCell(money(x.amount),'r')}${stockCell(vi(x.method))}${stockCell(x.cashier_name)}</tr>`;
+ });
+ return stockTable('cashier-receipts',[['Giờ và phiếu thu',225,'c'],['Số tiền',130,'r'],['Hình thức',135],['Người thu',180]],rows,
+  {emptyLabel:'Chưa có lần thu trước',showHint:false});
+}
+
+function cashierReceiptMessage(receipt) {
+ return 'Phiếu thu #'+receipt.id+' · Giờ thu '+showDay(receipt.created_at)+' · Người thu '+receipt.cashier_name;
+}
+
+function cashierPaymentForm(vid,unpriced,priced,provisionalBefore) {
+ return `<form data-form="payment" class="cashier-payment" data-unpriced="${unpriced?'1':'0'}" data-priced="${priced}" data-before="${provisionalBefore}">${hidden('visit_id',vid)}
+  <div class="fields cashier-fields">
+   ${field(unpriced?'Số tiền thu tạm (VNĐ)':'Số tiền thu (VNĐ)','amount','number','',true)}
+   <fieldset class="r4-method"><legend>Hình thức</legend>
+    <label><input type="radio" name="method" value="cash" checked required><span>Tiền mặt</span></label>
+    <label title="Chuyển khoản đã đối chiếu"><input type="radio" name="method" value="transfer" required><span>Chuyển khoản</span></label>
+   </fieldset>
+   <div class="r5-cash-change wide" data-r5-cash>
+    <label for="r5-cash-given">Khách đưa<input id="r5-cash-given" type="number" min="0" step="1" inputmode="numeric"></label>
+    <span>Trả lại<output for="r5-cash-given amount" aria-live="polite">—</output></span>
+    <p class="hint" data-r5-cash-short role="status" hidden>Khách đưa chưa đủ</p>
+   </div>
+   ${field('Mã giao dịch (nếu chuyển khoản)','external_ref')}
+   ${unpriced?'<p class="hint wide">Còn khoản CHƯA CÓ GIÁ: chỉ thu tạm; chưa thể xác định tổng tiền hoặc hết nợ.</p>':''}
+   <div class="approve-box hidden wide" data-cap-confirm><span data-cap-text></span>
+    <label class="check"><input type="checkbox" name="confirm_over_limit" value="1"> <b>Tôi xác nhận thu tạm vượt trần cho lượt này</b></label>
+   </div>
+  </div>
+  <div class="cashier-dock"><button type="submit" class="btn">${unpriced?'Thu tạm một phần':'Thu tiền'}</button></div>
+ </form>`;
+}
+
+async function cashierSettlement(vid) {
+ const pending=cashierUncertain.get(vid);
+ const query=pending?'?receipt_key='+encodeURIComponent(pending.key):'';
+ return api('/visits/'+vid+'/settlement'+query);
+}
+
+function cashierOwingRows(owing,pending) {
+ const query=sel.cashQuery||'',search=r5SearchText(query.trim());
+ const filtered=search?owing.filter(d=>r5SearchText(`${d.patient_name} ${d.patient_code} #${d.visit_id}`).includes(search)):owing;
+ const pages=Math.max(1,Math.ceil(filtered.length/100));
+ const page=Math.min(sel.cashPage||1,pages);
+ sel.cashPage=page;
+ const visible=filtered.slice((page-1)*100,page*100);
+ const pager=`<div class="toolbar-actions"><span>Trang ${page}/${pages} · ${filtered.length} lượt</span>${page>1?btn('Trang trước','cash-page',`data-id="${page-1}"`):''}${page<pages?btn('Trang sau','cash-page',`data-id="${page+1}"`):''}</div>`;
+ return r4Queue(visible.map((d,i)=>({
+  id:d.visit_id,number:(page-1)*100+i+1,name:d.patient_name,
+  status:pending.has(d.visit_id)?'pending_review':d.unpriced_count?'unpriced':d.paid>0?'partial':'unpaid',
+  sub:d.patient_code+' · lượt #'+d.visit_id,amount:d.unpriced_count?'CHƯA CÓ GIÁ':money(d.charged-d.paid)
+ })),'cash',sel.cashVisit,undefined,query)+pager;
+}
+
 async function cashierScreen(){
  const [dues,pays,adj,manualRequests,adjHistory,manualHistory]=await Promise.all([api('/dues'),api('/payments'),api('/adjustments'),manualPending(),api('/adjustments?history=true'),api('/manual-price-requests?limit=50')]);dueList=dues;
  const owing=dues.filter(d=>d.charged-d.paid>0||d.unpriced_count>0);
- const pages=Math.max(1,Math.ceil(owing.length/100)),page=Math.min(sel.cashPage||1,pages);sel.cashPage=page;
- const visible=owing.slice((page-1)*100,page*100);
- const pager=`<div class="toolbar-actions"><span>Trang ${page}/${pages} · ${owing.length} lượt</span>${page>1?btn('Trang trước','cash-page',`data-id="${page-1}"`):''}${page<pages?btn('Trang sau','cash-page',`data-id="${page+1}"`):''}</div>`;
- if(!dues.some(d=>d.visit_id===sel.cashVisit))sel.cashVisit=owing[0]?.visit_id??dues.find(d=>d.financial_pending)?.visit_id??null;
- const head=`<aside class="r4-cash-waiting" data-queue-list><h1>Thu tiền</h1><p>${owing.length} lượt chờ thu</p>`+r4Queue(visible.map((d,i)=>{
-  return {id:d.visit_id,number:(page-1)*100+i+1,name:d.patient_name,status:d.unpriced_count?'unpriced':d.paid>0?'partial':'unpaid',sub:d.patient_code+' · lượt #'+d.visit_id+' · '+(d.unpriced_count?'CHƯA CÓ GIÁ ('+d.unpriced_count+' khoản)':'Còn phải thu'),amount:d.unpriced_count?'CHƯA CÓ GIÁ':money(d.charged-d.paid)};
- }),'cash',sel.cashVisit)+pager+
-  `<div class="toolbar-actions">${selectField('Chọn lượt khác','cash_choose',[['','— Chọn —'],...dues.map(d=>[d.visit_id,`#${d.visit_id} – ${d.patient_name} (${d.unpriced_count?'CHƯA CÓ GIÁ':'còn '+money(d.charged-d.paid)})`])])}</div>${S2ESettlement.cashierQueue(dues,sel.cashVisit)}</aside>`;
+ if(!dues.some(d=>d.visit_id===sel.cashVisit)&&sel.cashVisit!==sel.cashLookup&&
+    sel.cashVisit!==cashierNotice?.vid&&!cashierUncertain.has(sel.cashVisit)){
+  sel.cashVisit=owing[0]?.visit_id??dues.find(d=>d.financial_pending)?.visit_id??null;
+ }
+ const pending=new Set([...adj,...manualRequests].map(x=>x.visit_id));
+ const bindSearch=()=>{
+  const search=$('cashier-search');
+  search.value=sel.cashQuery||'';
+  search.addEventListener('input',()=>{
+   sel.cashQuery=search.value;
+   sel.cashPage=1;
+   $('cashier-owing').innerHTML=cashierOwingRows(owing,pending);
+  });
+ };
+ const head=`<aside class="r4-cash-waiting" data-queue-list><section class="card"><h1>Thu tiền</h1><p>${owing.length} lượt chờ thu</p>
+  ${field('Tìm người bệnh chờ thu','cashier-search','search','Tên, mã người bệnh hoặc mã lượt')}<div id="cashier-owing">${cashierOwingRows(owing,pending)}</div>`+
+  `<div class="toolbar-actions">${selectField('Chọn lượt khác','cash_choose',[['','— Chọn —'],...dues.map(d=>[d.visit_id,`#${d.visit_id} – ${d.patient_name} (${d.unpriced_count?'CHƯA CÓ GIÁ':'còn '+money(d.charged-d.paid)})`])])}</div>
+  <form class="cashier-lookup" data-form="cashier-lookup">${field('Mã lượt KSK','cash_ksk_visit','number','',true)}<button class="ghost" type="submit">Mở lượt</button></form>
+  </section>${S2ESettlement.cashierQueue(dues,sel.cashVisit)}</aside>`;
  const payHistory=details('Lịch sử thu',t(pays.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.patient_name)}<div class="muted">lượt #${x.visit_id} · ${showDay(x.created_at)}</div></td><td>${money(x.amount)}<div class="muted">${PAYMENT_KIND[x.kind]||''}</div></td><td>${esc(vi(x.method))}</td><td>${receiptButton(x,true)}</td></tr>`),['Mã thu','Bệnh nhân','Số tiền','Hình thức','']));
  const myRequests=details('Đề nghị giảm phí / hoàn tiền đang chờ',t(adj.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.patient_name)}<div class="muted">lượt #${x.visit_id}</div></td><td>${esc(vi(x.kind))} — ${money(x.amount)}</td><td>${pill(x.status)}</td></tr>`),['Mã','Bệnh nhân','Loại','Trạng thái']))+
   details('Đề nghị sửa giá nhập tay đang chờ',t(manualRequests.map(x=>`<tr><td>#${x.id} · lượt #${x.visit_id}</td><td>${esc(x.description)}</td><td>${money(x.previous_amount)} → ${money(x.new_amount)}</td><td>${pill(x.status)}</td></tr>`),['Đề nghị','Nội dung','Giá','Trạng thái']));
  const requestHistory=details('Lịch sử đề nghị đã xử lý',t([...adjHistory,...manualHistory.filter(x=>x.status!=='pending')].map(x=>`<tr><td>#${x.id}</td><td>${esc(x.reason)}</td><td>${pill(x.status)}</td></tr>`),['Mã','Lý do','Trạng thái']));
- if(!sel.cashVisit)return {html:`<div class="r4-layout r4-cash">${head}<div data-queue-list>${myRequests+requestHistory+payHistory}</div></div>`};
  const histories=myRequests+requestHistory+payHistory;
- const vid=sel.cashVisit,d=dues.find(x=>x.visit_id===vid);
- const [lines,state]=await Promise.all([api('/charges/'+vid),api('/visits/'+vid+'/settlement')]);
+ if(!sel.cashVisit)return {html:`<div class="r4-layout r4-cash">${head}<div data-queue-list>${histories}</div></div>`,after:bindSearch};
+ const vid=sel.cashVisit;
+ const [lines,state]=await Promise.all([api('/charges/'+vid),cashierSettlement(vid)]);
+ const {billing:bill,cashier,clinical_status:clinical}=state;
+ const unpriced=bill.unpriced_count>0,mine=cashier.receipts;
  const financiallyClosed=Boolean(state.financial_settlement);
- const due=Math.max(0,d.charged-d.paid),unpriced=d.unpriced_count>0,mine=pays.filter(p=>p.visit_id===vid);
- const bill=`<div class="r4-bill">${lines.map(x=>{
-  return `<div class="r4-bill-line"><span>${esc(x.label)}${x.description?`<small>${esc(x.description)}</small>`:''}${x.void_reason?`<span class="status error">Đã hủy – ${esc(x.void_reason)}</span>`:''}</span><b>${money(x.amount)}</b></div>`;
- }).join('')}</div>`+stats([[unpriced?'Phải thu đã biết':'Phải thu',money(d.charged)],['Đã thu',money(d.paid)],['Còn phải thu',unpriced?'CHƯA CÓ GIÁ':money(due)],...(state.billing.refund_due?[['Cần hoàn',money(state.billing.refund_due)]]:[])])+(financiallyClosed?'':manualChargeForms(lines));
- const priced=lines.reduce((s,x)=>s+(x.amount==null?0:Number(x.amount)),0),provisionalBefore=mine.filter(x=>x.kind==='provisional').reduce((s,x)=>s+Number(x.amount),0);
- const pay=(due>0||unpriced)&&state.clinical_status!=='cancelled'?`<form data-form="payment" class="fields" data-unpriced="${unpriced?'1':'0'}" data-priced="${priced}" data-before="${provisionalBefore}">${hidden('visit_id',vid)}<div class="approve-box hidden wide" data-cap-confirm><span data-cap-text></span><label class="check"><input type="checkbox" name="confirm_over_limit" value="1"> <b>Tôi xác nhận thu tạm vượt trần cho lượt này</b></label></div>${unpriced?'<p class="hint wide">Còn khoản CHƯA CÓ GIÁ: chỉ thu tạm; chưa thể xác định tổng tiền hoặc hết nợ.</p>':''}${field(unpriced?'Số tiền thu tạm (VNĐ)':'Số tiền thu (VNĐ)','amount','number','',true)}<fieldset class="r4-method"><legend>Hình thức</legend><label><input type="radio" name="method" value="cash" checked required><span>Tiền mặt</span></label><label title="Chuyển khoản đã đối chiếu"><input type="radio" name="method" value="transfer" required><span>Chuyển khoản</span></label></fieldset><div class="r5-cash-change wide" data-r5-cash><label for="r5-cash-given">Khách đưa<input id="r5-cash-given" type="number" min="0" step="1" inputmode="numeric"></label><p class="hint" data-r5-cash-short role="status" hidden>Khách đưa chưa đủ</p><span>Trả lại<output for="r5-cash-given amount" aria-live="polite">—</output></span></div>${field('Mã giao dịch (nếu chuyển khoản)','external_ref')}<div class="wide"><button class="btn">${unpriced?'Thu tạm một phần':'Thu tiền'}</button></div></form>`:'<p class="hint">Lượt này không còn khoản phải thu.</p>';
- const advance=ui.advance_payment&&!unpriced&&OPEN({status:state.clinical_status})?details('Nhận tiền ứng trước',`<form data-form="advance" class="fields">${hidden('visit_id',vid)}${field('Số tiền ứng trước','amount','number','',true)}${selectField('Hình thức','method',[['cash','Tiền mặt'],['transfer','Chuyển khoản']])}<div class="wide"><button class="btn">Nhận ứng trước</button></div></form>`):'';
- const receipts=t(mine.map(x=>`<tr><td>#${x.id}</td><td>${money(x.amount)}<div class="muted">${PAYMENT_KIND[x.kind]||''} · ${showDay(x.created_at)}</div></td><td>${esc(vi(x.method))}</td><td>${receiptButton(x)}</td></tr>`),['Mã thu','Số tiền','Hình thức','']);
- const adjust=card(`<form data-form="adjustment" class="fields" data-patient="${esc(d.patient_name)}" data-visit="${vid}">${hidden('visit_id',vid)}<div class="wide adjust-for">Cho bệnh nhân <b>${esc(d.patient_name)}</b> · lượt <b>#${vid}</b></div>${selectField('Loại đề nghị','kind',[['discount','Giảm phí'],['refund','Hoàn phần trả thừa']])}${field('Số tiền (VNĐ)','amount','number','',true)}${selectField('Phiếu thu cần hoàn (chỉ khi hoàn tiền)','payment_id',[['','Không áp dụng'],...mine.map(x=>[x.id,`#${x.id}: ${money(x.amount)}`])])}${field('Lý do','reason','text','Tối thiểu 5 ký tự',true)}<div class="approve-box hidden wide" data-adjust-confirm></div><div class="wide"><button class="btn">Xem lại đề nghị</button></div></form>`,'Đề nghị giảm phí / hoàn tiền cho lượt này');
- return {html:`<div class="r4-layout r4-cash">${head}<div><div class="r4-cash-record" data-queue-detail="${vid}">${queueBack}<section class="r2-hero r4-cash-hero"><span class="r4-name" title="${esc(d.patient_name)}">${esc(d.patient_name)} · Số ${vid} · Mã NB ${esc(d.patient_code)}</span><span>Cần thu${unpriced?' (chưa đủ giá)':''}</span><h1>${unpriced?'CHƯA CÓ GIÁ':money(due)}</h1><div>${pill(state.clinical_status)}</div></section>`+stepCard(1,'Bảng kê',bill)+(financiallyClosed?'':stepCard(2,'Thu tiền',pay)+advance)+stepCard(3,'In phiếu thu',receipts)+S2ESettlement.actions(vid,state,d.patient_name)+(financiallyClosed?'':adjust)+'</div><div data-queue-list>'+histories+'</div></div></div>',
+ const noCounterCharge=Boolean(cashier.ksk_package)&&!lines.some(x=>!x.void_reason);
+ const hasPaymentForm=!financiallyClosed&&!noCounterCharge&&(bill.due>0||unpriced)&&clinical!=='cancelled';
+ const recovering=cashierUncertain.get(vid);
+ const reconciled=mine.find(x=>x.matches_request);
+ if(reconciled){
+  actionKeys.delete(recovering.fingerprint);
+  cashierUncertain.delete(vid);
+  cashierNotice={vid,id:reconciled.id};
+ }
+ const saved=vid===cashierNotice?.vid&&mine.find(x=>x.id===cashierNotice.id);
+ const feedback=saved?`<p class="cashier-feedback" role="status" tabindex="-1" data-kind="${esc(saved.kind)}">Đã ghi nhận · ${esc(cashierReceiptMessage(saved))}</p>`:
+  recovering?'<p class="ui6-error cashier-feedback" role="alert" tabindex="-1">Chưa rõ đã thu chưa — kiểm tra lại. Chưa thấy phiếu khớp với lần gửi. Kiểm tra các lần thu trước khi bấm thu lại.</p>':'';
+ const priced=lines.reduce((s,x)=>s+(x.amount==null?0:Number(x.amount)),0);
+ const provisionalBefore=mine.filter(x=>x.kind==='provisional').reduce((s,x)=>s+Number(x.amount),0);
+ const payment=hasPaymentForm?cashierPaymentForm(vid,unpriced,priced,provisionalBefore):'';
+ const advance=ui.advance_payment&&!noCounterCharge&&!unpriced&&OPEN({status:clinical})?details('Nhận tiền ứng trước',`<form data-form="advance" class="fields">${hidden('visit_id',vid)}${field('Số tiền ứng trước','amount','number','',true)}${selectField('Hình thức','method',[['cash','Tiền mặt'],['transfer','Chuyển khoản']])}<div class="wide"><button class="btn">Nhận ứng trước</button></div></form>`):'';
+ const adjust=card(`<form data-form="adjustment" class="fields" data-patient="${esc(cashier.patient_name)}" data-visit="${vid}">${hidden('visit_id',vid)}<div class="wide adjust-for">Cho bệnh nhân <b>${esc(cashier.patient_name)}</b> · lượt <b>#${vid}</b></div>${selectField('Loại đề nghị','kind',[['discount','Giảm phí'],['refund','Hoàn phần trả thừa']])}${field('Số tiền (VNĐ)','amount','number','',true)}${selectField('Phiếu thu cần hoàn (chỉ khi hoàn tiền)','payment_id',[['','Không áp dụng'],...mine.map(x=>[x.id,`#${x.id}: ${money(x.amount)}`])])}${field('Lý do','reason','text','Tối thiểu 5 ký tự',true)}<div class="approve-box hidden wide" data-adjust-confirm></div><div class="wide"><button class="btn">Xem lại đề nghị</button></div></form>`,'Đề nghị giảm phí / hoàn tiền cho lượt này');
+ const hero=`<section class="r4-cash-hero"><span class="r4-name" title="${esc(cashier.patient_name)}">${esc(cashier.patient_name)} · Lượt #${vid} · Mã NB ${esc(cashier.patient_code)}</span>
+  <div class="cashier-chips">${cashierStatus(state,!noCounterCharge,pending.has(vid))}</div>
+  <span>Cần thu${unpriced?' (chưa đủ giá)':''}</span><h1>${money(bill.due)}</h1></section>`;
+ const desktop=!cashierReadOnly.matches;
+ const writeOptions=financiallyClosed?'':manualChargeForms(lines)+advance+adjust;
+ const noPayment=noCounterCharge?'Lượt này không có khoản thu tại quầy':!hasPaymentForm&&!financiallyClosed?'Lượt này không còn khoản phải thu.':'';
+ const detail=queueBack+hero+feedback+'<p class="cashier-mobile">Mở trên máy tính để thu tiền</p>'+
+  card(cashierBill(lines,bill,cashier.ksk_package),'Bảng khoản thu')+
+  card(cashierReceiptHistory(mine),'Các lần thu trước')+(noPayment?`<p class="cashier-no-payment">${esc(noPayment)}</p>`:'')+
+  (desktop?`${payment}<div class="cashier-writes">${writeOptions}${S2ESettlement.actions(vid,state,cashier.patient_name)}</div>`:'');
+ return {html:`<div class="r4-layout r4-cash${desktop?'':' cashier-mobile-render'}">${head}<div><div class="r4-cash-record" data-queue-detail="${vid}" data-patient="${esc(cashier.patient_name)}">${detail}</div><div data-queue-list>${histories}</div></div></div>`,
   after(){
-   const form=document.querySelector('[data-form=payment]');if(!form)return;
-   form.querySelector('[name=amount]').value=unpriced?'':due;
-   form.addEventListener('input',()=>r5PaymentChange(form));form.addEventListener('change',()=>r5PaymentChange(form));r5PaymentChange(form);
-  }}}
+   bindSearch();
+   bindStockTables($('workspace').querySelector('.r4-cash-record'));
+   const form=document.querySelector('[data-form=payment]');
+   if(form){
+    const previous=cashierUncertain.get(vid)?.body;
+    form.elements.amount.value=previous?.amount??(unpriced?'':bill.due);
+    if(previous&&!previous.prepayment){
+     form.elements.method.value=previous.method;
+     form.elements.external_ref.value=previous.external_ref||'';
+     form.elements.confirm_over_limit.checked=previous.confirm_over_limit;
+    }
+    form.addEventListener('input',()=>r5PaymentChange(form));
+    form.addEventListener('change',()=>r5PaymentChange(form));
+    r5PaymentChange(form);
+   }
+  }};
+}
+
+cashierReadOnly.addEventListener('change',()=>{
+ if(!cashierReadOnly.matches&&active==='cashier'&&document.querySelector('.cashier-mobile-render'))void render();
+});
 
 // R6: presentation only; forms, permission gates and API requests stay with their screens.
 function r6Hero(title,description,tone='') {
@@ -1498,8 +1655,11 @@ function setVitals(text){const vt=parseVitals(text);for(const [k] of VITALS){con
 function setClinicalForm(data){for(const name of ['chief_complaint','history','diagnosis','treatment']){const el=document.querySelector(`[data-form="clinical"] [name="${name}"]`);if(el)el.value=data[name]||'';}
  const fu=document.querySelector('[data-form="clinical"] [name="follow_up"]');if(fu)fu.value=data.follow_up?showDay(data.follow_up):'';setVitals(data.vitals)}
 const actionKeys=new Map();
+function actionFingerprint(kind,body) {
+ return kind+JSON.stringify(body);
+}
 async function keyed(kind,path,body,keyName='request_key'){
- const fingerprint=kind+JSON.stringify(body), storageKey='md_stock_key_'+kind;
+ const fingerprint=actionFingerprint(kind,body), storageKey='md_stock_key_'+kind;
  const persist=kind==='stock-receipt'||kind==='stock-issue';
  if(persist){
   try{const saved=JSON.parse(sessionStorage.getItem(storageKey)||'null');if(saved&&saved.fingerprint===fingerprint)actionKeys.set(fingerprint,saved.key)}catch(e){/* Bộ nhớ phiên có thể bị chặn. */}
@@ -1507,17 +1667,87 @@ async function keyed(kind,path,body,keyName='request_key'){
  if(!actionKeys.has(fingerprint))actionKeys.set(fingerprint,requestId());
  if(persist){try{sessionStorage.setItem(storageKey,JSON.stringify({fingerprint,key:actionKeys.get(fingerprint)}))}catch(e){/* Giữ mã trong bộ nhớ trang. */}}
  const result=await api(path,{method:'POST',body:{...body,[keyName]:actionKeys.get(fingerprint)}});
+ if(path==='/payments'&&!Number.isSafeInteger(result?.id)){
+  throw Object.assign(new Error('Máy chủ không trả được số phiếu thu'),{status:502});
+ }
  actionKeys.delete(fingerprint);
  if(persist){try{const saved=JSON.parse(sessionStorage.getItem(storageKey)||'null');if(saved&&saved.fingerprint===fingerprint)sessionStorage.removeItem(storageKey)}catch(e){/* Không ảnh hưởng kết quả lưu. */}}
  return result;
 }
+
+async function recordCashierPayment(form,body,trigger) {
+ if(cashierReadOnly.matches)return false;
+ const {visit_id:vid,amount,method}=body;
+ const kind=form.dataset.form;
+ const fingerprint=actionFingerprint(kind,body);
+ const pending=cashierUncertain.get(vid);
+ if(pending&&pending.fingerprint!==fingerprint){
+  throw new Error('Chưa rõ đã thu chưa — kiểm tra lại. Hãy dùng số tiền và hình thức của lần gửi trước, hoặc tải lại lượt để kiểm tra phiếu mới.');
+ }
+ const record=form.closest('[data-queue-detail]');
+ let result,needsReload=false;
+ const accepted=await openSharedDialog({
+  title:body.prepayment?'Xác nhận nhận ứng trước':'Xác nhận thu tiền',
+  message:`Người bệnh ${record.dataset.patient} · Lượt #${vid} · ${money(amount)} · ${vi(method)}`,
+  confirmLabel:'Xác nhận đã thu '+money(amount),trigger,returnOnReload:true,
+  async run(){
+   if(cashierReadOnly.matches)throw new Error('Mở trên máy tính để thu tiền');
+   try{
+    result=await keyed(kind,'/payments',body,'idempotency_key');
+   }catch(error){
+    if((error.network&&!error.unsent)||error.status>=500){
+     cashierUncertain.set(vid,{fingerprint,key:actionKeys.get(fingerprint),body});
+     needsReload=true;
+     throw Object.assign(new Error('Chưa rõ đã thu chưa — kiểm tra lại'),{reload:true});
+    }
+    if(/vượt trần/.test(error.message)){
+     form.dataset.forceCap='1';
+     capCheck(form);
+    }else if(error.status===409){
+     needsReload=true;
+     throw Object.assign(new Error('Lượt này vừa được cập nhật ở máy khác. '+error.message),{reload:true});
+    }else if(error.status===403){
+     error.message='Tài khoản của bạn không có quyền làm việc này.';
+    }
+    throw error;
+   }
+  }
+ });
+ if(accepted){
+  cashierUncertain.delete(vid);
+  cashierNotice={vid,id:result.id};
+ }else if(!needsReload){
+  return false;
+ }
+ cleanDraft(form);
+ await render();
+ const feedback=$('workspace').querySelector('.cashier-feedback');
+ feedback?.focus();
+ if(accepted){
+  const receiptKind=feedback?.dataset.kind||result.kind;
+  const prefix=body.prepayment?'Đã nhận tiền ứng trước':receiptKind==='provisional'?'Đã thu tạm':'Đã thu tiền';
+  notify(prefix+' · '+(feedback?.textContent.replace('Đã ghi nhận · ','')||'Phiếu thu #'+result.id),false,6000);
+ }
+ return accepted;
+}
+
 // Mỗi thao tác trả về câu thông báo; màn hình được tải lại xong mới hiện thông báo.
-async function handleForm(form){const kind=form.dataset.form;const f=new FormData(form);const value=k=>String(f.get(k)||'').trim();const num=k=>Number(value(k));let msg='';
+async function handleForm(form,trigger){const kind=form.dataset.form;const f=new FormData(form);const value=k=>String(f.get(k)||'').trim();const num=k=>Number(value(k));let msg='';
  if(kind==='login'){
   const res=await api('/login',{method:'POST',body:{username:value('username'),password:value('password')}});auth={token:res.access_token,user:res.user};selectedRole=null;uiLoaded=false;if(res.access_token)sessionStorage.setItem('md_token',res.access_token);active=null;await render();notify('Đăng nhập thành công');return;}
  if(kind==='clinic-profile'){
   const body={};for(const key of ['name','governing_body','address','phone','email'])body[key]=value('clinic_'+key);
   await api('/clinic-profile',{method:'PUT',body});await render();notify('Đã lưu thông tin phòng khám');return;
+ }
+ if(kind==='cashier-lookup'){
+  const vid=num('cash_ksk_visit');
+  if(!Number.isSafeInteger(vid)||vid<1)throw new Error('Nhập mã lượt KSK hợp lệ');
+  const state=await cashierSettlement(vid);
+  if(!state.cashier.ksk_package)throw new Error('Lượt này không phải lượt KSK');
+  sel.cashVisit=sel.cashLookup=vid;
+  queueSelection={page:active,id:vid,selector:'#cash_ksk_visit'};
+  await render();
+  return;
  }
  if(kind==='user-signature'){
   const image=f.get('signature_file');if(!image?.size)throw new Error('Chọn ảnh chữ ký PNG/JPG');
@@ -1602,11 +1832,15 @@ async function handleForm(form){const kind=form.dataset.form;const f=new FormDat
   else if(value('month'))query.set('month',value('month'));
   stockState.query='?'+query.toString();sel.rxSection='r5-report';await render();return;
  }
- else if(kind==='payment'){if(r5PaymentChange(form))throw new Error('Khách đưa chưa đủ');const over=capCheck(form);if(over&&!f.get('confirm_over_limit'))throw new Error('Thu tạm vượt trần: đánh dấu ô xác nhận trong trang rồi thu lại');
-  let res;try{res=await keyed(kind,'/payments',{visit_id:num('visit_id'),amount:num('amount'),method:value('method'),external_ref:value('external_ref')||null,confirm_over_limit:!!f.get('confirm_over_limit')},'idempotency_key');}
-  catch(e){if(/vượt trần/.test(e.message)){form.dataset.forceCap='1';capCheck(form)}throw e}
-  msg=res.kind==='provisional'?'Đã thu tạm, phiếu thu tạm #'+res.id+'. Lượt vẫn còn khoản chưa có giá':'Đã thu tiền, phiếu thu #'+res.id+'. Bấm "In phiếu thu".';}
- else if(kind==='advance'){await keyed(kind,'/payments',{visit_id:num('visit_id'),amount:num('amount'),method:value('method'),prepayment:true},'idempotency_key');msg='Đã nhận tiền ứng trước';}
+ else if(kind==='payment'){
+  if(r5PaymentChange(form))throw new Error('Khách đưa chưa đủ');
+  if(capCheck(form)&&!f.get('confirm_over_limit'))throw new Error('Thu tạm vượt trần: đánh dấu ô xác nhận trong trang rồi thu lại');
+  return recordCashierPayment(form,{visit_id:num('visit_id'),amount:num('amount'),method:value('method'),external_ref:value('external_ref')||null,
+   confirm_over_limit:!!f.get('confirm_over_limit')},trigger);
+ }
+ else if(kind==='advance'){
+  return recordCashierPayment(form,{visit_id:num('visit_id'),amount:num('amount'),method:value('method'),prepayment:true},trigger);
+ }
  else if(kind==='adjustment'){const body={visit_id:num('visit_id'),kind:value('kind'),amount:num('amount'),payment_id:value('payment_id')?num('payment_id'):null,reason:value('reason')};
   const box=form.querySelector('[data-adjust-confirm]'),summary=`${vi(body.kind)} ${money(body.amount)} cho ${form.dataset.patient}, lượt #${body.visit_id}`;
   if(form.dataset.confirmed!==summary+body.reason){if(!(body.amount>0))throw new Error('Nhập số tiền');
@@ -1799,7 +2033,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
 async function saveForm(form,button) {
  if(saves.has(form))return false;
  return runSaving(form,button,async()=>{
-  const result=await handleForm(form);
+  const result=await handleForm(form,button);
   if(result!==false)cleanDraft(form);
   return result;
  },()=>form.requestSubmit(button||undefined));
