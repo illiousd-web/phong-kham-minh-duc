@@ -1,7 +1,7 @@
 """v0.5 routes for billing, returns, controlled custody, care and immutable history."""
 from datetime import date, datetime, timedelta, timezone
 from .work_queues import approval_predicate,history_limit
-from fastapi import Depends,HTTPException
+from fastapi import Depends,HTTPException,Query
 from pydantic import BaseModel,Field
 from .domain import ensure_open,authorize_order,invoice,revision
 from .financial_state import ensure_financial_open
@@ -10,6 +10,20 @@ from .self_review import (CONTROLLED_RETURN_ITEMS, FinancialReview, audit_self_r
                           mark_self_review, require_current_roles,
                           self_review_reason)
 from .s2e_settlements import financial_status, is_legacy_completed
+
+
+def cashier_visit_data(c, visit, user, receipt_key):
+    vid = visit['id']
+    package = c.execute('''SELECT pkg.name FROM ksk_admissions a
+        JOIN ksk_members m ON m.id=a.member_id JOIN ksk_packages pkg ON pkg.id=m.package_id
+        WHERE a.visit_id=?''', (vid,)).fetchone()
+    receipts = [dict(row) for row in c.execute('''SELECT p.id,p.amount,p.method,p.created_at,p.kind,
+        u.full_name AS cashier_name,
+        CASE WHEN p.created_by=? AND p.idempotency_key=? THEN 1 ELSE 0 END AS matches_request
+        FROM payments p JOIN users u ON u.id=p.created_by WHERE p.visit_id=? ORDER BY p.id DESC''',
+        (user['id'], receipt_key, vid))]
+    return {'patient_name': visit['patient_name'], 'patient_code': visit['patient_code'],
+            'ksk_package': package['name'] if package else None, 'receipts': receipts}
 
 # Dùng cùng giá gốc và cách làm tròn lũy kế với review_return.
 # Thiếu dòng trả hoặc giá của bất kỳ dòng nào thì chưa xác định được tổng.
@@ -80,7 +94,7 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
             return authorize_order(c, oid, {**u, 'roles': roles.intersection(u['roles'])}, audit, now)
 
     @app.get('/api/visits/{vid}/settlement')
-    def settlement(vid:int,u=Depends(principal)):
+    def settlement(vid:int,receipt_key:str|None=Query(None,max_length=120),u=Depends(principal)):
         require(u,'doctor','nurse','reception','cashier','pharmacy','manager','admin')
         with db() as c:
             v=visit_access(c,u,vid,clinical=False)
@@ -94,6 +108,8 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
             if {'cashier','manager','admin'}.intersection(u['roles']):
                 closure={'financial_settlement':financial_status(c,vid),
                          'financial_legacy':v['status']=='completed' and is_legacy_completed(c,vid)}
+            if 'cashier' in u['roles']:
+                closure['cashier'] = cashier_visit_data(c, v, u, receipt_key)
             return {**closure,'clinical_status':v['status'],'version':v['version'],'billing':state,'payment_status':'unpriced' if state['unpriced_count'] else ('refund_due' if state['refund_due'] else ('due' if state['due'] else 'settled')),'dispensing_status':rx['status'] if rx else 'not_prescribed'}
 
     @app.post('/api/charges/{cid}/reprice')

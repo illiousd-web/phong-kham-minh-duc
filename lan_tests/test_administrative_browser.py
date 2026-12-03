@@ -12,6 +12,8 @@ from cryptography.hazmat.primitives import serialization
 from playwright.sync_api import expect, sync_playwright
 
 from .conftest import IDS, PASSWORDS, SERVICE, db
+from .test_browser_https import ui6_page as ui6_page
+from .test_ksk import operator as operator
 from .test_tls_chrome_compat import https_server as https_server  # pytest discovers this imported fixture.
 from .browser_helpers import settle, pick, go, no_horizontal_scroll, show_queue_list
 from app.labels import VN_TZ
@@ -187,7 +189,7 @@ def test_cashier_transfer_radio_keyboard_persists_method(https_server,clients,vi
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--ignore-certificate-errors-spki-list='+pin])
         try:
-            page=browser.new_page(viewport={'width':390,'height':844})
+            page=browser.new_page(viewport={'width':481,'height':844})
             page.goto(origin)
             page.locator('[name=username]').fill('test_cashier')
             page.locator('[name=password]').fill(PASSWORDS['cashier'])
@@ -208,6 +210,7 @@ def test_cashier_transfer_radio_keyboard_persists_method(https_server,clients,vi
             form.locator('[name=external_ref]').fill(reference)
             with page.expect_response(lambda response:response.url.endswith('/api/payments') and response.request.method=='POST') as paid:
                 form.locator('button').click()
+                page.locator('#ui6-dialog [data-ui6-accept]').click()
             assert paid.value.status==201,paid.value.text()
             assert paid.value.request.post_data_json['method']=='transfer'
             records=clients['cashier'].get('/api/payments').json()
@@ -221,7 +224,7 @@ def test_cashier_transfer_radio_keyboard_persists_method(https_server,clients,vi
             browser.close()
 
 
-@pytest.mark.parametrize('width', [1366, 390])
+@pytest.mark.parametrize('width', [1366, 481])
 def test_cashier_cash_change_is_ui_only(https_server, clients, visit, width):
     origin, certdir = https_server
     cert = x509.load_pem_x509_certificate((certdir / 'server.crt').read_bytes())
@@ -280,15 +283,13 @@ def test_cashier_cash_change_is_ui_only(https_server, clients, visit, width):
             expect(given).to_be_visible()
             expect(form.locator('output')).to_have_text('1.000 đ')
             no_horizontal_scroll(page)
-            evidence = Path('test_evidence/r5')
-            evidence.mkdir(parents=True, exist_ok=True)
-            form.screenshot(path=str(evidence / f'cash-change-{width}.png'))
             given.fill('1000')
             expect(form.locator('output')).to_have_text('0 đ')
             expect(form.locator('button')).to_be_enabled()
             assert payment_posts == []
             with page.expect_response(lambda r: r.url.endswith('/api/payments') and r.request.method == 'POST') as paid:
                 form.locator('button').click()
+                page.locator('#ui6-dialog [data-ui6-accept]').click()
             assert paid.value.status == 201, paid.value.text()
             payload = paid.value.request.post_data_json
             assert payment_posts == [payload]
@@ -508,7 +509,7 @@ def test_cashier_financial_settlement_over_https(https_server, clients, visit):
             args=['--no-sandbox', '--disable-dev-shm-usage', '--ignore-certificate-errors-spki-list='+pin])
         if os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR'):
             assert browser.version.split('.')[0] == os.environ['MINHDUC_EXPECT_CHROMIUM_MAJOR']
-        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        page = browser.new_page(viewport={'width': 481, 'height': 844})
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(origin)
         page.locator('[name=username]').fill('test_cashier')
@@ -526,6 +527,7 @@ def test_cashier_financial_settlement_over_https(https_server, clients, visit):
         no_horizontal_scroll(page)
         with page.expect_response(lambda r: r.url.endswith('/api/payments') and r.request.method == 'POST') as payment_saved:
             page.locator('[data-form=payment]').get_by_role('button', name='Thu tiền', exact=True).click()
+            page.locator('#ui6-dialog [data-ui6-accept]').click()
         assert payment_saved.value.status == 201
         settle(page)
         expect(finish).to_be_enabled()
@@ -634,3 +636,193 @@ def test_sole_manager_self_review_requires_reason_at_390px(https_server, clients
         assert response.value.status == 200
         assert response.value.json()['status'] == 'approved'
         browser.close()
+
+
+@pytest.fixture
+def cashier_page(ui6_page, visit):
+    page = ui6_page('cashier')
+    page.set_viewport_size({'width': 1366, 'height': 844})
+    return go(page, 'cashier')
+
+
+def payment_count(visit):
+    with db() as c:
+        return c.execute('SELECT COUNT(*) FROM payments WHERE visit_id=?', (visit,)).fetchone()[0]
+
+
+def assert_cashier_totals(page, billing):
+    for key in ('charged', 'paid', 'due'):
+        value = billing[key]
+        expected = 'CHƯA CÓ GIÁ' if value is None else f'{value:,}'.replace(',', '.') + ' đ'
+        expect(page.locator(f'[data-cashier-total={key}]')).to_have_text(expected)
+
+
+def test_ui2_cashier_confirmation_enter_and_double_click(cashier_page, clients, visit):
+    page = cashier_page
+    page.keyboard.press('F2')
+    search = page.get_by_label('Tìm người bệnh chờ thu')
+    expect(search).to_be_focused()
+    search.fill('không có tên này trong dữ liệu kiểm thử')
+    expect(page.locator('#cashier-owing [data-kind=cash]')).to_have_count(0)
+    search.fill('')
+    pick(page, 'cash', visit)
+    form = page.locator('[data-form=payment]')
+    dock = form.locator('.cashier-dock')
+    hero = page.locator('.r4-cash-hero')
+    page.evaluate('window.scrollTo(0,0)')
+    assert hero.locator('h1').evaluate("""e => {
+        const css = getComputedStyle(e);
+        return [css.fontSize, css.fontWeight, css.fontVariantNumeric, css.color];
+    }""") == ['56px', '900', 'tabular-nums', 'rgb(255, 255, 255)']
+    assert hero.evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(0, 100, 56)'
+    assert dock.evaluate('e => getComputedStyle(e).position') == 'sticky'
+    assert dock.bounding_box()['y'] + dock.bounding_box()['height'] <= 844
+    assert page.locator('.r4-cash-waiting').bounding_box()['x'] < hero.bounding_box()['x']
+    form.locator('[name=amount]').fill('25000')
+    given = form.get_by_label('Khách đưa', exact=True)
+    given.fill('30000')
+    given.press('Enter')
+    assert payment_count(visit) == 0
+    dialog = page.locator('#ui6-dialog')
+    expect(dialog).to_have_count(0)
+    form.get_by_role('button', name='Thu tiền').click()
+    patient = clients['cashier'].get(f'/api/visits/{visit}').json()['patient_name']
+    expect(dialog).to_contain_text(f'{patient} · Lượt #{visit} · 25.000 đ · Tiền mặt')
+    accept = dialog.get_by_role('button', name='Xác nhận đã thu 25.000 đ')
+    expect(dialog.get_by_role('button', name='Hủy')).to_be_focused()
+    accept.press('Enter')
+    expect(dialog).to_be_visible()
+    assert payment_count(visit) == 0
+    with page.expect_response(lambda r: r.url.endswith('/api/payments') and r.request.method == 'POST') as paid:
+        accept.evaluate('button => { button.click(); button.click(); }')
+    assert paid.value.status == 201
+    expect(dialog).to_have_count(0)
+    settle(page)
+    assert payment_count(visit) == 1
+    expect(page.locator('.cashier-feedback')).to_contain_text(f'Phiếu thu #{paid.value.json()["id"]}')
+    expect(page.locator('.cashier-feedback')).to_contain_text('Giờ thu')
+    expect(page.locator('.cashier-feedback')).to_contain_text('Người thu Nhân viên giả lập cashier')
+    page.set_viewport_size({'width': 480, 'height': 844})
+    go(page, 'cashier')
+    pick(page, 'cash', visit)
+    expect(page.locator('.cashier-mobile')).to_be_visible()
+    expect(page.locator('[data-form=payment], [data-form=advance]')).to_have_count(0)
+
+
+def test_ui2_cashier_reloads_after_committed_payment_response_is_lost(cashier_page, clients, visit):
+    page = cashier_page
+    pick(page, 'cash', visit)
+    form = page.locator('[data-form=payment]')
+    form.locator('[name=amount]').fill('40000')
+    writes = []
+    page.on('response', lambda r: writes.append(r) if r.url.endswith('/api/payments')
+            and r.request.method == 'POST' else None)
+    page.evaluate('''() => {
+        const send = window.fetch.bind(window);
+        window.fetch = async (url, options) => {
+            const response = await send(url, options);
+            if (url === '/api/payments' && options.method === 'POST') {
+                await response.text();
+                throw new TypeError('Mất phản hồi giả lập');
+            }
+            return response;
+        };
+    }''')
+    form.get_by_role('button', name='Thu tiền').click()
+    dialog = page.locator('#ui6-dialog')
+    accept = dialog.locator('[data-ui6-accept]')
+    accept.click()
+    expect(dialog.get_by_role('alert')).to_contain_text('Chưa rõ đã thu chưa — kiểm tra lại')
+    expect(accept).to_be_disabled()
+    expect(accept).to_have_attribute('disabled', '')
+    assert len(writes) == payment_count(visit) == 1
+    assert writes[0].status == 201
+    with page.expect_response(lambda r: f'/api/visits/{visit}/settlement?receipt_key=' in r.url) as loaded:
+        dialog.get_by_role('button', name='Tải lại lượt').click()
+    assert loaded.value.status == 200
+    expect(dialog).to_have_count(0)
+    settle(page)
+    expect(page.locator('.cashier-feedback')).to_contain_text(f'Phiếu thu #{writes[0].json()["id"]}')
+    assert_cashier_totals(page, loaded.value.json()['billing'])
+    expect(form.locator('[name=amount]')).to_have_value('110000')
+    expect(form.get_by_role('button', name='Thu tiền')).to_be_enabled()
+    assert len(writes) == payment_count(visit) == 1
+
+
+def test_ui2_cashier_amounts_approvals_and_mobile(cashier_page, clients, visit):
+    from tests.test_s2e_settlements import checked
+
+    page = cashier_page
+    cashier = clients['cashier']
+    bill_path = f'/api/visits/{visit}/settlement'
+    pick(page, 'cash', visit)
+    assert_cashier_totals(page, checked(cashier.get(bill_path))['billing'])
+    expect(page.locator('.cashier-chips')).to_contain_text('Chưa thu')
+    pending = cashier.post('/api/adjustments', json={
+        'visit_id': visit, 'kind': 'discount', 'amount': 5000, 'reason': 'Kiểm thử chờ duyệt màn thu ngân',
+    })
+    assert pending.status_code == 201
+    go(page, 'cashier')
+    expect(page.locator('.cashier-chips')).to_contain_text('Chờ duyệt')
+    assert clients['manager'].post(f'/api/adjustments/{pending.json()["id"]}/review', json={'approve': False}).status_code == 200
+
+    for amount, chip in ((40000, 'Thu một phần · Còn phải thu 110.000 đ'), (110000, 'Đã thu')):
+        paid = cashier.post('/api/payments', json={'visit_id': visit, 'amount': amount, 'method': 'cash',
+                                                   'idempotency_key': secrets.token_hex(16)})
+        assert paid.status_code == 201
+        go(page, 'cashier')
+        assert_cashier_totals(page, checked(cashier.get(bill_path))['billing'])
+        expect(page.locator('.cashier-chips')).to_contain_text(chip)
+    cancelled = clients['manager'].post(f'/api/visits/{visit}/cancel', json={'reason': 'Hủy lượt giả lập màn thu ngân'})
+    assert cancelled.status_code == 200, cancelled.text
+    go(page, 'cashier')
+    assert_cashier_totals(page, checked(cashier.get(bill_path))['billing'])
+    expect(page.locator('.cashier-chips')).to_contain_text('Đã hủy')
+    expect(page.locator('[data-form=payment]')).to_have_count(0)
+    expect(page.locator('[data-stock-table=cashier-receipts] tbody tr')).to_have_count(2)
+
+    for width in (480, 390):
+        page.set_viewport_size({'width': width, 'height': 844})
+        go(page, 'cashier')
+        page.locator('#cash_choose').select_option(str(visit))
+        settle(page)
+        expect(page.locator('.cashier-mobile')).to_have_text('Mở trên máy tính để thu tiền')
+        expect(page.locator('.cashier-mobile')).to_be_visible()
+        expect(page.locator('[data-form=payment], [data-form=advance]')).to_have_count(0)
+        assert_cashier_totals(page, checked(cashier.get(bill_path))['billing'])
+        no_horizontal_scroll(page)
+
+
+def test_ui2_cashier_ksk_package_and_extra_charge(cashier_page, clients, operator):
+    from tests.ksk_cases import ok, person, setup_group
+
+    page = cashier_page
+    group_user = operator[0]
+    group = setup_group(group_user, clients['manager'], IDS['doctor'])
+    fields = ('full_name', 'date_of_birth', 'sex', 'document_number', 'phone',
+              'employee_code', 'department', 'package_name')
+    ok(group_user.post(group['group'] + '/members', json=dict(zip(fields, person(1)))), 201)
+    [visit] = ok(group_user.post(group['group'] + '/admit', json={}))['visit_ids']
+    cashier = clients['cashier']
+    state_path = f'/api/visits/{visit}/settlement'
+    assert visit not in {row['visit_id'] for row in ok(cashier.get('/api/dues'))}
+    expect(page.locator('#cash_ksk_visit')).to_be_visible()
+    page.locator('#cash_ksk_visit').fill(str(visit))
+    page.get_by_role('button', name='Mở lượt', exact=True).click()
+    expect(page.locator('.cashier-ksk-note')).to_have_text(
+        'Tiền gói do doanh nghiệp chuyển khoản; Quản lý ghi nhận ở màn quyết toán hợp đồng')
+    expect(page.locator('.cashier-package td.r')).to_have_text('0 ₫')
+    expect(page.locator('.cashier-chips')).to_contain_text('Không thu tại quầy')
+    expect(page.locator('.cashier-no-payment')).to_have_text('Lượt này không có khoản thu tại quầy')
+    expect(page.locator('[data-form=payment], [data-form=advance]')).to_have_count(0)
+    assert_cashier_totals(page, ok(cashier.get(state_path))['billing'])
+
+    ok(clients['doctor'].post('/api/orders', json={'visit_id': visit, 'service_id': group['services'][2],
+        'category': 'lab', 'request_key': secrets.token_hex(12)}), 201)
+    go(page, 'cashier')
+    pick(page, 'cash', visit)
+    assert_cashier_totals(page, ok(cashier.get(state_path))['billing'])
+    expect(page.locator('.cashier-package td.r')).to_have_text('0 ₫')
+    expect(page.locator('[data-form=payment] [name=amount]')).to_have_value('23000')
+    expect(page.locator('.cashier-chips')).to_contain_text('Chưa thu')
+    assert payment_count(visit) == 0

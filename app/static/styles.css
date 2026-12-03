@@ -1414,3 +1414,171 @@ button[data-saving] .ui6-saving-text {
 .person-queue .queue-person .queue-card-note {
   white-space: normal;
 }
+
+/* UI-2 — Thu ngân */
+.r4-cash {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+}
+.r4-cash-waiting > .card:first-child {
+  margin-top: 0;
+}
+.r4-cash-waiting .toolbar-actions > .field {
+  min-width: 0;
+  width: 100%;
+}
+.cashier-lookup {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.cashier-lookup > .field {
+  flex: 1;
+  min-width: 0;
+}
+.r4-cash-record {
+  display: flex;
+  flex-direction: column;
+}
+.r4-cash-record .r4-cash-hero {
+  padding: 20px 24px;
+  border-radius: var(--r-28);
+  background: var(--primary-dark);
+  color: var(--white);
+}
+.r4-cash-record .r4-cash-hero h1 {
+  margin: 4px 0 0;
+  color: var(--white);
+  font-size: 56px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.cashier-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.cashier-chips .queue-chip-info {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.r4-cash-record table.s2b-table tbody td:first-child {
+  background: var(--card);
+}
+.r4-cash-record table.s2b-table tbody td.r {
+  font-size: 15px;
+  font-weight: 700;
+}
+.cashier-package td {
+  color: var(--muted);
+}
+.cashier-ksk-note,
+.cashier-feedback,
+.cashier-no-payment,
+.cashier-mobile {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: var(--r-12);
+}
+.cashier-ksk-note,
+.cashier-no-payment,
+.cashier-mobile {
+  color: var(--info-ink);
+  background: var(--info-soft);
+}
+.cashier-feedback[role=status] {
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  scroll-margin-top: calc(var(--shell-h, 0px) + 16px);
+}
+.cashier-receipt button {
+  max-width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  white-space: normal;
+}
+body[data-screen=cashier] #toast {
+  pointer-events: none;
+}
+.cashier-totals {
+  margin: 12px 0 0;
+}
+.cashier-totals > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cashier-totals > div:last-child {
+  border: 0;
+}
+.cashier-totals dd {
+  margin: 0;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.cashier-payment {
+  display: contents;
+}
+.cashier-fields {
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-20);
+}
+.cashier-fields input[type=number],
+.cashier-fields output {
+  font-variant-numeric: tabular-nums;
+}
+.cashier-fields .r5-cash-change > span {
+  color: var(--ink);
+}
+.cashier-fields [data-r5-cash-short] {
+  flex-basis: 100%;
+  margin: 0;
+}
+.cashier-fields [data-r5-cash-short][hidden],
+.cashier-mobile {
+  display: none;
+}
+.cashier-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 8;
+  display: flex;
+  order: 1;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-20);
+  background: var(--card);
+}
+.cashier-dock button,
+.cashier-lookup button {
+  min-height: 44px;
+}
+.r4-cash .table td,
+#ui6-dialog.cashier-confirmation [data-ui6-accept],
+#ui6-dialog.cashier-confirmation #ui6-description {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+@media screen and (max-width: 900px) {
+  .r4-cash { grid-template-columns: minmax(0, 1fr); }
+}
+@media screen and (max-width: 480px) {
+  .r4-cash-record .r4-cash-hero h1 { font-size: 40px; }
+  .cashier-mobile { display: block; }
+  .cashier-payment, .cashier-writes { display: none; }
+}
+@media print {
+  .cashier-dock, .cashier-fields, .cashier-writes, .cashier-mobile { display: none; }
+}

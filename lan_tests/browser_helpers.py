@@ -54,9 +54,9 @@ def send(page, trigger, toast=None, *, dialog_text=None):
     with page.expect_response(lambda r: '/api/' in r.url and r.request.method in ('POST', 'PUT')) as sent:
         action = trigger.get_attribute('data-action')
         settlement = trigger.get_attribute('data-s2e-settlement')
-        billing = trigger.evaluate("button => button.form?.dataset.kskBillingForm || ''")
+        billing, form = trigger.evaluate("button => [button.form?.dataset.kskBillingForm, button.form?.dataset.form]")
         trigger.click()
-        if (settlement or billing in ('close', 'reopen', 'void') or (action or '').startswith('review-')
+        if (settlement or form in ('payment', 'advance') or billing in ('close', 'reopen', 'void') or (action or '').startswith('review-')
                 or action in ('complete-visit', 'dispense', 'cancel-rx', 'execute-task')):
             dialog = page.locator('#ui6-dialog')
             if action == 'cancel-rx' and dialog_text is None:

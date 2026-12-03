@@ -225,7 +225,10 @@ class Day:
                 self.audit('stock_received_demo', 'stock_lot', lid, 'pharmacy')
 
     def ui(self, role):
-        return go(self.pages[role], {'technician': 'lab'}.get(role, role))
+        page = self.pages[role]
+        if role == 'cashier':
+            page.set_viewport_size({'width': 481, 'height': 900})
+        return go(page, {'technician': 'lab'}.get(role, role))
 
     def create_visit(self, index, ui=False):
         patient = f'{self.tag} bệnh nhân giả lập {index:02}'
@@ -869,8 +872,13 @@ def test_kho_theo_lo_fefo_va_luot_huy(day):
 
 def test_mot_luot_390px_ky_ket_qua_ket_thuc_va_doi_chieu_bao_cao(day):
     v = day.visits[0]
+    cashier = day.pages['cashier']
+    cashier.set_viewport_size({'width': 390, 'height': 900})
     for role, page in day.pages.items():
         assert page.viewport_size['width'] == 390, role
+    pick(cashier, 'cash', day.visits[7]['id'])
+    expect(cashier.locator('.cashier-mobile')).to_be_visible()
+    expect(cashier.locator('[data-form="payment"]:visible')).to_have_count(0)
     assert day.ledger.browser_sessions == set(day.pages)
     for kind, rid in [('lab_report', v['lab_report']), ('ultrasound', v['ultrasound_report'])]:
         signed = day.call('doctor', 'GET', f'/api/document-signatures/{kind}/{rid}')
