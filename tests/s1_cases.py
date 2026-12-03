@@ -12,6 +12,11 @@ def queue_row(client, path, row_id, key=None):
 
 def check_allergy_states(clients, db, vid):
     doctor = clients['doctor']
+    reception = clients['reception']
+    with db() as c:
+        patient = c.execute('SELECT id,code FROM patients WHERE id=(SELECT patient_id FROM visits WHERE id=?)',
+                            (vid,)).fetchone()
+    patient_path = f'/api/patients?q={patient["code"]}'
     for value, expected in [
         ('', 'chua_khai_thac'),
         (None, 'chua_khai_thac'),
@@ -20,6 +25,7 @@ def check_allergy_states(clients, db, vid):
         ('KHÔNG DỊ ỨNG', 'khong'),
         ('  Không\t dị  ứng  ', 'khong'),
         ('Penicillin', 'co'),
+        ('  Penicillin <A>\nPhát ban  ', 'co'),
         ('Chưa khai thác', 'co'),
     ]:
         # Ghi trực tiếp để kiểm cả dữ liệu cũ chưa qua chuẩn hóa khi lưu.
@@ -32,8 +38,27 @@ def check_allergy_states(clients, db, vid):
             assert type(row['has_allergy']) is int
             assert row['has_allergy'] == int(expected == 'co')
             assert 'allergies' not in row
-    reception_row = queue_row(clients['reception'], '/api/visits', vid)
-    assert {'has_allergy', 'allergy_state', 'allergies'}.isdisjoint(reception_row)
+            if expected == 'co' and key == 'visits':
+                assert row['allergy_text'] == value
+            else:
+                assert 'allergy_text' not in row
+        row = queue_row(reception, patient_path, patient['id'])
+        assert row['allergy_state'] == expected
+        assert 'allergies' not in row
+        if expected == 'co':
+            assert row['allergy_text'] == value
+        else:
+            assert 'allergy_text' not in row
+    reception_row = queue_row(reception, '/api/visits', vid)
+    assert {'has_allergy', 'allergy_state', 'allergies', 'allergy_text'}.isdisjoint(reception_row)
+    assert reception.get('/api/doctor/queue').status_code == 403
+    assert {'allergy_state', 'allergy_text'}.isdisjoint(queue_row(doctor, patient_path, patient['id']))
+    if 'admin' in clients:
+        assert {'allergy_state', 'allergy_text'}.isdisjoint(queue_row(clients['admin'], patient_path, patient['id']))
+    if 'doctor2' in clients:
+        other_queue = clients['doctor2'].get('/api/doctor/queue')
+        assert other_queue.status_code == 200
+        assert all(row['id'] != vid for row in other_queue.json()['visits'])
 
 
 def check_pending_deductions(clients, vid):
