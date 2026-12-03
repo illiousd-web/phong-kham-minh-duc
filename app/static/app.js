@@ -254,8 +254,25 @@ window.addEventListener('beforeunload',event=>{
  event.returnValue='';
 });
 for(const name of ['input','change']){
- document.addEventListener(name,event=>queueMicrotask(()=>updateDraft(event.target.form)));
+ document.addEventListener(name,event=>window.queueMicrotask(()=>updateDraft(event.target.form)));
 }
+document.addEventListener('focusin',event=>{
+ const form=event.target.closest('dialog form');
+ if(form&&tracksDraft(form)&&!drafts.has(form))drafts.set(form,JSON.stringify(formDraft(form)));
+});
+const closeConfirmed=new WeakSet();
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-m5="close"],[data-s2c-close],[data-s2d-close]');
+ if(!button||closeConfirmed.has(button))return;
+ const dialog=button.closest('dialog');
+ if(!dialog||!dirtyForms(dialog).length&&!dialog.querySelector('[data-saving]'))return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ if(dialog.querySelector('[data-saving]')||!await canLeave(dialog))return;
+ closeConfirmed.add(button);
+ button.click();
+ closeConfirmed.delete(button);
+},true);
 document.addEventListener('cancel',async event=>{
  const dialog=event.target;
  if(dialog===sharedDialog)return;
@@ -320,15 +337,18 @@ for(const name of ['submit','click']){
  },true);
 }
 
-async function api(path,options={}) {
- const method=options.method||'GET';
+function api(path,options={}) {
+ return trackWrite(options.method,()=>callApi(path,options));
+}
+
+async function trackWrite(method='GET',operation) {
  const event=writeEvent;
  const button=event?.eventPhase&&(
   event.type==='submit'?event.submitter:event.target.closest('button[type=button],button:not([type])')
  );
  const owner=event?.type==='submit'?event.target:button;
  if(!button||!owner||saves.has(owner)||button.closest('#ui6-dialog')||['GET','HEAD'].includes(method.toUpperCase())){
-  return callApi(path,options);
+  return operation();
  }
  // The handler has already built its payload. The temporary disable cannot
  // omit successful form controls from that payload.
@@ -337,7 +357,7 @@ async function api(path,options={}) {
  const release=savingButton(button);
  if(owner.nextElementSibling?.matches('.ui6-error'))owner.nextElementSibling.remove();
  try{
-  const response=await callApi(path,options);
+  const response=await operation();
   if(before!==null&&before===JSON.stringify(formDraft(owner)))cleanDraft(owner);
   return response;
  }catch(error){
@@ -1555,6 +1575,12 @@ document.addEventListener('submit',async event=>{
 });
 
 const dialogActions=new Set(['cancel-rx','dispense','complete-visit','cancel-order','cancel-task','reverse-discount']);
+// Prescription handlers use their own response format and transport.
+document.addEventListener('DOMContentLoaded',()=>{
+ const request=M6.request.bind(M6);
+ M6.request=(path,options={})=>trackWrite(options.method,()=>request(path,options));
+},{once:true});
+
 // KSK provides the contract route and retains its own screen refresh.
 document.addEventListener('DOMContentLoaded',()=>{
  const submit=KskBilling.submit.bind(KskBilling);
@@ -1574,6 +1600,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
   const [title,message,confirmLabel,endpoint,body,success]=commands[action];
   const accepted=await openSharedDialog({title,message,confirmLabel,run:()=>api(endpoint,{method:'POST',body})});
+  if(!accepted)requestAnimationFrame(()=>form.querySelector('button[type=submit]')?.focus());
   return accepted?success:'';
  };
 },{once:true});

@@ -13,13 +13,13 @@ from playwright.sync_api import sync_playwright
     ('GET',{'idempotency_key':'gia-lap'},1,1)])
 def test_only_idempotent_write_retries_once_after_retry_after(method,body,failures,expected):
     source = (Path(__file__).resolve().parents[1]/'app/static/app.js').read_text()
-    function = source[source.index('async function api('):source.index('function field(')]
+    function = source[source.index('function api('):source.index('function field(')]
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH','/usr/bin/chromium'), args=['--no-sandbox','--disable-dev-shm-usage'])
         if os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR'):
             assert browser.version.split('.')[0] == os.environ['MINHDUC_EXPECT_CHROMIUM_MAJOR']
         page = browser.new_page()
-        page.evaluate('window.authHeader=()=>({});'+function)
+        page.evaluate('window.authHeader=()=>({});window.writeEvent=null;window.connectionStatus=()=>{};'+function)
         result = page.evaluate('''async ({method,body,failures})=>{
           let calls=[];window.fetch=async (url,options)=>{
             calls.push({body:options.body,at:performance.now()});
