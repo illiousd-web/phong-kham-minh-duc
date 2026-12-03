@@ -1,10 +1,11 @@
 """Ordered fields shared by entry, validation and the printed Mẫu số 03."""
 from datetime import date
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
 
 from .ksk import required_date
+from .ksk_mau03_bmi import calculate_bmi
 
 TITLE = 'Giấy khám sức khỏe và khám sức khỏe định kỳ dùng cho người từ đủ 18 tuổi trở lên'
 REASONS = ('Khám sức khỏe định kỳ', 'Khám phân loại sức khỏe để đi học', 'Khám phân loại sức khỏe để đi làm')
@@ -175,6 +176,5 @@ def clean_fields(section, values, exam_date):
     if section == 'admin' and age_at(result['birth'], exam_date) < 18:
         raise HTTPException(422, 'Mẫu 03 dùng cho người từ đủ 18 tuổi vào ngày khám')
     if section == 'physical' and result['height'] and result['weight']:
-        height = Decimal(result['height']) / 100
-        result['bmi'] = str((Decimal(result['weight']) / height**2).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP))
+        result['bmi'] = calculate_bmi(result['height'], result['weight'])
     return result

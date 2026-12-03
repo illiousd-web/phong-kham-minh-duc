@@ -29,6 +29,14 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-test.lock
       - run: pip install -r requirements-test.lock
+      - name: Build the optional Rust BMI extension
+        working-directory: rust/minhduc_core
+        run: |
+          rustc --version
+          python -m pip install 'maturin==1.9.4'
+          python -m maturin build --locked --release --interpreter python
+          python -m pip install --no-deps target/wheels/*.whl
+          python -c "from _minhduc_core import bmi; assert bmi('200', '80.2') == '20.1'"
       - name: Ubuntu mirror and apt retry settings
         run: |
           sudo sed -i 's|https\?://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
@@ -212,6 +220,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Build and test the optional Rust BMI extension
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements-test.lock 'maturin==1.9.4'
+          if ($LASTEXITCODE) { throw 'Test dependencies' }
+          Push-Location rust/minhduc_core
+          try {
+            rustc --version
+            if ($LASTEXITCODE) { throw 'Rust toolchain' }
+            python -m maturin build --locked --release --interpreter python
+            if ($LASTEXITCODE) { throw 'Rust wheel build' }
+            $wheel = Get-ChildItem target/wheels -File -Filter '*.whl'
+            if (@($wheel).Count -ne 1) { throw 'Expected one Rust wheel' }
+            python -m pip install --no-deps $wheel.FullName
+            if ($LASTEXITCODE) { throw 'Rust wheel install' }
+          } finally {
+            Pop-Location
+          }
+          python -c "from _minhduc_core import bmi; assert bmi('200', '80.2') == '20.1'"
+          if ($LASTEXITCODE) { throw 'Rust wheel import' }
+          python -m pytest tests/test_ksk_mau03_bmi.py -q
+          if ($LASTEXITCODE) { throw 'Rust BMI equivalence tests' }
       - name: Build CaiDat_PhongKhamMinhDuc.exe with Inno Setup
         shell: pwsh
         run: |
@@ -225,7 +255,9 @@ jobs:
           if ($install.ExitCode -ne 0) { throw "Inno Setup compiler install exit $($install.ExitCode)" }
           $compiler = Join-Path $toolDir 'ISCC.exe'
           $payload = Join-Path $env:RUNNER_TEMP 'minhduc-installer'
-          python deploy/windows/installer/build_payload.py $payload
+          $pyd = python -c "from _minhduc_core import _minhduc_core; print(_minhduc_core.__file__)"
+          if ($LASTEXITCODE) { throw 'Rust extension path' }
+          python deploy/windows/installer/build_payload.py $payload --rust-pyd $pyd
           if ($LASTEXITCODE) { throw "Payload build exit $LASTEXITCODE" }
           $messages = Join-Path $payload 'Vietnamese.isl'
           Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_6_1/Files/Languages/Unofficial/Vietnamese.isl' -OutFile $messages
@@ -235,6 +267,8 @@ jobs:
           $output = Join-Path $env:RUNNER_TEMP 'minhduc-exe'
           & $compiler "/DPayloadDir=$payload" "/O$output" deploy/windows/installer/MinhDuc.iss
           if ($LASTEXITCODE) { throw "Inno Setup compile exit $LASTEXITCODE" }
+          $exe = Get-Item (Join-Path $output 'CaiDat_PhongKhamMinhDuc.exe')
+          "CaiDat_PhongKhamMinhDuc.exe: $($exe.Length) bytes" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: CaiDat_PhongKhamMinhDuc
@@ -344,6 +378,20 @@ jobs:
             if ($LASTEXITCODE) { throw 'Unexpected fresh install health report' }
           } elseif ($result -notmatch ': 0$') {
             throw "Unexpected CaiDat result: $result"
+          }
+      - name: Check the Python default and load the packaged Rust BMI extension
+        run: |
+          $py = 'C:\MinhDuc\.venv\Scripts\python.exe'
+          Push-Location C:\MinhDuc
+          try {
+            & $py -c "import os; from app import ksk_mau03_bmi as bmi; assert 'MINHDUC_RUST_CORE' not in os.environ; assert bmi.calculate_bmi is bmi._bmi_python; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
+            if ($LASTEXITCODE) { throw 'Default Python BMI failed' }
+            $env:MINHDUC_RUST_CORE = '1'
+            & $py -c "from pathlib import Path; import _minhduc_core as core; from app import ksk_mau03_bmi as bmi; assert Path(core.__file__).resolve() == Path.cwd() / '_minhduc_core.cp312-win_amd64.pyd'; assert bmi.calculate_bmi is core.bmi; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
+            if ($LASTEXITCODE) { throw 'Packaged Rust BMI failed' }
+          } finally {
+            Remove-Item Env:\MINHDUC_RUST_CORE -ErrorAction SilentlyContinue
+            Pop-Location
           }
       - name: Verify the Desktop and Start shortcuts created by the EXE
         run: .\.github\scripts\Test-InstallerExe.ps1 -Mode Links
