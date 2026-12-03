@@ -56,6 +56,7 @@ def test_v050_all_workflows_https_browser(clients,visit):
                 assert clients['doctor'].get(f'/api/visits/{visit}').json()['diagnosis']=='Chẩn đoán giả lập v0.5 trên HTTPS'
                 d.locator('[data-form="assign-nurse"] [name="nurse_id"]').select_option(str(IDS['nurse']))
                 send(d,d.locator('[data-form="assign-nurse"] button'),'Đã phân công')
+                d.locator('.doctor-tabs [data-target=orders]').click()
                 d.locator('[data-form="order"] [name="service_id"]').select_option(str(sid))
                 d.locator('[data-form="order"] [name="defer_approval"]').select_option('1');submit(d,'order','Đã lưu nháp')
                 send(d,d.locator('[data-action="authorize-order"]').first,'Đã duyệt chỉ định')
@@ -64,7 +65,8 @@ def test_v050_all_workflows_https_browser(clients,visit):
                 tech=go(pages['technician'],'lab');pick(tech,'order',order['id'])
                 tech.locator('[data-form="result"] [name="result_text"]').fill('Glucose | 5,0 | mmol/L | 3,9–5,6 |\nKết luận: Kết quả giả lập')
                 submit(tech,'result','Đã chuyển kết quả')
-                d=go(d,'doctor');send(d,d.locator(f'[data-action="approve"][data-id="{order["id"]}"]'),'Đã duyệt kết quả')
+                d=go(d,'doctor');d.locator('.doctor-tabs [data-target=orders]').click();send(d,d.locator(f'[data-action="approve"][data-id="{order["id"]}"]'),'Đã duyệt kết quả')
+                d.locator('.doctor-tabs [data-target=rx]').click()
                 d.get_by_text('Kê / cấp thuốc từ kho (quy trình hiện có)',exact=True).click()
                 d.locator('[data-form="rx"] [name="medicine_id"]').select_option(str(mid))
                 expect(d.locator('[data-form="rx"] [name="unit_id"] option')).to_have_count(2)
@@ -81,6 +83,7 @@ def test_v050_all_workflows_https_browser(clients,visit):
                 download.value.save_as(str(evidence/'B-don-da-cap.pdf'))
                 did=next(x['id'] for x in clients['pharmacy'].get('/api/dispensations').json() if x['visit_id']==visit)
                 pick(pharm,'dispense',did);pharm.locator('[data-form="return"]').wait_for();pharm.screenshot(path=str(evidence/'B-cap-phat.png'),full_page=True)
+                d.locator('.doctor-tabs [data-target=exam]').click()
                 d.locator('[data-form="nursing-task"] [name="content"]').fill('Theo dõi sinh hiệu giả lập sau khám')
                 submit(d,'nursing-task','Đã giao y lệnh')
                 n=go(pages['nurse'],'nurse');pick(n,'nurse-visit',visit)
@@ -100,7 +103,7 @@ def test_v050_all_workflows_https_browser(clients,visit):
                 cash.locator('#workspace summary').filter(has_text='Nhận tiền ứng trước').click()
                 cash.locator('[data-form="advance"] [name="amount"]').fill('50000');submit(cash,'advance','Đã nhận tiền ứng trước')
                 assert clients['admin'].put('/api/ui-settings',json={'advance_payment':False}).status_code==200
-                d=go(d,'doctor');send(d,d.locator('[data-action="complete-visit"]'),'Đã hoàn tất')
+                d=go(d,'doctor');d.locator('.doctor-tabs [data-target=exam]').click();send(d,d.locator('[data-action="complete-visit"]'),'Đã hoàn tất')
                 d.locator('[data-form="addendum"]').wait_for();d.screenshot(path=str(evidence/'D-khoa-luot.png'),full_page=True)
                 state=clients['cashier'].get(f'/api/visits/{visit}/settlement').json()
                 assert state['clinical_status']=='completed' and state['billing']['due']==155000 and state['dispensing_status']=='dispensed',state

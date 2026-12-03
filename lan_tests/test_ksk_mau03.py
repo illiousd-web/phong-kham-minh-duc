@@ -117,6 +117,12 @@ def test_ksk_mau03_chromium(https_server, clients, operator, width):
         with page.expect_response(lambda r: r.url.endswith('/open')) as scanned:
             scan.press('Enter')
         record = ok_browser(scanned.value)
+        if width <= 480:
+            expect(page.get_by_label('1. Họ và tên (viết chữ in hoa)')).not_to_be_editable()
+            expect(section('physical').locator('button[type=submit]')).to_be_hidden()
+            no_horizontal_scroll(page)
+            page.set_viewport_size({'width': 900, 'height': 880})
+            page.get_by_label('1. Họ và tên (viết chữ in hoa)').focus()
         expect(page.get_by_label('1. Họ và tên (viết chữ in hoa)')).to_be_focused()
         expect(section('obstetrics')).to_be_visible()
         expect(page.get_by_label('b) Tiền sử thai sản (đối với phụ nữ)')).to_be_visible()
@@ -172,13 +178,9 @@ def test_ksk_mau03_chromium(https_server, clients, operator, width):
         with pymupdf.open(stream=raw, filetype='pdf') as document:
             assert len(document) == 2
             assert 'NGƯỜI KẾT LUẬN' in document[1].get_text()
-            for i, pdf_page in enumerate(document, 1):
-                file = evidence / f'm03-pdf-trang-{i}.png' if width == 1366 else None
+            for pdf_page in document:
                 pixmap = pdf_page.get_pixmap(dpi=150)
-                if file:
-                    pixmap.save(file)
-                else:
-                    assert len(pixmap.tobytes('png')) > 10_000
+                assert len(pixmap.tobytes('png')) > 10_000
             preview = base64.b64encode(document[1].get_pixmap(dpi=124).tobytes('png')).decode()
         # Use a new page so the local PDF preview has no clinic-origin CSS policy.
         preview_page = browser.new_page(viewport={'width': width, 'height': 880})
@@ -194,3 +196,63 @@ def test_ksk_mau03_chromium(https_server, clients, operator, width):
 def ok_browser(response):
     assert response.ok, response.text()
     return response.json()
+
+
+def test_ui3_mau03_scan_guard_after_open(https_server, clients, operator):
+    from .browser_helpers import pick, settle
+
+    fixture, _, codes = setup_mau03({**clients, 'ksk': operator[0]}, db, IDS['doctor2'], IDS['doctor2'])
+    with db() as connection:
+        visit_id = connection.execute(
+            '''SELECT a.visit_id FROM ksk_admissions a JOIN ksk_members m ON m.id=a.member_id
+               WHERE m.group_id=? AND m.employee_code=?''', (fixture['group_id'], codes[0]),
+        ).fetchone()['visit_id']
+    origin, certdir = https_server
+    cert = x509.load_pem_x509_certificate((certdir / 'server.crt').read_bytes())
+    key = cert.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    pin = base64.b64encode(hashlib.sha256(key).digest()).decode()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH', '/usr/bin/chromium'),
+            args=['--no-sandbox', '--disable-dev-shm-usage', '--ignore-certificate-errors-spki-list=' + pin])
+        page = browser.new_page(viewport={'width': 1366, 'height': 768})
+        page.goto(origin)
+        page.locator('[name=username]').fill('test_doctor2')
+        page.locator('[name=password]').fill(PASSWORDS['doctor2'])
+        page.locator('[data-form=login] button').click()
+        page.locator('.account-trigger').wait_for()
+        settle(page)
+        pick(page, 'visit', visit_id)
+        expect(page.locator('.r3-progress')).to_contain_text('Khám sức khỏe đoàn')
+        expect(page.locator('[data-target=rx], [data-form=order]')).to_have_count(0)
+        expect(page.locator('.r3-progress')).not_to_contain_text('Thu tiền')
+        page.get_by_role('button', name='Mở hồ sơ Mẫu 03').click()
+        page.locator('#mau03-group').select_option(str(fixture['group_id']))
+        scan = page.get_by_label('Mã người khám', exact=True)
+
+        def open_record(code):
+            scan.fill(code)
+            with page.expect_response(lambda response: response.url.endswith('/open')) as pending:
+                scan.press('Enter')
+            return ok_browser(pending.value)
+
+        first = open_record(codes[0])
+        expect(page.locator('.mau03-identity .r3-progress')).to_contain_text('IV. Kết luận')
+        section = page.locator('[data-mau03-form=section][data-key=physical]')
+        height = section.locator('[name=height]')
+        height.fill(PHYSICAL['height'])
+        section.locator('[name=weight]').fill(PHYSICAL['weight'])
+        expect(section.locator('.ui6-draft')).to_have_text('Chưa lưu')
+        scan.fill(codes[1])
+        scan.press('Enter')
+        guard = page.locator('#ui6-dialog')
+        expect(guard.locator('button')).to_have_text(['Ở lại', 'Bỏ thay đổi', 'Lưu'])
+        guard.get_by_role('button', name='Ở lại').click()
+        expect(height).to_have_value(PHYSICAL['height'])
+        scan.press('Enter')
+        with page.expect_response(lambda response: response.url.endswith('/open')) as pending:
+            guard.get_by_role('button', name='Lưu', exact=True).click()
+        assert ok_browser(pending.value)['member_id'] != first['member_id']
+        reopened = open_record(codes[0])
+        assert reopened['fields']['physical']['height'] == PHYSICAL['height']
+        expect(section.locator('.ui6-draft')).to_have_count(0)
+        browser.close()

@@ -38,6 +38,9 @@ def test_s2c_sign_password_dialog_and_actual_pdf(https_server, clients, width, t
         settle(page)
         pick(page, 'visit', vid)
         page.locator('[data-action=doctor-tab][data-target=rx]').click()
+        if width <= 480:
+            expect(page.locator(f'[data-s2c-sign=clinical_rx][data-id="{rid}"]')).to_be_hidden()
+            page.set_viewport_size({'width': 900, 'height': 900})
         page.locator(f'[data-s2c-sign=clinical_rx][data-id="{rid}"]').click()
         dialog = page.locator('.s2c-sign-dialog')
         expect(dialog).to_be_visible()

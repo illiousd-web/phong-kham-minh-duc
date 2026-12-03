@@ -36,17 +36,16 @@ def test_m6_missing_ingredient_complete_on_row_and_lock(https_server,clients,req
         page=browser.new_page(viewport={'width':width,'height':900});page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(origin);page.locator('[name=username]').fill('test_doctor');page.locator('[name=password]').fill(PASSWORDS['doctor']);page.locator('[data-form=login] button').click();page.locator('.account-trigger').wait_for();settle(page);pick(page,'visit',vid)
         if width==390:
-            dock_height=page.locator('.r3-exam-dock').bounding_box()['height']
+            expect(page.locator('.r3-exam-dock')).to_be_hidden()
             show_queue_list(page)
             first=page.locator('.doctor-waiting [data-action=pick]').first
             first.scroll_into_view_if_needed()
             expect(first).to_be_visible()
-            padding=page.locator('.r3-waiting').evaluate('e=>parseFloat(getComputedStyle(e).paddingBottom)')
-            assert padding>=dock_height
             first.evaluate("e=>e.scrollIntoView({block:'center'})")
             assert first.evaluate("e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}")
             pick(page,'visit',vid)
             settle(page)
+            page.set_viewport_size({'width': 900, 'height': 900})
             page.locator('[data-action=doctor-tab][data-target=rx]').click()
             search=page.locator('[data-r3-drug-search]')
             search.fill('Thuốc tiếng Việt đang gõ')
@@ -57,6 +56,7 @@ def test_m6_missing_ingredient_complete_on_row_and_lock(https_server,clients,req
             search.dispatch_event('keydown',{'key':'Enter','code':'Enter','isComposing':False,'bubbles':True})
             expect(search).to_have_value('')
             expect(page.locator('.m6-row [name=name]').first).to_have_value('Thuốc tiếng Việt đang gõ')
+        page.locator('[data-action=doctor-tab][data-target=rx]').click()
         row=page.locator('.m6-row').first
         for key,value in {'name':'Tên thuốc mới giả lập '+str(width),'strength':'2 mg','dose':'1','frequency':'2','days':'5','unit':'viên','route':'Uống','timing':'sau ăn'}.items():row.locator('[name='+key+']').fill(value)
         expect(row.locator('[name=quantity]')).to_have_value('10')
@@ -113,7 +113,15 @@ def test_m6_missing_ingredient_complete_on_row_and_lock(https_server,clients,req
             page.locator('#ui6-dialog [data-ui6-accept]').click()
         assert response.value.status==200;settle(page)
         expect(page.locator('#doctor-rx')).to_contain_text('Đã khóa')
-        with page.expect_download() as download:page.locator('#doctor-rx [data-m6-download][data-fmt=pdf]').click()
+        print_button = page.get_by_role('button', name='In đơn', exact=True)
+        rx_id = print_button.get_attribute('data-m6-download')
+        # Observe the print URL without depending on the Chromium PDF viewer.
+        page.evaluate("window.open = () => (window.printPreview = {location: {}, close() {}})")
+        with page.expect_response(lambda r: r.url.endswith(f'/clinical-prescriptions/{rx_id}/form?fmt=pdf')) as printed:
+            print_button.click()
+        assert printed.value.ok and printed.value.headers['content-type'] == 'application/pdf'
+        page.wait_for_function("() => window.printPreview?.location.href?.startsWith('blob:')")
+        with page.expect_download() as download:page.locator('#doctor-rx [data-m6-download][data-fmt=pdf]:not([data-r3-print])').click()
         target=Path('test_evidence/m6');target.mkdir(parents=True,exist_ok=True);download.value.save_as(str(target/f'don-gia-lap-{width}.pdf'))
         page.screenshot(path=str(target/f'ke-don-{width}.png'),full_page=True)
         no_horizontal_scroll(page)
@@ -168,7 +176,7 @@ def test_s1_text_result_two_tabs_keep_first_version(https_server,clients,width):
         context.close();browser.close()
 
 
-def test_r3_mobile_dock_and_drug_search_keeps_focus(https_server,clients):
+def test_ui3_narrow_visit_and_prescription_are_read_only(https_server,clients):
     r=clients['reception']
     patient=r.post('/api/patients',json={'full_name':'Người giả lập tìm thuốc mobile','date_of_birth':'1990-01-01','sex':'Nữ','phone':'0900000000'}).json()['id']
     vid=r.post('/api/visits',json={'patient_id':patient,'doctor_id':IDS['doctor'],'service_id':SERVICE}).json()['id']
@@ -180,16 +188,32 @@ def test_r3_mobile_dock_and_drug_search_keeps_focus(https_server,clients):
         try:
             page=browser.new_page(viewport={'width':390,'height':844})
             page.goto(origin);page.locator('[name=username]').fill('test_doctor');page.locator('[name=password]').fill(PASSWORDS['doctor']);page.locator('[data-form=login] button').click();page.locator('.account-trigger').wait_for();settle(page);pick(page,'visit',vid)
-            buttons=page.locator('.r3-exam-dock button')
-            expect(buttons).to_have_count(3)
-            for button in buttons.all():
-                rect=button.bounding_box();assert rect['width']>=88 and 44<=rect['height']<=56,rect
-                expect(button).to_have_css('white-space','nowrap')
-            expect(page.locator('.r3-exam-documents')).to_contain_text('Xuất chứng từ')
-            expect(page.locator('.r3-exam-documents button')).to_have_count(3)
+            diagnosis = page.locator('[data-form=clinical] [name=diagnosis]')
+            for narrow_width in (390, 480):
+                page.set_viewport_size({'width': narrow_width, 'height': 844})
+                expect(page.get_by_text('Màn hẹp chỉ để xem. Mở trên máy tính để nhập và lưu phiếu khám.')).to_be_visible()
+                expect(diagnosis).not_to_be_editable()
+                expect(page.locator('.r3-exam-dock')).to_be_hidden()
+                expect(page.locator('.r3-exam-documents')).to_contain_text('Xuất chứng từ')
+                expect(page.locator('.r3-exam-documents button')).to_have_count(3)
+                requests = []
+                track_write = lambda request: requests.append(request.url) if request.method == 'PUT' else None
+                page.on('request', track_write)
+                diagnosis.evaluate('field => field.form.requestSubmit()')
+                page.locator('[data-action=doctor-tab][data-target=orders]').click()
+                expect(page.locator('.r3-order-dock')).to_be_hidden()
+                page.locator('[data-action=doctor-tab][data-target=rx]').click()
+                expect(page.locator('[data-r3-drug-search]')).not_to_be_editable()
+                expect(page.locator('.r3-rx-dock')).to_be_hidden()
+                no_horizontal_scroll(page)
+                assert not requests
+                page.remove_listener('request', track_write)
+                page.locator('[data-action=doctor-tab][data-target=exam]').click()
             page.emulate_media(media='print')
             expect(page.locator('.r3-exam-documents')).not_to_be_visible()
             page.emulate_media(media='screen')
+            page.set_viewport_size({'width': 481, 'height': 844})
+            expect(diagnosis).to_be_editable()
             page.locator('[data-action=doctor-jump][data-target=rx]').click()
             search=page.locator('[data-r3-drug-search]');search.type('Para')
             expect(search).to_have_value('Para');expect(search).to_be_focused()

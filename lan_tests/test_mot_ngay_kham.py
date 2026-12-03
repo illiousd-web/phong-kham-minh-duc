@@ -297,6 +297,7 @@ class Day:
         items = self.medicines[:1] if ui else self.medicines
         quantities = {mid: (3 if mid == self.medicines[0][0] else 2) for mid, _ in items}
         if ui:
+            d.locator('.doctor-tabs [data-target=rx]').click()
             d.get_by_text('Kê / cấp thuốc từ kho (quy trình hiện có)',exact=True).click()
             d.locator('[data-form="rx"] [name="medicine_id"]').select_option(str(items[0][0]))
             # The existing UI blocks save until its asynchronous unit lookup completes.
@@ -314,6 +315,7 @@ class Day:
         for oid, category in deferred_results:
             self.result(v, oid, category)
         if ui:
+            d.locator('.doctor-tabs [data-target=exam]').click()
             send(d, d.locator('[data-action="complete-visit"]'))
         else:
             state = self.call('doctor', 'GET', f'/api/visits/{vid}')
@@ -351,6 +353,7 @@ class Day:
     def order(self, v, service, result=False):
         if v['ui']:
             d = self.pages['doctor']
+            d.locator('.doctor-tabs [data-target=orders]').click()
             d.locator('[data-form="order"] [name="service_id"]').select_option(str(service['id']))
             oid = submit(d, 'order').json()['id']
         else:
@@ -381,6 +384,7 @@ class Day:
             submit(t, 'result')
             d = self.ui('doctor')
             pick(d, 'visit', v['id'])
+            d.locator('.doctor-tabs [data-target=orders]').click()
             send(d, d.locator(f'[data-action="approve"][data-id="{oid}"]'))
         else:
             self.call('technician', 'PUT', f'/api/orders/{oid}/result', {'version': 0, 'result_text': text})
@@ -410,6 +414,7 @@ class Day:
         send(doctor, review.locator('[data-m5="approve"]'))
         self.audit('lab_approved', 'lab_report', rid, 'doctor')
         pick(doctor, 'visit', v['id'])
+        doctor.locator('.doctor-tabs [data-target=results]').click()
         doctor.locator(f'[data-s2c-sign="lab_report"][data-id="{rid}"]').click()
         confirm = doctor.locator('.s2c-sign-dialog')
         confirm.locator('input').fill(PASSWORDS['doctor'])
@@ -440,6 +445,7 @@ class Day:
 
         doctor = self.ui('doctor')
         pick(doctor, 'visit', v['id'])
+        doctor.locator('.doctor-tabs [data-target=orders]').click()
         doctor.locator(f'[data-s2d-order="{oid}"]').click()
         dialog = doctor.locator('.s2d-dialog').first
         dialog.locator(f'[data-s2d-read="{rid}"]').click()
@@ -630,6 +636,8 @@ def day(https_server):
             context = browser.new_context(accept_downloads=True, viewport={'width': 390, 'height': 900})
             stack.callback(context.close)
             page = context.new_page(); pages[role] = page
+            if role == 'doctor':
+                page.set_viewport_size({'width': 1366, 'height': 900})
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.on('dialog', lambda dialog: dialog.accept())
             page.on('response', lambda response, role=role: ledger.browser(role, response))
@@ -874,6 +882,11 @@ def test_mot_luot_390px_ky_ket_qua_ket_thuc_va_doi_chieu_bao_cao(day):
     v = day.visits[0]
     cashier = day.pages['cashier']
     cashier.set_viewport_size({'width': 390, 'height': 900})
+    doctor = day.pages['doctor']
+    doctor.set_viewport_size({'width': 390, 'height': 900})
+    pick(doctor, 'visit', v['id'])
+    expect(doctor.locator('.r3-narrow-note')).to_be_visible()
+    expect(doctor.locator('[data-form=clinical] [name=diagnosis]')).not_to_be_editable()
     for role, page in day.pages.items():
         assert page.viewport_size['width'] == 390, role
     pick(cashier, 'cash', day.visits[7]['id'])
