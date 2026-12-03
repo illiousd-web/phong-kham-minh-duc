@@ -369,7 +369,9 @@ async function trackWrite(method='GET',operation) {
   if(before!==null&&before===JSON.stringify(formDraft(owner)))cleanDraft(owner);
   return response;
  }catch(error){
-  if(owner.isConnected)showSaveError(button,error);
+  // Dialogs with their own alert display the error in the calling handler.
+  const dialogAlert=owner.closest('dialog')?.querySelector('[role=alert]:not(.ui6-error)');
+  if(owner.isConnected&&!dialogAlert)showSaveError(button,error);
   throw error;
  }finally{
   release();
