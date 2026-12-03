@@ -152,10 +152,14 @@ function dirtyForms(root) {
  return [...root.querySelectorAll('form')].filter(form=>!form.closest('dialog:not([open])')&&isDirty(form));
 }
 
-const sharedDialog=$('ui6-dialog');
+let sharedDialog=null;
 function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSave=false,run,reasonLength=0}) {
- if(sharedDialog.open)return Promise.resolve(false);
+ if(sharedDialog)return Promise.resolve(false);
  const origin=document.activeElement;
+ sharedDialog=document.createElement('dialog');
+ sharedDialog.id='ui6-dialog';
+ sharedDialog.setAttribute('aria-labelledby','ui6-title');
+ sharedDialog.setAttribute('aria-describedby','ui6-description');
  sharedDialog.innerHTML=`<h2 id="ui6-title">${esc(title)}</h2><p id="ui6-description">${esc(message)}</p>
  ${reasonLength?`<label class="field">Lý do bắt buộc<textarea rows="3" required minlength="${reasonLength}"></textarea></label>`:''}
  <div class="ui6-actions"><button type="button" class="ghost" data-ui6-cancel>${esc(cancelLabel)}</button>
@@ -168,6 +172,8 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
   const finish=result=>{
    sharedDialog.oncancel=null;
    sharedDialog.close();
+   sharedDialog.remove();
+   sharedDialog=null;
    if(origin?.isConnected)origin.focus();
    resolve(result);
   };
@@ -195,6 +201,7 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
    }
    finish(true);
   };
+  document.body.append(sharedDialog);
   sharedDialog.showModal();
   (reason||cancel).focus();
  });
