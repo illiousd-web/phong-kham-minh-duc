@@ -228,7 +228,7 @@ async function canLeave(root) {
  try{
   for(const form of dirty){
    const button=form.querySelector('button[type=submit],button:not([type])');
-   if(!form.reportValidity()||await saveForm(form,button)===false)return false;
+   if(button?.disabled||!form.reportValidity()||await saveForm(form,button)===false)return false;
   }
  }finally{
   deferDraftRender=false;
@@ -1559,7 +1559,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
  else return;
  await render();notify(msg,false,6000);}
 async function saveForm(form,button) {
- if(saves.has(form)||button?.disabled)return false;
+ if(saves.has(form))return false;
  return runSaving(form,button,async()=>{
   const result=await handleForm(form);
   if(result!==false)cleanDraft(form);
