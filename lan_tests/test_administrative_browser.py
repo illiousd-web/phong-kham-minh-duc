@@ -13,7 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from .conftest import IDS, PASSWORDS, SERVICE, db
 from .test_tls_chrome_compat import https_server as https_server  # pytest discovers this imported fixture.
-from .browser_helpers import settle, pick, go, no_horizontal_scroll
+from .browser_helpers import settle, pick, go, no_horizontal_scroll, show_queue_list
 from app.labels import VN_TZ
 from tests.test_self_review import manager_setup as manager_setup
 
@@ -54,6 +54,7 @@ def test_administrative_practitioner_and_refund_ui(https_server, clients, reques
         login('reception')
         for width in (1366,390):
             page.set_viewport_size({'width':width,'height':900})
+            show_queue_list(page)
             page.locator('[data-form=patient-search] [name=q]').fill('000000001234')
             page.locator('[data-form=patient-search] button').first.click();settle(page)
             table=page.locator('.r2-patients')

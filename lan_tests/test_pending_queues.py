@@ -77,7 +77,7 @@ def test_r5_pharmacy_and_nurse_layouts(https_server, clients, visit):
     from cryptography.hazmat.primitives import serialization
     from playwright.sync_api import sync_playwright, expect
     from .conftest import PASSWORDS
-    from .browser_helpers import settle, pick, no_horizontal_scroll
+    from .browser_helpers import settle, pick, no_horizontal_scroll, show_queue_list
 
     medicine_name = 'Thuốc giả lập R5 ' + secrets.token_hex(5)
     response = clients['manager'].post('/api/catalog/medicines', json={'name': medicine_name, 'base_unit': 'viên'})
@@ -125,6 +125,7 @@ def test_r5_pharmacy_and_nurse_layouts(https_server, clients, visit):
                     page.screenshot(path=str(evidence / f'{role}-{width}.png'))
                     if role == 'pharmacy':
                         expect(page.locator('#r5-rx-detail')).to_contain_text(medicine_name)
+                        show_queue_list(page)
                         search = page.locator('[data-r5-search]')
                         expect(search).to_have_css('border-radius', '999px')
                         search_box = search.bounding_box()
@@ -184,7 +185,7 @@ def test_r5_selected_prescription_dispense_pdf_cancel_and_pages(https_server, cl
     from playwright.sync_api import sync_playwright, expect
     from .conftest import PASSWORDS, SERVICE
     from .test_v050_abcd import medicine, rx
-    from .browser_helpers import settle, pick, send, go
+    from .browser_helpers import settle, pick, send, go, show_queue_list
     import secrets
 
     patient_id = clients['doctor'].get(f'/api/visits/{visit}').json()['patient_id']
@@ -218,6 +219,7 @@ def test_r5_selected_prescription_dispense_pdf_cancel_and_pages(https_server, cl
             detail = page.locator('#r5-rx-detail')
             pick(page, 'pharmacy-rx', first)
             expect(detail.locator('[data-action=dispense]')).to_have_attribute('data-id', str(first))
+            show_queue_list(page)
             search = page.locator('[data-r5-search]')
             search.fill(other_name)
             expect(detail).to_be_hidden()
@@ -243,6 +245,7 @@ def test_r5_selected_prescription_dispense_pdf_cancel_and_pages(https_server, cl
                 assert states == {first: 'draft', second: 'dispensed'}
                 assert c.execute('SELECT COUNT(*) FROM dispensations WHERE prescription_id=?', (first,)).fetchone()[0] == 0
                 assert c.execute('SELECT COUNT(*) FROM dispensations WHERE prescription_id=?', (second,)).fetchone()[0] == 1
+            show_queue_list(page)
             search.fill('')
             pick(page, 'pharmacy-rx', first)
             cancelled = send(page, detail.locator(f'[data-action=cancel-rx][data-id="{first}"]'))
@@ -274,6 +277,7 @@ def test_r5_selected_prescription_dispense_pdf_cancel_and_pages(https_server, cl
             with page.expect_download() as download:
                 detail.locator(f'[data-kind=rx][data-id="{seeded[0]}"][data-format=pdf]').click()
             assert Path(download.value.path()).read_bytes().startswith(b'%PDF-')
+            show_queue_list(page)
             page.locator('[data-action=rx-page][data-id="0"]').click()
             settle(page)
             expect(page.locator('.r5-rx-queue')).to_contain_text('Trang 1')

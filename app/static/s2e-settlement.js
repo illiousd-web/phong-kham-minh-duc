@@ -18,14 +18,15 @@ const S2ESettlement={
   const pageSize=25;
   const pages=Math.max(1,Math.ceil(pending.length/pageSize));
   this.cashPage=Math.min(this.cashPage,pages);
-  const rows=pending.slice((this.cashPage-1)*pageSize,this.cashPage*pageSize).map(item=>{
+  const rows=pending.slice((this.cashPage-1)*pageSize,this.cashPage*pageSize).map((item,i)=>{
    const bill={unpriced_count:item.unpriced_count,due:Math.max(0,item.charged-item.paid),
     refund_due:Math.max(0,item.paid-item.charged)};
-   return {id:item.visit_id,name:item.patient_name,
-    sub:item.patient_code+' · '+(this.blockReason(bill)||'Đã thu đủ')};
+   const status=bill.unpriced_count?'unpriced':bill.due?(item.paid>0?'partial':'unpaid'):item.paid>0?'paid':null;
+   return {id:item.visit_id,number:(this.cashPage-1)*pageSize+i+1,name:item.patient_name,amount:status==='partial'?money(bill.due):'',status,
+    sub:item.patient_code+' · lượt #'+item.visit_id+' · '+(this.blockReason(bill)||'Đã thu đủ')};
   });
   const pager=pages>1?this.pager(this.cashPage>1?this.cashPage-1:0,this.cashPage<pages?this.cashPage+1:0,'cash','Trang '+this.cashPage+'/'+pages):'';
-  return card(r4Queue(rows,'cash-settlement',selected,'Không còn lượt chờ kết thúc tài chính.')+pager,
+  return card(r4Queue(rows,'cash-settlement',selected)+pager,
    'Chờ kết thúc tài chính · '+pending.length+' lượt');
  },
 

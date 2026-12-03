@@ -1,5 +1,5 @@
 'use strict';
-/* global connectedFetch, readConnected, openSharedDialog, showSaveError */
+/* global connectedFetch, readConnected, openSharedDialog, showSaveError, r4Queue, queueBack */
 const M5={
  afterCloseLabel:'Có kết quả điều chỉnh sau khi đóng lượt',importPreviews:new WeakMap(),
  roundedPreview(value,decimals){const m=String(value).trim().replace(',','.').match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);if(!m||!(m[2]||m[3]))return null;const e=Number(m[4]||0);if(!Number.isInteger(e)||Math.abs(e)>50)return null;const scale=(m[3]||'').length-e;if(scale<=decimals)return null;let n=BigInt((m[2]||'0')+(m[3]||''));const divisor=10n**BigInt(scale-decimals);n=(n+divisor/2n)/divisor;const digits=String(n).padStart(decimals+1,'0');return (m[1]==='-'&&n!==0n?'-':'')+(decimals?digits.slice(0,-decimals)+','+digits.slice(-decimals):digits)},
@@ -27,13 +27,23 @@ const M5={
   const filters=[['','Tất cả'],...stages].map(([value,label])=>{
    return `<button type="button" data-r4-stage="${value}" aria-pressed="${this.status===value}">${esc(label)}</button>`;
   }).join('');
-  const rows=result.items.map(x=>{
-   return `<article class="r4-person${this.selected&&x.report_id===this.selected?' current':''}"><span class="r4-number">${x.order_id}</span><div class="r4-person-text"><b title="${esc(x.patient_name+' · '+x.name)}">${esc(x.patient_name)} · ${esc(x.name)}</b><span>Chỉ định #${x.order_id}</span>${x.visit_status==='completed'&&x.replaces_id?'<p class="m5-closed-correction">Điều chỉnh sau đóng lượt</p>':''}</div><span class="status r4-stage-${x.stage}">${esc(this.stages[x.stage])}</span><button class="${x.stage==='working'?'btn-blue':'ghost'}" data-m5="open" data-order="${x.order_id}" data-id="${x.report_id||''}">${x.report_id?'Mở phiếu':'Lập phiếu theo chỉ số'}</button></article>`;
-  }).join('');
-  const list=`<section class="card r4-m5-list"><div class="r4-tabs">${filters}</div><p>${result.total} chỉ định</p>${rows||empty('Chưa có chỉ định xét nghiệm.')}<div class="toolbar-actions"><button data-m5="prev" ${this.offset?'':'disabled'}>Trang trước</button><button data-m5="next" ${this.offset+30<result.total?'':'disabled'}>Trang sau</button></div></section>`;
-  let body=`<div class="r4-m5-top"><section class="r2-hero r4-blue">${r2Mark}<h1>Phiếu xét nghiệm</h1><p>Nhập kết quả theo từng chỉ số; bác sĩ duyệt trước khi trả.</p></section>${summary}</div>${list}`;
-  if(this.selected)body+=`<div class="r4-m5-editor">${await this.editor(this.selected)}</div>`;
-  return body;
+  const rows=result.items.map(x=>({
+   id:x.report_id,number:x.order_id,orderId:x.order_id,
+   name:x.patient_name,sub:x.name+' · Chỉ định #'+x.order_id,
+   status:x.stage==='approved'?'reviewed':x.stage,
+   note:(x.visit_status==='completed'&&x.replaces_id?'Điều chỉnh sau đóng lượt · ':'')+
+    (x.report_id?'Mở phiếu':'Lập phiếu theo chỉ số')
+  }));
+  const list=`<section class="card r4-m5-list" data-queue-list><div class="r4-tabs">${filters}</div>
+   <p>${result.total} chỉ định</p>${r4Queue(rows,'lab-report',this.selected)}
+   <div class="toolbar-actions"><button data-m5="prev" ${this.offset?'':'disabled'}>Trang trước</button><button data-m5="next" ${this.offset+30<result.total?'':'disabled'}>Trang sau</button></div></section>`;
+  const detail=this.selected?`<div class="r4-m5-editor" data-queue-detail="${this.selected}">${queueBack}${await this.editor(this.selected)}</div>`:'';
+  return `<div class="r4-m5-top" data-queue-list><section class="r2-hero r4-blue"><h1>Phiếu xét nghiệm</h1>
+   <p>Nhập kết quả theo từng chỉ số; bác sĩ duyệt trước khi trả.</p></section>${summary}</div><div class="r4-layout">${list}${detail}</div>`;
+ },
+ async open(button){
+  this.review=false;
+  this.selected=Number(button.dataset.id)||(await M6.request('/lab/orders/'+button.dataset.order+'/reports',{method:'POST'})).id;
  },
  async editor(id){const p=await api('/lab/reports/'+id+(this.review?'/review':''));if(!p.items.length)return empty('Đang làm, chưa có kết quả đã duyệt.');this.current=p;const editable=cap('technician')&&p.status!=='approved';const identity=`<div class="patient-head"><span class="r4-name" title="${esc(p.patient.full_name)}">${esc(p.patient.full_name)}</span> · ${esc(p.patient.code)} · Phiếu XN-${p.id}</div>`;const annotation=p.replaces_id?`<p>BẢN ĐIỀU CHỈNH, thay thế phiếu XN-${p.replaces_id} · ${esc(p.adjustment_reason)}</p>`:'';
  if(!editable)return card(identity+annotation+this.table(p)+`<p>Người thực hiện: ${esc(p.performer_name)} · Người duyệt: ${esc(p.approver_name)}</p><p>${esc(p.comment)}</p>`+(p.status==='approved'?this.prints(p):'')+(this.review?`<button data-m5="approve" data-id="${id}" data-version="${p.version}">Duyệt và khóa phiếu</button>`:'')+(cap('technician')&&p.status==='approved'?`<button data-m5="adjust" data-id="${id}" data-version="${p.version}">Tạo phiếu điều chỉnh</button>`:''),'Kết quả xét nghiệm');
@@ -85,7 +95,7 @@ document.addEventListener('submit',async event=>{const form=event.target.closest
   if(error.network&&form.isConnected)showSaveError(trigger||form,error,()=>form.requestSubmit(trigger||undefined));
   M5.error(error);
  }finally{delete form.dataset.busy}},true);
-document.addEventListener('click',async event=>{const b=event.target.closest('[data-m5]');if(!b)return;event.preventDefault();event.stopImmediatePropagation();if(b.disabled)return;
+document.addEventListener('click',async event=>{const b=event.target.closest('[data-m5]');if(!b||b.matches('[data-action=pick]'))return;event.preventDefault();event.stopImmediatePropagation();if(b.disabled)return;
  const area=b.closest('form')||b;
  if(area.nextElementSibling?.matches('.ui6-error'))area.nextElementSibling.remove();
  try{const action=b.dataset.m5,id=Number(b.dataset.id),version=Number(b.dataset.version);
@@ -97,7 +107,6 @@ document.addEventListener('click',async event=>{const b=event.target.closest('[d
  if(action==='template'||action==='export'){await M5.download('/lab/catalog-file?template='+(action==='template'),'DANH_MUC_CHI_SO.xlsx');return}
  if(action==='add-ref'){b.closest('form').querySelector('.m5-references').insertAdjacentHTML('beforeend',M5.reference());return}
  if(action==='remove-ref'){b.closest('fieldset').remove();return}
- if(action==='open'){M5.review=false;M5.selected=id||(await M6.request('/lab/orders/'+b.dataset.order+'/reports',{method:'POST'})).id;}
  if(action==='submit'){if(b.closest('form').dataset.dirty)throw Error('Lưu các thay đổi trước khi gửi duyệt');await M6.request('/lab/reports/'+id+'/submit',{method:'POST',body:{version}});}
  if(action==='approve'){const result=await M6.request('/lab/reports/'+id+'/approve',{method:'POST',body:{version}});const warning=(result.warnings||[]).join(' ');if(warning){scopeWarnings.set(M5.current.order_id,warning);notify(warning,true)}b.closest('dialog').remove();M5.review=false;}
  if(action==='adjust'){

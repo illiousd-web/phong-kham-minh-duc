@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright,expect
 
 from .conftest import db,IDS,PASSWORDS,client_for
 from .test_tls_chrome_compat import https_server as https_server  # pytest discovers this imported fixture.
-from .browser_helpers import settle,pick,no_horizontal_scroll
+from .browser_helpers import settle,pick,no_horizontal_scroll,show_queue_list
 
 
 def test_cashier_pages_keep_all_old_debts_selectable(https_server):
@@ -57,6 +57,7 @@ def test_cashier_pages_keep_all_old_debts_selectable(https_server):
             expect(page.locator('.r4-cash-waiting h1')).to_have_text('Thu tiền')
             expect(page.locator('.r4-cash-hero')).to_contain_text('Cần thu')
             expect(page.locator('.r4-cash-waiting .r4-person-text b').first).to_have_attribute('title','Giả lập phân trang thu ngân C5')
+            pick(page, 'cash', expected[0])
             page.locator('[name=method][value=transfer]').check()
             expect(page.locator('[name=method][value=transfer]')).to_be_checked()
             page.locator('[name=method][value=cash]').check()
@@ -67,6 +68,7 @@ def test_cashier_pages_keep_all_old_debts_selectable(https_server):
             page.evaluate('window.scrollTo(0,0)')
             page.screenshot(path='test_evidence/r4-thu-ngan-1366.png')
             page.set_viewport_size({'width':390,'height':844})
+            show_queue_list(page)
             found=[]
             while True:
                 rows=page.locator('[data-action="pick"][data-kind="cash"]')
@@ -76,6 +78,7 @@ def test_cashier_pages_keep_all_old_debts_selectable(https_server):
                     pick(page,'cash',visits[0])
                     expect(page.locator('[data-form="payment"] [name="visit_id"]')).to_have_value(str(visits[0]))
                     expect(page.locator('[data-form="payment"] [name="amount"]')).to_have_value('1000')
+                    show_queue_list(page)
                 no_horizontal_scroll(page)
                 following=page.locator('[data-action="cash-page"]').filter(has_text='Trang sau')
                 if not following.count():break

@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives import serialization
 from playwright.sync_api import sync_playwright,expect
 from .conftest import IDS,PASSWORDS,SERVICE
 from .test_tls_chrome_compat import https_server as https_server  # pytest discovers this imported fixture.
-from .browser_helpers import settle,pick,no_horizontal_scroll
+from .browser_helpers import settle,pick,no_horizontal_scroll, show_queue_list
 
 
 @pytest.mark.parametrize('width',[1366,390])
@@ -36,11 +36,12 @@ def test_m6_missing_ingredient_complete_on_row_and_lock(https_server,clients,req
         page=browser.new_page(viewport={'width':width,'height':900});page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(origin);page.locator('[name=username]').fill('test_doctor');page.locator('[name=password]').fill(PASSWORDS['doctor']);page.locator('[data-form=login] button').click();page.locator('.account-trigger').wait_for();settle(page);pick(page,'visit',vid)
         if width==390:
+            dock_height=page.locator('.r3-exam-dock').bounding_box()['height']
+            show_queue_list(page)
             first=page.locator('.doctor-waiting [data-action=pick]').first
             first.scroll_into_view_if_needed()
             expect(first).to_be_visible()
             padding=page.locator('.r3-waiting').evaluate('e=>parseFloat(getComputedStyle(e).paddingBottom)')
-            dock_height=page.locator('.r3-exam-dock').bounding_box()['height']
             assert padding>=dock_height
             first.evaluate("e=>e.scrollIntoView({block:'center'})")
             assert first.evaluate("e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}")

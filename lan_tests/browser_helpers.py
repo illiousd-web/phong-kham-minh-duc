@@ -20,8 +20,16 @@ def settle(page):
     expect(page.locator('#workspace')).to_have_attribute('aria-busy', 'false')
 
 
+def show_queue_list(page):
+    back = page.locator('[data-action="queue-back"]:visible')
+    if back.count():
+        back.click()
+        settle(page)
+
+
 def go(page, where):
     """Bấm menu và chờ đúng màn hình đó vẽ xong."""
+    show_queue_list(page)
     page.locator(f'#navigation [data-action="navigate"][data-page="{where}"]').click()
     expect(page.locator('#workspace')).to_have_attribute('data-page', where)
     settle(page)
@@ -32,7 +40,10 @@ def go(page, where):
 
 def pick(page, kind, ident):
     """Chọn một dòng trong hàng chờ; chờ màn hình vẽ lại với dòng đó được chọn."""
-    page.locator(f'[data-action="pick"][data-kind="{kind}"][data-id="{ident}"]').first.click()
+    target = page.locator(f'[data-action="pick"][data-kind="{kind}"][data-id="{ident}"]').first
+    if not target.is_visible():
+        show_queue_list(page)
+    target.click()
     settle(page)
     if kind not in ('patient', 'dispense'):
         expect(page.locator(f'[data-action="pick"][data-kind="{kind}"][data-id="{ident}"]').first).to_have_attribute('aria-pressed', 'true')

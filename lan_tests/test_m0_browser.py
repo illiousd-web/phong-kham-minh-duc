@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from .conftest import IDS, PASSWORDS, db
 from .test_tls_chrome_compat import https_server as https_server  # pytest discovers this imported fixture.
-from .browser_helpers import settle, pick, no_horizontal_scroll
+from .browser_helpers import settle, pick, no_horizontal_scroll, show_queue_list
 
 
 def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server, clients):
@@ -75,6 +75,7 @@ def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server
         page.locator('[data-form="doctor-filter"] button').click(); settle(page)
         for width, vid in zip((1366, 1280, 900, 390), visits):
             page.set_viewport_size({'width': width, 'height': 900})
+            show_queue_list(page)
             page.locator('[name="doctor_day"]').fill('11/11/2026' if vid==visits[1] else '10/11/2026')
             page.locator('[data-form="doctor-filter"] button').click(); settle(page)
             pick(page, 'visit', vid)
@@ -138,6 +139,7 @@ def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server
                 c.execute("INSERT INTO visits(patient_id,doctor_id,created_by,created_at,status) VALUES(?,?,?,?,'completed')",
                           (pid, IDS['doctor'], IDS['reception'], '2020-01-01T00:00:00+00:00'))
                 old_visits.append(c.execute('SELECT last_insert_rowid()').fetchone()[0])
+        show_queue_list(page)
         page.locator('[name="doctor_day"]').fill('01/01/2020')
         page.locator('[data-form="doctor-filter"] button').click(); settle(page)
         pick(page, 'visit', old_visits[0])

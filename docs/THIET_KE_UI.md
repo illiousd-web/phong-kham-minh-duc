@@ -68,7 +68,7 @@ Ba nhóm trạng thái **hiển thị tách riêng, mỗi nhóm một chip**, kh
 | Chờ (vàng) | Chờ, Chờ tiếp nhận, Chưa thu, Chưa chốt, Chưa khai thác dị ứng |
 | Đang làm (đen) | Đang khám, Đang làm |
 | Thông tin (xanh dương nhạt) | Chờ kết quả, Chờ duyệt, Thu một phần, Đã tiếp nhận, Không thu tại quầy |
-| Xong (xanh lá nhạt) | Đã khám xong, Đã ký kết luận, Đã trả kết quả, Đã thu, Đã chốt |
+| Xong (xanh lá nhạt) | Đã khám xong, Đã ký kết luận, Đã trả kết quả, Đã có kết quả, Đã thu, Đã chốt |
 | Trung tính (xám) | Vắng, Đã hủy |
 | Cảnh báo an toàn (đỏ) | Dị ứng, Đã hết hạn (kho) |
 "Thu một phần" luôn ghi kèm số còn phải thu. "Không thu tại quầy" chỉ dùng cho lượt KSK.
@@ -95,15 +95,12 @@ Kích thước chính 1366×768. Ở 390px các màn xếp thành một cột.
 ### 5.2 Hàng chờ (lễ tân, bác sĩ, điều dưỡng, kỹ thuật viên, nhà thuốc)
 - 1366: danh sách thẻ ở cột trái (360px), chi tiết người đang chọn ở cột phải, giống bố cục KH_ThuNgan.
 - Thẻ: số thứ tự trong ô 44px, tên 16px/700, dòng phụ 13px, trạng thái bằng chip chữ. Thẻ đang chọn có viền 2px #0B1F17.
-- **Nút "Gọi vào khám" chỉ hiện ở người mà máy chủ cho phép gọi**, theo đúng điều kiện API hiện có. Giao diện **không tự đặt điều kiện**; người đã khám xong, đã hủy, vắng hoặc chưa tiếp nhận thì không có nút. Hai máy cùng gọi một người: máy sau nhận lỗi xung đột từ máy chủ và hiện "Người này vừa được gọi ở máy khác", hàng chờ tự tải lại. Nếu API hiện chưa chặn gọi trùng thì đó là việc của máy chủ, làm PR riêng; UI-1 phải kiểm và báo điều này.
-- **Trong số người được phép gọi:** Chỉ thẻ đang được gợi ý (người kế tiếp đủ điều kiện, theo thứ tự phần mềm đang xếp) có kiểu nút chính; các thẻ khác có nút phụ, vẫn bấm được để bác sĩ ưu tiên người cấp thiết.
-- **Dị ứng: 3 cách hiển thị.** Máy chủ hiện có (đã đối chiếu `doctor_workspace.py:14`, `:19-22`; `m6.py:18-19`, `:161-163`): cột `allergies` được bỏ khoảng trắng hai đầu khi ghi (rỗng thì thành NULL); cờ `has_allergy` = 1 khi chuỗi sau TRIM khác rỗng và khác đúng chuỗi "Không dị ứng" (phân biệt hoa thường). Việc đối chiếu thuốc với dị ứng ở `m6.py` đã chuẩn hóa chữ (thường hóa, bỏ dấu, đ→d, tách theo `+ ; , | xuống dòng`).
-  - `has_allergy` = 1: chip đỏ, kèm biểu tượng SVG, ghi **nguyên văn** nội dung `allergies`.
-  - `allergies` đúng bằng "Không dị ứng": chữ thường "Không dị ứng", không có chip.
-  - `allergies` rỗng hoặc NULL: chip vàng "**Chưa khai thác dị ứng**". Tuyệt đối không hiện thành "Không dị ứng", vì chưa hỏi không có nghĩa là không dị ứng.
-  - Giao diện chỉ phân biệt ba trường hợp trên, không tự diễn giải nội dung chữ.
-  - **Việc máy chủ, làm PR riêng có test, không thuộc UI:** cờ `has_allergy` nên so "Không dị ứng" theo cách chuẩn hóa giống `fold()` của `m6.py`. Hiện chữ viết thường "không dị ứng" bị coi là có dị ứng: báo nhầm theo hướng an toàn, không bỏ sót, nên ưu tiên thấp.
-- 390px: chỉ danh sách; bấm vào thì mở chi tiết toàn màn, có nút "Quay lại".
+- Phần mềm không có thao tác gọi khám; chọn thẻ để mở người bệnh. Thêm tính năng gọi khám là quyết định nghiệp vụ riêng của chủ dự án.
+- Dị ứng dùng trạng thái `allergy_state` do máy chủ trả:
+  - `co`: chip đỏ, kèm biểu tượng SVG, ghi nguyên văn nội dung dị ứng khi dữ liệu đã có trên màn.
+  - `khong`: chữ thường "Không dị ứng", chỉ ở chi tiết.
+  - `chua_khai_thac`: chip vàng "Chưa khai thác dị ứng".
+- Ở 480px trở xuống: hiện danh sách. Chọn thẻ để mở chi tiết toàn màn, có nút "Quay lại danh sách".
 
 ### 5.3 Phiếu khám bác sĩ (theo KH_Kham)
 - Giữ bố cục mẫu: thẻ người bệnh bên trái, vùng khám bên phải gồm các tab Khám / Chỉ định / Kết quả / Đơn thuốc / Lịch sử.
@@ -153,6 +150,7 @@ Kích thước chính 1366×768. Ở 390px các màn xếp thành một cột.
 - **Thành công:** thông báo ngắn ở vùng `role="status"`, ví dụ "Đã lưu lúc 08:42".
 - **Thất bại:** thông báo ở vùng `role="alert"`, nằm sát chỗ thao tác. Thông báo nói việc gì không làm được và cần làm gì tiếp, ví dụ "Không lưu được vì máy chủ không phản hồi. Kiểm tra mạng LAN rồi bấm Lưu lại". **Không** hiện mã lỗi kỹ thuật (500, IntegrityError, Network Error) làm nội dung chính; mã lỗi chỉ nằm ở dòng nhỏ "Mã lỗi" cho người cài đặt.
 - **Mất kết nối máy chủ:** dải vàng cố định ở đầu màn ghi "Mất kết nối máy chủ". Có kết nối lại thì dải đổi thành "Đã kết nối lại", sau 5 giây mới ẩn. Thao tác đang dở lúc mất kết nối **không tự thử lại**, nhất là việc liên quan tiền; nó giữ trạng thái "Chưa lưu" hoặc "Chưa rõ đã thu chưa — kiểm tra lại" để người dùng tự xem rồi tự bấm lại. Với thu tiền: tải lại lượt khám, xem có phiếu thu mới chưa trước khi bấm thu lần nữa (máy chủ đã chặn gửi trùng bằng request_key).
+- Ngoại lệ: được tự gửi lại MỘT lần khi máy chủ trả 503 có Retry-After và yêu cầu có idempotency_key (máy chủ đã từ chối, chưa xử lý).
 - **Dữ liệu đã đổi bởi người khác** (máy chủ trả xung đột): báo "Lượt này vừa được cập nhật ở máy khác", có nút "Tải lại". Không ghi đè.
 - **Không đủ quyền (403):** "Tài khoản của bạn không có quyền làm việc này". Không hiện nút mà vai đó không được dùng (quyền vẫn kiểm ở API như AGENTS.md).
 
