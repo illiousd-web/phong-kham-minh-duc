@@ -28,7 +28,7 @@ const M5={
    return `<button type="button" data-r4-stage="${value}" aria-pressed="${this.status===value}">${esc(label)}</button>`;
   }).join('');
   const rows=result.items.map(x=>({
-   id:x.report_id||x.order_id,number:x.order_id,orderId:x.order_id,reportId:x.report_id,
+   id:x.report_id,number:x.order_id,orderId:x.order_id,
    name:x.patient_name,sub:x.name+' · Chỉ định #'+x.order_id,
    status:x.stage==='approved'?'reviewed':x.stage,
    note:(x.visit_status==='completed'&&x.replaces_id?'Điều chỉnh sau đóng lượt · ':'')+
@@ -37,13 +37,13 @@ const M5={
   const list=`<section class="card r4-m5-list" data-queue-list><div class="r4-tabs">${filters}</div>
    <p>${result.total} chỉ định</p>${r4Queue(rows,'lab-report',this.selected)}
    <div class="toolbar-actions"><button data-m5="prev" ${this.offset?'':'disabled'}>Trang trước</button><button data-m5="next" ${this.offset+30<result.total?'':'disabled'}>Trang sau</button></div></section>`;
-  const detail=this.selected?`<div class="r4-m5-editor" data-queue-detail>${queueBack}${await this.editor(this.selected)}</div>`:'';
+  const detail=this.selected?`<div class="r4-m5-editor" data-queue-detail="${this.selected}">${queueBack}${await this.editor(this.selected)}</div>`:'';
   return `<div class="r4-m5-top" data-queue-list><section class="r2-hero r4-blue">${r2Mark}<h1>Phiếu xét nghiệm</h1>
    <p>Nhập kết quả theo từng chỉ số; bác sĩ duyệt trước khi trả.</p></section>${summary}</div><div class="r4-layout">${list}${detail}</div>`;
  },
  async open(button){
   this.review=false;
-  this.selected=Number(button.dataset.report)||(await M6.request('/lab/orders/'+button.dataset.order+'/reports',{method:'POST'})).id;
+  this.selected=Number(button.dataset.id)||(await M6.request('/lab/orders/'+button.dataset.order+'/reports',{method:'POST'})).id;
  },
  async editor(id){const p=await api('/lab/reports/'+id+(this.review?'/review':''));if(!p.items.length)return empty('Đang làm, chưa có kết quả đã duyệt.');this.current=p;const editable=cap('technician')&&p.status!=='approved';const identity=`<div class="patient-head"><span class="r4-name" title="${esc(p.patient.full_name)}">${esc(p.patient.full_name)}</span> · ${esc(p.patient.code)} · Phiếu XN-${p.id}</div>`;const annotation=p.replaces_id?`<p>BẢN ĐIỀU CHỈNH, thay thế phiếu XN-${p.replaces_id} · ${esc(p.adjustment_reason)}</p>`:'';
  if(!editable)return card(identity+annotation+this.table(p)+`<p>Người thực hiện: ${esc(p.performer_name)} · Người duyệt: ${esc(p.approver_name)}</p><p>${esc(p.comment)}</p>`+(p.status==='approved'?this.prints(p):'')+(this.review?`<button data-m5="approve" data-id="${id}" data-version="${p.version}">Duyệt và khóa phiếu</button>`:'')+(cap('technician')&&p.status==='approved'?`<button data-m5="adjust" data-id="${id}" data-version="${p.version}">Tạo phiếu điều chỉnh</button>`:''),'Kết quả xét nghiệm');

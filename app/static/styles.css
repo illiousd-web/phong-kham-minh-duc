@@ -1343,6 +1343,16 @@ button[data-saving] .ui6-saving-text {
   font-weight: 400;
 }
 
+.r3-profile .r3-allergy {
+  background: transparent;
+  padding: 0;
+  max-width: 100%;
+}
+
+.r3-profile .queue-allergy-none {
+  color: var(--card);
+}
+
 .queue-allergy-detail .queue-chip {
   display: flex;
 }

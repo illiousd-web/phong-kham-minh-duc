@@ -77,7 +77,7 @@ def test_m5_numeric_entry_review_snapshot_and_group_print(https_server,clients,r
         logout();login('doctor');pick(page,'visit',vid)
         expect(page.locator('#doctor-results')).to_contain_text('Đang làm')
         expect(page.locator('#doctor-results')).not_to_contain_text('21,5')
-        page.locator(f'[data-m5=review][data-id="{rid}"]').first.click();expect(page.locator('dialog')).to_contain_text('21,5')
+        page.locator(f'[data-m5=review][data-id="{rid}"]:visible').first.click();expect(page.locator('dialog')).to_contain_text('21,5')
         with page.expect_response(lambda x:x.url.endswith('/approve')) as response:page.locator('dialog [data-m5=approve]').click()
         assert response.value.status==200;settle(page)
         expect(page.locator('#doctor-results .m5-abnormal')).to_contain_text('21,5')

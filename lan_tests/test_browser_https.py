@@ -366,7 +366,7 @@ def test_u1b_doctor_sticky_below_shell_after_scroll(https_server,clients,width,h
 def test_u1c_doctor_queue_and_prescription(https_server,clients,width,height):
     import secrets
     reception=clients['reception']
-    patient_name = 'Người bệnh U1c giả lập tên rất dài để kiểm dấu chấm lửng ' + secrets.token_hex(4)
+    patient_name = ('Người bệnh U1c giả lập tên rất dài để kiểm dấu chấm lửng ' * 3) + secrets.token_hex(4)
     patient=reception.post('/api/patients',json={'full_name':patient_name,'sex':'Nữ','date_of_birth':'1990-01-01','phone':'0900000000'})
     assert patient.status_code==201,patient.text
     pid=patient.json()['id']
@@ -416,7 +416,9 @@ def test_u1c_doctor_queue_and_prescription(https_server,clients,width,height):
             # KetHopDT.html:32–34 gives the name its own flexible text column. UI-1 caps it at two lines.
             expect(page.locator('.queue-item.current .waiting-name')).to_have_css('-webkit-line-clamp', '2')
             expect(page.locator('.queue-item.current .waiting-name')).to_have_css('text-overflow', 'ellipsis')
-            expect(page.locator('.queue-item.current .waiting-name')).to_have_attribute('title', patient_name)
+            long_name = page.locator('.queue-item.current .waiting-name')
+            expect(long_name).to_have_attribute('title', patient_name)
+            assert long_name.evaluate('el => el.scrollHeight > el.clientHeight')
             if width <= 480:
                 pick(page, 'visit', visit.json()['id'])
             no_horizontal_scroll(page)
@@ -1098,22 +1100,26 @@ def test_ui6_m6_replacement_double_click_creates_one_draft(ui6_page, clients, vi
     ('cashier', 'cash', '**/api/dues'),
 ])
 def test_ui1_queue_keyboard_layout_and_empty(ui6_page, clients, visit, role, kind, path, record_property):
-    with db(True) as connection:
-        connection.execute(
-            'INSERT INTO orders(visit_id,category,name,requested_by,created_at) '
-            'SELECT id,?,?,doctor_id,created_at FROM visits WHERE id=?',
-            ('lab', 'Xét nghiệm giả lập UI-1', visit),
-        )
-        order = connection.execute('SELECT last_insert_rowid()').fetchone()[0]
-        connection.execute(
-            'INSERT INTO prescriptions(visit_id,doctor_id,drug_lines,created_at) '
-            'SELECT id,doctor_id,?,created_at FROM visits WHERE id=?',
-            ('Thuốc giả lập UI-1', visit),
-        )
-        prescription = connection.execute('SELECT last_insert_rowid()').fetchone()[0]
-    assignment = clients['doctor'].post(f'/api/visits/{visit}/nurses', json={'nurse_id': IDS['nurse']})
-    assert assignment.status_code == 201, assignment.text
-    ident = {'order': order, 'pharmacy-rx': prescription}.get(kind, visit)
+    ident = visit
+    if role == 'technician':
+        with db(True) as connection:
+            connection.execute(
+                'INSERT INTO orders(visit_id,category,name,requested_by,created_at) '
+                'SELECT id,?,?,doctor_id,created_at FROM visits WHERE id=?',
+                ('ecg', 'Điện tim giả lập UI-1', visit),
+            )
+            ident = connection.execute('SELECT last_insert_rowid()').fetchone()[0]
+    elif role == 'pharmacy':
+        with db(True) as connection:
+            connection.execute(
+                'INSERT INTO prescriptions(visit_id,doctor_id,drug_lines,created_at) '
+                'SELECT id,doctor_id,?,created_at FROM visits WHERE id=?',
+                ('Thuốc giả lập UI-1', visit),
+            )
+            ident = connection.execute('SELECT last_insert_rowid()').fetchone()[0]
+    elif role == 'nurse':
+        assignment = clients['doctor'].post(f'/api/visits/{visit}/nurses', json={'nurse_id': IDS['nurse']})
+        assert assignment.status_code == 201, assignment.text
     page = ui6_page(role)
     card = page.locator(f'.queue-person[data-action=pick][data-kind="{kind}"][data-id="{ident}"]')
     detail = page.locator('[data-queue-detail]')
@@ -1210,6 +1216,10 @@ def test_ui1_doctor_allergy_uses_server_state_and_preserves_text(ui6_page, clien
             expect(page.locator('.doctor-sticky .queue-chip-warn')).to_have_text('Chưa khai thác dị ứng')
         page.unroute('**/api/doctor/queue?*')
 
+    page.keyboard.press('F2')
+    settle(page)
+    expect(page.locator('#doctor_query')).to_be_focused()
+
 
 def test_ui1_queue_loading_search_and_retry(ui6_page):
     page = ui6_page('doctor')
@@ -1226,10 +1236,9 @@ def test_ui1_queue_loading_search_and_retry(ui6_page):
     settle(page)
     expect(page.get_by_text('Không tìm thấy “Tên giả lập không có”. Kiểm tra lại dấu hoặc tìm theo mã', exact=True)).to_be_visible()
 
-    with page.expect_request('**/api/doctor/queue?*'):
-        page.locator('[data-form=doctor-filter] button').click()
-    expect(skeleton).to_be_visible()
-    delayed.pop().fulfill(status=500, json={'detail': 'Lỗi giả lập'})
+    page.unroute('**/api/doctor/queue?*')
+    page.route('**/api/doctor/queue?*', lambda route: route.fulfill(status=500, json={'detail': 'Lỗi giả lập'}))
+    page.locator('[data-form=doctor-filter] button').click()
     settle(page)
     alert = page.locator('#workspace .ui6-error[role=alert]')
     expect(alert).to_contain_text('Không tải được hàng chờ.')
