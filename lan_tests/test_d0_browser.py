@@ -84,7 +84,9 @@ def test_link_editor_filter_modes_and_single_lab_code(https_server,clients,width
         f.locator('.d0-existing label').filter(has_text=code_b).locator('input').check();expect(f.locator('[name=codes]')).to_have_value(code_b)
         expect(f.locator('.d0-chosen')).to_contain_text(code_a);expect(f.locator('.d0-chosen')).not_to_contain_text(code_b)
         f.locator('[name=reason]').fill('Bỏ mã gói giả lập đã kiểm');f.locator('[name=confirmed]').check()
-        with page.expect_response(lambda r:r.request.method=='PUT' and '/standards/services/'+str(sid_pack) in r.url) as saved:f.locator('button',has_text='Gắn các mục đã chọn').click()
+        with page.expect_response(lambda r:r.request.method=='PUT' and '/standards/services/'+str(sid_pack) in r.url) as saved:
+            f.locator('button',has_text='Gắn các mục đã chọn').click()
+            page.locator('#ui6-dialog [data-ui6-accept]').click()
         body=saved.value.request.post_data_json;assert saved.value.status==200 and body['mode']=='remove' and body['codes']==[code_b] and body['removed_codes']==[code_b];settle(page)
         with db() as c:assert [x[0] for x in c.execute('SELECT tech_code FROM service_tech_codes WHERE service_id=?',(sid_pack,))]==[code_a]
         f=page.locator('[data-d0=link][data-kind=lab-tests]');f.locator('[name=id]').select_option(str(tid));expect(f.locator('select[name=mode]')).to_have_count(0)

@@ -854,6 +854,11 @@ def test_ui6_save_duplicate_error_and_offline(ui6_page):
     assert saved.value.status == 201
     settle(page)
     expect(page.locator('#toast')).to_contain_text('Đã lưu bệnh nhân')
+    with db() as connection:
+        count = connection.execute(
+            'SELECT COUNT(*) FROM patients WHERE full_name=?', ('Người bệnh giả lập UI-6',)
+        ).fetchone()[0]
+    assert count == 1
 
 
 def test_ui6_dirty_navigation_dialog_keyboard_and_contrast(ui6_page, clients, visit):
@@ -937,4 +942,37 @@ def test_ui6_dirty_navigation_dialog_keyboard_and_contrast(ui6_page, clients, vi
     with page.expect_response(lambda response: response.request.method == 'POST' and response.url.endswith('/complete')) as completed:
         confirm.locator('[data-ui6-accept]').press('Space')
     assert completed.value.status == 200
+    settle(page)
+
+
+def test_ui6_session_expired_preserves_form_without_resending(ui6_page, visit):
+    page = ui6_page('doctor')
+    pick(page, 'visit', visit)
+    form = page.locator('[data-form=clinical]')
+    diagnosis = form.locator('[name=diagnosis]')
+    diagnosis.fill('Chẩn đoán đang nhập khi hết phiên')
+    endpoint = f'**/api/visits/{visit}/clinical'
+    calls = []
+
+    def expire(route):
+        calls.append(route.request.method)
+        route.fulfill(status=401, json={'detail': 'Phiên đăng nhập đã hết hạn'})
+
+    page.route(endpoint, expire)
+    form.locator('button.btn').press('Space')
+    reauth = page.locator('#ui6-session')
+    expect(reauth).to_be_visible()
+    expect(diagnosis).to_have_value('Chẩn đoán đang nhập khi hết phiên')
+    expect(reauth.locator('[name=username]')).to_have_value('test_doctor')
+    expect(reauth.locator('[name=password]')).to_be_focused()
+    page.unroute(endpoint, expire)
+    reauth.locator('[name=password]').fill(PASSWORDS['doctor'])
+    reauth.locator('[name=password]').press('Enter')
+    expect(reauth).not_to_be_visible()
+    expect(diagnosis).to_have_value('Chẩn đoán đang nhập khi hết phiên')
+    expect(form.locator('.ui6-draft')).to_have_text('Chưa lưu')
+    assert calls == ['PUT']
+    with page.expect_response(lambda r: r.request.method == 'PUT' and r.url.endswith('/clinical')) as result:
+        form.locator('button.btn').press('Space')
+    assert result.value.status == 200
     settle(page)

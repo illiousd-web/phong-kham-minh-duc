@@ -36,7 +36,7 @@ Chữ chính/trắng 17,18:1 · chữ phụ/trắng 12,30:1 · trắng/nút chí
 | 1, 3 | **ĐẠT với mẫu đo UI-6.** Chromium 109 kiểm từng tiêu đề, mô tả và nút trong hộp xác nhận thay đổi chưa lưu ở 390 × 844. Cỡ chữ ≥14px và tương phản ≥4,5:1. Các cặp còn lại trên toàn bộ màn cũ chưa đo lại. |
 | 2, 4 | Chưa đo đầy đủ mọi trạng thái. Các nút mới của hộp xác nhận và thông báo có kích thước tối thiểu 88 × 44px. Hàng nút xác nhận cách nhau 16px theo CSS. |
 | 5 | **ĐẠT với mẫu đo UI-6.** Không tràn ngang ở 390 × 844 khi mở xác nhận từ hộp sửa dị ứng. Chưa đo đồng loạt các trang ở 1366 × 768. |
-| 6 | **ĐẠT trên luồng tạo bệnh nhân.** Test giữ một POST khi gửi lặp, đọc được chữ “Đang lưu…” và lỗi HTTP 500, giữ giá trị đã gõ và thử lại khi kết nối phục hồi. Chưa rà hết nút của các mô-đun tự gửi yêu cầu. |
+| 6 | **ĐẠT trên luồng tạo bệnh nhân.** Test giữ một POST khi gửi lặp, đọc được chữ “Đang lưu…” và lỗi HTTP 500, giữ giá trị đã gõ và thử lại khi kết nối phục hồi. Test phiên hết hạn giữ nội dung chẩn đoán sau khi đăng nhập lại và chỉ gửi khi bấm lưu lần nữa. Chưa rà hết nút của các mô-đun tự gửi yêu cầu. |
 | 7, 9, 14 | Chưa rà lại toàn bộ chuyển động, tài nguyên và bản in. Thành phần UI-6 ẩn khi in và dùng tài nguyên đóng gói sẵn. |
 | 8 | **ĐẠT với phần thay đổi.** Số mã hex trực tiếp trong ba tệp giao diện trước và sau đều là 23 (CSS 21, JS 2, HTML 0). |
 | 10, 11, 13 | **ĐẠT với các luồng đã chạy trên Chromium 109.** Kiểm F2, Escape, Space, Enter tại nút xác nhận, trả focus, cảnh báo trước khi rời trang và cuộn hết nội dung dị ứng bằng End trên DOM do ứng dụng tạo. |
