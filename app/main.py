@@ -409,18 +409,20 @@ def list_visits(u=Depends(principal),history:bool=False):
     require(u,'reception','doctor','nurse','technician','cashier','pharmacy','manager','admin')
     predicate,args=visit_predicate(u,history)
     roles=set(u['roles'])
+    show_allergy = 'doctor' in roles and not roles & {'manager', 'admin'}
     if roles & {'manager','admin'}:
         fields='v.id,v.status,v.created_at'
         if 'reception' in roles:
             fields+=',v.patient_id,p.code AS patient_code,p.full_name AS patient_name'
     elif 'doctor' in roles or ('reception' in roles and 'technician' not in roles):
         fields='v.id,v.patient_id,v.status,v.created_at,p.code AS patient_code,p.full_name AS patient_name'
-        if 'doctor' in roles:
-            fields+=','+ALLERGY_FLAG_SQL
+        if show_allergy:
+            fields+=',p.allergies'
     else:
         fields='v.id,v.status,p.code AS patient_code,p.full_name AS patient_name'
     with db() as c:
-        return [dict(x) for x in c.execute('SELECT '+fields+' FROM visits v JOIN patients p ON p.id=v.patient_id WHERE '+predicate+' ORDER BY v.id DESC'+history_limit(history),args)]
+        rows = [dict(x) for x in c.execute('SELECT '+fields+' FROM visits v JOIN patients p ON p.id=v.patient_id WHERE '+predicate+' ORDER BY v.id DESC'+history_limit(history),args)]
+    return [add_allergy_state(row) for row in rows] if show_allergy else rows
 
 @app.get('/api/visits/{visit_id}')
 def visit_detail(visit_id:int,u=Depends(principal)):
@@ -942,6 +944,10 @@ def adjustments_list(u=Depends(principal),history:bool=False):
         else:sql+=' WHERE '
         sql+=approval_predicate('a',history)
         rows = [dict(x) for x in c.execute(sql+' ORDER BY a.id DESC'+history_limit(history),args)]
+        if 'manager' in u['roles'] and not history:
+            for row in rows:
+                if row['kind'] == 'refund':
+                    row['deduction_amount'] = row['amount']
         return mark_self_review(c, u, rows, 'proposed_by')
 
 @app.post('/api/adjustments/{adj_id}/review')
@@ -1156,7 +1162,7 @@ from .workflows_v050 import install_v050
 install_v050(app,db,principal,require,audit,visit_access,NOW)
 from .manager_visits import install_manager_visits
 install_manager_visits(app,db,principal,require)
-from .doctor_workspace import ALLERGY_FLAG_SQL, install_doctor_workspace
+from .doctor_workspace import add_allergy_state, install_doctor_workspace
 install_doctor_workspace(app,db,principal,require,audit,visit_access,NOW)
 from .ui_settings import install_ui_settings
 install_ui_settings(app,db,principal,require,audit,FILES)
