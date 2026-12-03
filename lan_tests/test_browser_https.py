@@ -873,11 +873,10 @@ def test_ui6_dirty_navigation_dialog_keyboard_and_contrast(ui6_page, clients, vi
     warning = page.locator('.doctor-sticky .allergy-warning')
     expect(warning).to_have_attribute('tabindex', '0')
     expect(warning).to_have_css('overflow-y', 'auto')
+    scroll_end = warning.evaluate('el => el.scrollHeight - el.clientHeight')
+    assert scroll_end > 0
     warning.press('End')
-    page.wait_for_function("""() => {
-        const el = document.querySelector('.doctor-sticky .allergy-warning');
-        return el.scrollTop > 0 && Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1;
-    }""")
+    expect(warning).to_have_js_property('scrollTop', scroll_end)
 
     edit = page.locator('[data-action=edit-allergies]')
     edit.press('Space')
