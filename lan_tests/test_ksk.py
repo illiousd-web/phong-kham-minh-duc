@@ -18,6 +18,7 @@ from app.ksk_migration import TABLES, migrate_ksk
 from tests.ksk_cases import check_ksk, id_of, ok, person, setup_group, staff_payload, workbook
 from .browser_helpers import go, no_horizontal_scroll, settle
 from .conftest import IDS, PASSWORDS, client_for, db
+from .test_browser_https import ui6_page as ui6_page
 from .test_s2b_migration import schema_snapshot
 from .test_tls_chrome_compat import https_server as https_server
 from .test_v050_migration import create_db, drop_db
@@ -152,10 +153,12 @@ def test_ksk_browser_390px(https_server, clients, operator):
         page.locator('[data-ksk-member]').first.check()
         with page.expect_response(lambda r: r.url.endswith('/admit')) as selected:
             page.get_by_role('button', name='Tiếp nhận đã chọn').click()
+            page.locator('#ui6-dialog').get_by_role('button', name='Tiếp nhận', exact=True).click()
         assert selected.value.ok and selected.value.json()['admitted'] == 1
         expect(page.locator('.ksk-screen')).to_contain_text('1/2 người đã tiếp nhận')
         with page.expect_response(lambda r: r.url.endswith('/admit')) as whole_group:
             page.get_by_role('button', name='Tiếp nhận cả đoàn').click()
+            page.locator('#ui6-dialog').get_by_role('button', name='Tiếp nhận', exact=True).click()
         assert whole_group.value.ok and whole_group.value.json()['admitted'] == 1
         expect(page.locator('.ksk-screen')).to_contain_text('2/2 người đã tiếp nhận')
         no_horizontal_scroll(page)
@@ -204,3 +207,55 @@ def test_ksk_pg_runtime_grants():
         drop_db(name)
         with psycopg.connect(root) as connection:
             connection.execute(sql.SQL('DROP ROLE IF EXISTS {}').format(sql.Identifier(role)))
+
+
+def test_ui6_ksk_import_network_message_and_manual_retry(ui6_page, clients, operator):
+    fixture = setup_group(operator[0], clients['manager'], IDS['doctor'])
+    group_id = fixture['group_id']
+    page = ui6_page('manager')
+    go(page, 'ksk')
+    contract_id = fixture['contract'].rsplit('/', 1)[-1]
+    page.locator(f'[data-ksk-action=contract][data-id="{contract_id}"]').click()
+    page.locator(f'[data-ksk-action=group][data-id="{group_id}"]').click()
+    page.locator('[name=file]').set_input_files({
+        'name': 'DANH_SACH_KSK.xlsx', 'mimeType': MIME, 'buffer': workbook([person(151)]),
+    })
+    trigger = page.get_by_role('button', name='Xem trước', exact=True)
+    error = page.locator('.ksk-screen .ui6-error')
+    preview = f'/api/ksk/groups/{group_id}/import/preview'
+    requests = []
+
+    def track_preview(route):
+        requests.append(route.request)
+        route.continue_()
+
+    page.route('**' + preview, track_preview)
+    page.context.set_offline(True)
+    trigger.click()
+    expect(error).to_contain_text('Chưa gửi được vì mất kết nối máy chủ')
+    retry = error.get_by_role('button', name='Thử lại', exact=True)
+    expect(retry).to_be_visible()
+    assert not requests
+
+    page.context.set_offline(False)
+    with page.expect_response(lambda response: response.url.endswith(preview)) as retried:
+        retry.click()
+    assert retried.value.ok
+    expect(page.locator('[data-ksk-preview]')).to_contain_text('1 THÊM · 0 TRÙNG · 0 LỖI')
+    assert len(requests) == 1
+
+    confirm_url = fixture['group'] + '/import/confirm'
+    lost = []
+
+    def lose_response(route):
+        lost.append(route.request)
+        route.abort('failed')
+
+    page.route('**' + confirm_url, lose_response)
+    page.get_by_role('button', name='Xác nhận nhập', exact=True).click()
+    expect(error).to_contain_text('Chưa rõ đã lưu — kiểm tra lại')
+    expect(error).not_to_contain_text('Failed to fetch')
+    expect(error.get_by_role('button', name='Thử lại', exact=True)).to_have_count(0)
+    page.locator('#ui6-connection button').click()
+    expect(page.locator('#ui6-connection')).to_contain_text('Đã kết nối lại')
+    assert len(lost) == 1

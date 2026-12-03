@@ -1,5 +1,5 @@
 'use strict';
-/* global $, LABEL, SCREENS, active:writable, api, auth, authHeader, bindStockTables, esc, notify, render, showDay, stockCell, stockDownload, stockTable */
+/* global $, LABEL, SCREENS, active:writable, api, auth, authHeader, bindStockTables, esc, notify, render, showDay, stockCell, stockDownload, stockTable, connectedFetch, readConnected, showSaveError, confirmDiscardChanges */
 {
  const prefix='/ksk/k3a';
  const stages={total:'Tổng',absent:'Vắng',admitted:'Đã tiếp nhận',lab:'Có kết quả xét nghiệm',
@@ -98,13 +98,13 @@
  }
 
  async function downloadPrint(form,body){
-  const response=await fetch('/api'+path()+'/print',{method:'POST',
+  const response=await connectedFetch('/api'+path()+'/print',{method:'POST',
    headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!response.ok){
-   const detail=(await response.json().catch(()=>null))?.detail;
+   const detail=(await readConnected(response,'POST','json',null))?.detail;
    throw new Error(typeof detail==='string'?detail:'Không tạo được tệp PDF');
   }
-  const blob=await response.blob();
+  const blob=await readConnected(response,'POST','blob');
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');
   link.href=url;
@@ -147,15 +147,21 @@
 
  function bind(root){
   let busy=false;
-  async function run(work){
+  async function run(control,work,retry){
    if(busy)return;
    busy=true;
-   try{await work();}catch(error){notify(error.message,true);}finally{busy=false;}
+   const area=control?.closest('form')||control;
+   if(area?.nextElementSibling?.matches('.ui6-error'))area.nextElementSibling.remove();
+   try{await work();}
+   catch(error){
+    if(error.network&&control?.isConnected)showSaveError(control,error,retry);
+    notify(error.message,true);
+   }finally{busy=false;}
   }
   root.addEventListener('click',e=>{
    const control=e.target.closest('[data-k3a]');
    if(!control)return;
-   run(async()=>{
+   run(control,async()=>{
     const action=control.dataset.k3a;
     if(action==='absent'){
      openAbsence(root,control);
@@ -190,7 +196,7 @@
    const submitter=e.submitter;
    const kind=form.dataset.k3aForm;
    const pdfButton=kind==='print'?form.querySelector('button[type=submit]'):kind==='report'&&submitter?.value==='pdf'?submitter:null;
-   run(async()=>{
+   run(submitter||form,async()=>{
     if(pdfButton){
      pdfButton.disabled=true;
      pdfButton.setAttribute('aria-busy','true');
@@ -203,7 +209,7 @@
       pdfButton.removeAttribute('aria-busy');
      }
     }
-   });
+   },()=>form.requestSubmit(submitter||undefined));
   });
   bindStockTables(root);
  }
@@ -228,10 +234,10 @@
   after(){bind($('k3a-screen'));}};
  };
 
- document.addEventListener('click',e=>{
+ document.addEventListener('click',async e=>{
   const control=e.target.closest('[data-k3a-group],[data-k3a-contract]');
   if(!control)return;
-  if(document.querySelector('[data-mau03-dirty]')&&!window.confirm('Còn ô chưa lưu. Tiếp tục và bỏ các thay đổi chưa lưu?'))return;
+  if(document.querySelector('[data-mau03-dirty]')&&!await confirmDiscardChanges(control))return;
   Object.assign(state,{user:auth,group:Number(control.dataset.k3aGroup)||null,contract:Number(control.dataset.k3aContract)||null,
    back:active,stage:'total',tab:control.dataset.k3aGroup?'progress':'report',message:'',handover:null});
   active='ksk-k3a';

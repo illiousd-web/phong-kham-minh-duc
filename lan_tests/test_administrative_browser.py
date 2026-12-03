@@ -612,6 +612,7 @@ def test_sole_manager_self_review_requires_reason_at_390px(https_server, clients
         with page.expect_response(lambda res: res.url.endswith(f'{endpoint}/{request_id}/review')
                                   and res.request.method == 'POST') as response:
             button.click()
+            page.locator('#ui6-dialog [data-ui6-accept]').click()
         assert response.value.status == 200
         assert response.value.json()['status'] == 'approved'
         browser.close()

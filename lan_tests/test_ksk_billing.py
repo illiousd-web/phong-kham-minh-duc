@@ -21,6 +21,7 @@ from .pr_ui_evidence import capture_pr_ui
 from .browser_helpers import go, no_horizontal_scroll, send, settle
 from .conftest import IDS, PASSWORDS, client_for, db
 from .test_ksk import isolated_ksk_database as isolated_ksk_database, operator as operator
+from .test_browser_https import ui6_page as ui6_page
 from .test_s2b_migration import schema_snapshot
 from .test_tls_chrome_compat import https_server as https_server
 from .test_v050_migration import create_db, drop_db
@@ -158,8 +159,8 @@ def test_ksk_billing_chromium(clients, operator, https_server, width):
         page.get_by_text('Hủy phiếu nhập sai', exact=True).click()
         void = page.locator('[data-ksk-billing-form=void]')
         void.get_by_label('Phiếu cần hủy').select_option(index=1)
-        void.get_by_label('Lý do hủy').fill('Đối chiếu lại giao dịch ngân hàng')
-        send(page, void.get_by_role('button', name='Xác nhận hủy phiếu'))
+        send(page, void.get_by_role('button', name='Xác nhận hủy phiếu'),
+             dialog_text='Đối chiếu lại giao dịch ngân hàng')
         expect(summary.filter(has_text='Còn phải thu')).to_contain_text('850.000 đ')
         expect(page.locator('[data-stock-table=ksk-billing-receipts]')).to_contain_text('Đã hủy')
         expect(page.locator('[data-stock-table=ksk-billing-receipts]')).to_contain_text('275.000 đ')
@@ -187,3 +188,60 @@ def test_ksk_billing_chromium(clients, operator, https_server, width):
         capture_pr_ui(page, 'phieu-da-huy', browser_version=browser.version)
         browser.close()
     assert not errors, errors
+
+
+def test_ui6_ksk_void_requires_reason_in_dialog(ui6_page, clients, operator):
+    fixture, k3a, _, path = prepare_bill({**clients, 'ksk': operator[0]}, db, IDS, PASSWORDS['doctor2'])
+    hand_over(operator[0], k3a, fixture['today'])
+    manager = clients['manager']
+    ok(manager.post(path + '/close'))
+    receipt = ok(manager.post(path + '/receipts', json=transfer(275_000)), 201)['id']
+    endpoint = f'{path}/receipts/{receipt}/void'
+    contract_id = path.rsplit('/', 1)[-1]
+
+    page = ui6_page('manager')
+    go(page, 'ksk')
+    page.locator(f'[data-ksk-action=contract][data-id="{contract_id}"]').click()
+    page.get_by_role('button', name='Quyết toán', exact=True).click()
+    page.get_by_text('Hủy phiếu nhập sai', exact=True).click()
+    form = page.locator('[data-ksk-billing-form=void]')
+    form.get_by_label('Phiếu cần hủy').select_option(str(receipt))
+    trigger = form.get_by_role('button', name='Xác nhận hủy phiếu', exact=True)
+    requests = []
+
+    def track_void(route):
+        requests.append(route.request)
+        route.continue_()
+
+    page.route('**' + endpoint, track_void)
+    trigger.click()
+    dialog = page.locator('#ui6-dialog')
+    expect(dialog).to_contain_text('275.000 đ')
+    reason = dialog.get_by_label('Lý do hủy')
+    expect(reason).to_be_focused()
+    assert reason.get_attribute('required') is not None
+    accept = dialog.get_by_role('button', name='Hủy phiếu', exact=True)
+    accept.click()
+    expect(dialog.get_by_role('alert')).to_contain_text('Cần nhập lý do hủy')
+    expect(reason).to_be_focused()
+    reason.fill('   ')
+    accept.click()
+    expect(reason).to_be_focused()
+    assert not requests
+
+    dialog.get_by_role('button', name='Hủy', exact=True).click()
+    expect(dialog).to_have_count(0)
+    expect(trigger).to_be_focused()
+    assert not requests
+
+    trigger.click()
+    reason.fill('Đối chiếu lại giao dịch ngân hàng')
+    with page.expect_response(lambda response: response.url.endswith(endpoint)) as cancelled:
+        accept.click()
+    assert cancelled.value.ok
+    assert len(requests) == 1
+    assert requests[0].post_data_json == {'reason': 'Đối chiếu lại giao dịch ngân hàng'}
+    expect(dialog).to_have_count(0)
+    with db() as connection:
+        assert connection.execute('SELECT reason FROM ksk_transfer_voids WHERE receipt_id=?',
+                                  (receipt,)).fetchone()[0] == 'Đối chiếu lại giao dịch ngân hàng'

@@ -975,3 +975,105 @@ def test_ui6_session_expired_preserves_form_without_resending(ui6_page, visit):
         form.locator('button.btn').press('Space')
     assert result.value.status == 200
     settle(page)
+
+
+def test_ui6_refund_review_requires_confirmation(ui6_page, clients, visit):
+    from tests.test_self_review import submit_request
+
+    endpoint, request_id, _ = submit_request(clients, visit, 'refund')
+    url = f'{endpoint}/{request_id}/review'
+    page = ui6_page('manager')
+    go(page, 'manager')
+    selector = f'[data-action=review-adjustment][data-id="{request_id}"]'
+    approve = page.locator(selector + '[data-value=approve]')
+    reject = page.locator(selector + '[data-value=reject]')
+    dialog = page.locator('#ui6-dialog')
+    requests = []
+    page.route('**' + url, lambda route: requests.append(route))
+
+    reject.click()
+    expect(dialog.get_by_role('button', name='Từ chối hoàn tiền', exact=True)).to_be_visible()
+    dialog.get_by_role('button', name='Hủy', exact=True).click()
+    expect(reject).to_be_focused()
+    assert not requests
+
+    approve.click()
+    expect(dialog).to_contain_text('Bệnh nhân giả lập LAN')
+    expect(dialog).to_contain_text('500 đ')
+    expect(dialog.get_by_role('button', name='Hủy', exact=True)).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    expect(approve).to_be_focused()
+
+    approve.click()
+    accept = dialog.get_by_role('button', name='Duyệt hoàn tiền', exact=True)
+    accept.press('Enter')
+    assert not requests
+    dialog.get_by_role('button', name='Hủy', exact=True).click()
+    assert not requests
+    with db() as connection:
+        assert connection.execute('SELECT status FROM adjustments WHERE id=?', (request_id,)).fetchone()[0] == 'pending'
+
+    approve.click()
+    with page.expect_request(lambda request: request.url.endswith(url) and request.method == 'POST'):
+        accept.press('Space')
+    pending = dialog.locator('[data-ui6-accept]')
+    expect(pending).to_be_disabled()
+    expect(pending).to_have_text('Đang xử lý…')
+    page.keyboard.press('Escape')
+    expect(dialog).to_be_visible()
+    pending.evaluate('button => button.click()')
+    assert len(requests) == 1
+    with page.expect_response(lambda response: response.url.endswith(url)) as reviewed:
+        requests[0].continue_()
+    assert reviewed.value.status == 200
+    expect(dialog).to_have_count(0)
+    with db() as connection:
+        assert connection.execute('SELECT status FROM adjustments WHERE id=?', (request_id,)).fetchone()[0] == 'approved'
+
+
+def test_ui6_m6_replacement_double_click_creates_one_draft(ui6_page, clients, visit):
+    doctor = clients['doctor']
+    created = doctor.post('/api/clinical-prescriptions', json={
+        'visit_id': visit, 'items': [{'name': 'Thuốc giả lập tạo đơn nháp'}],
+    })
+    assert created.status_code == 201, created.text
+    ident = created.json()['id']
+    detail = f'/api/clinical-prescriptions/{ident}'
+    cancelled = doctor.post(detail + '/cancel', json={'version': 0, 'reason': 'Hủy đơn cũ giả lập'})
+    assert cancelled.status_code == 200, cancelled.text
+
+    page = ui6_page('doctor')
+    pick(page, 'visit', visit)
+    page.locator('[data-action=doctor-tab][data-target=rx]').click()
+    replace = page.locator(f'[data-m6=replace][data-id="{ident}"]')
+    reads, writes = [], []
+
+    def hold_post(route):
+        if route.request.method == 'POST':
+            writes.append(route)
+        else:
+            route.continue_()
+
+    page.route('**' + detail, lambda route: reads.append(route))
+    page.route('**/api/clinical-prescriptions', hold_post)
+    with page.expect_request(lambda request: request.url.endswith(detail)):
+        replace.evaluate('button => { button.click(); button.click(); }')
+    expect(replace).to_be_disabled()
+    assert len(reads) == 1 and not writes
+    with page.expect_request(lambda request: request.url.endswith('/api/clinical-prescriptions')
+                             and request.method == 'POST'):
+        reads[0].continue_()
+    expect(replace).to_be_disabled()
+    replace.evaluate('button => button.click()')
+    assert len(writes) == 1
+
+    with page.expect_response(lambda response: response.url.endswith('/api/clinical-prescriptions')
+                              and response.request.method == 'POST') as created_draft:
+        writes[0].continue_()
+    assert created_draft.value.status == 201
+    expect(page.locator('[data-m6-form=rx]')).to_have_attribute('data-id', str(created_draft.value.json()['id']))
+    with db() as connection:
+        count = connection.execute("SELECT COUNT(*) FROM clinical_prescriptions WHERE visit_id=? AND status='draft'",
+                                   (visit,)).fetchone()[0]
+    assert count == 1

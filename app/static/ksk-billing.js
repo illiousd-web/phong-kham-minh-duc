@@ -1,5 +1,5 @@
 'use strict';
-/* global LABEL, api, esc, keyed, money, showDay, stats, stockCell, stockTable */
+/* global LABEL, api, esc, keyed, money, showDay, stats, stockCell, stockTable, openSharedDialog, runSaving */
 /* exported KskBilling */
 
 Object.assign(LABEL,{
@@ -41,7 +41,7 @@ const KskBilling={
 
  settlementActions(bill){
   if(!bill.closed){
-   return `<form data-ksk-billing-form="close"><button class="btn" type="submit" ${bill.can_close?'':'disabled'}>Chốt quyết toán</button>
+   return `<form data-ksk-billing-form="close" data-total="${esc(money(bill.amount))}"><button class="btn" type="submit" ${bill.can_close?'':'disabled'}>Chốt quyết toán</button>
     ${bill.can_close?'':'<p>Cần đối chiếu người chờ khám, người vắng và trả kết quả trước khi chốt.</p>'}</form>`;
   }
   const reopen=bill.paid?'':
@@ -63,35 +63,39 @@ const KskBilling={
   const options=bill.receipts.filter(row=>!row.void_reason).map(row=>
    `<option value="${row.id}">#${row.id} · ${esc(row.transaction_code)} · ${esc(money(row.amount))}</option>`).join('');
   const cancel=options?`<details class="ksk-editor"><summary>Hủy phiếu nhập sai</summary>
-   <form class="grid ksk-form" data-ksk-billing-form="void">
+   <form class="grid ksk-form" data-ksk-billing-form="void" data-company="${esc(bill.company_name)}" data-contract="${esc(bill.contract_number)}">
     <label class="field">Phiếu cần hủy<select name="receipt_id" required><option value="">— Chọn phiếu —</option>${options}</select></label>
-    <label class="field">Lý do hủy<textarea name="reason" maxlength="500" required></textarea></label>
     <div class="full"><button class="btn" type="submit">Xác nhận hủy phiếu</button></div>
    </form></details>`:'';
   return record+cancel;
  },
 
- async submit(form,path){
+ async submit(form,path,trigger){
   const action=form.dataset.kskBillingForm;
   const fields=new FormData(form);
-  const reason=String(fields.get('reason')||'').trim();
   if(action==='record'){
-   await keyed('ksk-transfer:'+path,path+'/receipts',{
-    amount:Number(fields.get('amount')),transaction_code:String(fields.get('transaction_code')).trim()
-   });
-   return 'Đã ghi nhận phiếu chuyển khoản.';
+   return (await runSaving(form,trigger,async()=>{
+    await keyed('ksk-transfer:'+path,path+'/receipts',{
+     amount:Number(fields.get('amount')),transaction_code:String(fields.get('transaction_code')).trim()
+    });
+    return 'Đã ghi nhận phiếu chuyển khoản.';
+   },()=>form.requestSubmit(trigger)))||'';
   }
-  if(action==='close'){
-   if(!window.confirm('Chốt số phải thu và khóa tiếp nhận cho hợp đồng này?'))return '';
-   await api(path+'/close',{method:'POST'});
-   return 'Đã chốt quyết toán.';
-  }
-  if(action==='reopen'){
-   await api(path+'/reopen',{method:'POST',body:{reason}});
-   return 'Đã mở lại quyết toán.';
-  }
-  if(!window.confirm('Hủy phiếu đã chọn? Số tiền của phiếu sẽ được cộng lại vào khoản còn phải thu.'))return '';
-  await api(path+'/receipts/'+Number(fields.get('receipt_id'))+'/void',{method:'POST',body:{reason}});
-  return 'Đã hủy phiếu chuyển khoản.';
+  const heading=form.closest('section').querySelector('h2').textContent;
+  const receipt=form.elements.receipt_id?.selectedOptions[0]?.textContent;
+  const commands={
+   close:[heading+' · Chốt?', 'Phải thu '+form.dataset.total+'. Tiếp nhận theo hợp đồng sẽ bị khóa.',
+    'Chốt quyết toán',path+'/close','Đã chốt quyết toán.'],
+   reopen:['Mở lại '+heading.toLowerCase()+'?','Hợp đồng sẽ được mở lại để xử lý quyết toán.',
+    'Mở lại quyết toán',path+'/reopen','Đã mở lại quyết toán.'],
+   void:['Hủy phiếu '+receipt+'?',`Hợp đồng ${form.dataset.contract} · ${form.dataset.company}. Số tiền của phiếu sẽ được cộng lại vào khoản còn phải thu.`,
+    'Hủy phiếu',path+'/receipts/'+Number(fields.get('receipt_id'))+'/void','Đã hủy phiếu chuyển khoản.']
+  };
+  const [title,message,confirmLabel,endpoint,success]=commands[action];
+  const accepted=await openSharedDialog({
+   title,message,confirmLabel,trigger,reasonLength:action==='void'?1:0,reasonLabel:'Lý do hủy',reasonMax:500,
+   run:reason=>api(endpoint,{method:'POST',body:reason?{reason}:action==='reopen'?{reason:String(fields.get('reason')).trim()}:null})
+  });
+  return accepted?success:'';
  }
 };

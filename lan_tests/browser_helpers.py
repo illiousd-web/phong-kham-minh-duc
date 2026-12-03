@@ -38,17 +38,20 @@ def pick(page, kind, ident):
         expect(page.locator(f'[data-action="pick"][data-kind="{kind}"][data-id="{ident}"]').first).to_have_attribute('aria-pressed', 'true')
 
 
-def send(page, trigger, toast=None):
+def send(page, trigger, toast=None, *, dialog_text=None):
     """Bấm nút gửi, kiểm mã phản hồi của chính yêu cầu đó, rồi chờ màn hình vẽ lại."""
     with page.expect_response(lambda r: '/api/' in r.url and r.request.method in ('POST', 'PUT')) as sent:
         action = trigger.get_attribute('data-action')
         settlement = trigger.get_attribute('data-s2e-settlement')
         billing = trigger.evaluate("button => button.form?.dataset.kskBillingForm || ''")
         trigger.click()
-        if settlement or billing in ('close', 'reopen', 'void') or action in ('complete-visit', 'dispense', 'cancel-rx'):
+        if (settlement or billing in ('close', 'reopen', 'void') or (action or '').startswith('review-')
+                or action in ('complete-visit', 'dispense', 'cancel-rx', 'execute-task')):
             dialog = page.locator('#ui6-dialog')
-            if action == 'cancel-rx':
-                dialog.locator('textarea').fill('Hủy đơn giả lập R5 để kiểm tra đúng đơn')
+            if action == 'cancel-rx' and dialog_text is None:
+                dialog_text = 'Hủy đơn giả lập R5 để kiểm tra đúng đơn'
+            if dialog_text is not None:
+                dialog.locator('textarea').fill(dialog_text)
             dialog.locator('[data-ui6-accept]').click()
     response = sent.value
     assert response.status in (200, 201), (response.url, response.status, response.text())

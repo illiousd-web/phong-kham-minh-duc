@@ -1,5 +1,5 @@
 'use strict';
-/* global S2ESettlement, KskBilling */
+/* global S2ESettlement */
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const moneyFormat=new Intl.NumberFormat('vi-VN');
@@ -41,18 +41,21 @@ const readForms = new Set(['login','patient-search','doctor-filter','manual-repo
 const financialForms = new Set(['payment','advance','adjustment','reprice','cancel-visit','close-abandoned','manual-price','manual-price-change','return']);
 const writeActions = new Set(['price-confirm','review-manual-price','review-adjustment','review-cancel','review-addendum','review-return','review-controlled-receipt','authorize-order','approve','cancel-rx','dispense','complete-visit','cancel-order','execute-task','cancel-task','reverse-discount']);
 
-function savingButton(button) {
- if(!button)return ()=>{};
+function savingButton(button,busyLabel) {
+ if(!button||button.dataset.saving)return ()=>{};
  const disabled=button.disabled;
  button.disabled=true;
  button.dataset.saving='1';
  button.setAttribute('aria-busy','true');
  const label=document.createElement('span');
  label.className='ui6-saving-text';
- label.textContent='Đang lưu…';
- button.append(label);
+ const previousLabel=button.textContent;
+ label.textContent=busyLabel||'Đang lưu…';
+ if(busyLabel)button.replaceChildren(label);
+ else button.append(label);
  return ()=>{
-  label.remove();
+  if(busyLabel)button.textContent=previousLabel;
+  else label.remove();
   delete button.dataset.saving;
   button.removeAttribute('aria-busy');
   button.disabled=disabled;
@@ -60,17 +63,15 @@ function savingButton(button) {
 }
 
 function showSaveError(anchor,error,retry) {
- const area=anchor.closest('form')||anchor;
+ const area=anchor.closest('form')||anchor.closest('#ui6-dialog label')||anchor;
  if(area.nextElementSibling?.matches('.ui6-error'))area.nextElementSibling.remove();
  const box=document.createElement('div');
  box.className='ui6-error';
  box.setAttribute('role','alert');
  const message=document.createElement('span');
- message.textContent=error.network
-  ? (error.unsent?'Mất kết nối máy chủ. Kiểm tra mạng LAN rồi thử lại.':'Mất kết nối máy chủ. Kiểm tra kết quả thao tác trước khi gửi lại.')
-  : 'Không lưu được. '+error.message;
+ message.textContent=error.network?error.message:'Không lưu được. '+error.message;
  box.append(message);
- if(error.unsent&&retry){
+ if((error.unsent||error.retryable)&&retry){
   const button=document.createElement('button');
   button.type='button';
   button.className='ghost';
@@ -99,14 +100,14 @@ async function runSaving(owner,button,operation,retry) {
  if(saves.has(owner))return false;
  saves.add(owner);
  const hadFocus=document.activeElement===button;
- const release=savingButton(button);
+ const release=savingButton(button,owner===sharedDialog?'Đang xử lý…':undefined);
  const errorArea=owner===sharedDialog?button:owner;
  if(errorArea?.nextElementSibling?.matches('.ui6-error'))errorArea.nextElementSibling.remove();
  try{
   return await operation();
  }catch(error){
   if(owner.isConnected)showSaveError(button||owner,error,retry);
-  notify(error.network?(error.unsent?'Mất kết nối máy chủ. Kiểm tra mạng LAN rồi thử lại.':'Mất kết nối máy chủ. Kiểm tra kết quả thao tác trước khi gửi lại.'):error.message,true);
+  notify(error.message,true);
   return false;
  }finally{
   release();
@@ -153,15 +154,16 @@ function dirtyForms(root) {
 }
 
 let sharedDialog=null;
-function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSave=false,run,reasonLength=0}) {
+/* exported openSharedDialog, confirmDiscardChanges, connectedFetch, readConnected, showSaveError, savingButton, stockDownload, runSaving */
+function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSave=false,run,reasonLength=0,
+ reasonLabel='Lý do bắt buộc',reasonMax,trigger=document.activeElement}) {
  if(sharedDialog)return Promise.resolve(false);
- const origin=document.activeElement;
  sharedDialog=document.createElement('dialog');
  sharedDialog.id='ui6-dialog';
  sharedDialog.setAttribute('aria-labelledby','ui6-title');
  sharedDialog.setAttribute('aria-describedby','ui6-description');
  sharedDialog.innerHTML=`<h2 id="ui6-title">${esc(title)}</h2><p id="ui6-description">${esc(message)}</p>
- ${reasonLength?`<label class="field">Lý do bắt buộc<textarea rows="3" required minlength="${reasonLength}"></textarea></label>`:''}
+ ${reasonLength?`<label class="field">${esc(reasonLabel)}<textarea rows="3" required minlength="${reasonLength}" ${reasonMax?'maxlength="'+reasonMax+'"':''}></textarea></label>`:''}
  <div class="ui6-actions"><button type="button" class="ghost" data-ui6-cancel>${esc(cancelLabel)}</button>
  ${useSave?'<button type="button" class="ghost" data-ui6-discard>Bỏ thay đổi</button>':''}
  <button class="btn" type="button" data-ui6-accept>${esc(confirmLabel)}</button></div>`;
@@ -174,7 +176,10 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
    sharedDialog.close();
    sharedDialog.remove();
    sharedDialog=null;
-   if(origin?.isConnected)origin.focus();
+   if(trigger?.isConnected){
+    if(trigger.disabled)requestAnimationFrame(()=>trigger.focus());
+    else trigger.focus();
+   }
    resolve(result);
   };
   sharedDialog.oncancel=event=>{
@@ -185,18 +190,23 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
   const discard=sharedDialog.querySelector('[data-ui6-discard]');
   if(discard)discard.onclick=()=>finish('discard');
   confirm.onclick=async()=>{
-   if(reason&&(!reason.reportValidity()||reason.value.trim().length<reasonLength)){
-    if(reason.validity.valid)showSaveError(reason,new Error('Nhập lý do ít nhất '+reasonLength+' ký tự.'));
+   if(saves.has(sharedDialog))return;
+   if(reason&&reason.value.trim().length<reasonLength){
+    showSaveError(reason,new Error(reasonLength===1?'Cần nhập '+reasonLabel.toLowerCase()+'.':'Cần nhập ít nhất '+reasonLength+' ký tự.'));
     reason.focus();
     return;
    }
+   const validationError=reason?.closest('label').nextElementSibling;
+   if(validationError?.matches('.ui6-error'))validationError.remove();
    if(run){
     cancel.disabled=true;
+    if(reason)reason.readOnly=true;
     try{
      const saved=await runSaving(sharedDialog,confirm,()=>run(reason?.value.trim()),()=>confirm.click());
      if(saved===false)return;
     }finally{
      cancel.disabled=false;
+     if(reason)reason.readOnly=false;
     }
    }
    finish(true);
@@ -204,6 +214,14 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
   document.body.append(sharedDialog);
   sharedDialog.showModal();
   (reason||cancel).focus();
+ });
+}
+
+function confirmDiscardChanges(trigger) {
+ return openSharedDialog({
+  title:'Bạn có thay đổi chưa lưu',
+  message:'Các thay đổi chưa lưu sẽ bị bỏ nếu tiếp tục.',
+  confirmLabel:'Bỏ thay đổi',cancelLabel:'Ở lại',trigger
  });
 }
 
@@ -379,18 +397,40 @@ async function trackWrite(method='GET',operation) {
  }
 }
 
-async function callApi(path,{method='GET',body=null,isFile=false}={}){
- if(navigator.onLine===false){
-  connectionStatus(false);
-  throw Object.assign(new Error('Mất kết nối máy chủ'),{network:true,unsent:true});
+function connectionError(method,unsent=false) {
+ connectionStatus(false);
+ const retryable=['GET','HEAD'].includes(method.toUpperCase());
+ const message=unsent?'Chưa gửi được vì mất kết nối máy chủ. Kiểm tra mạng LAN rồi bấm Thử lại.'
+  :retryable?'Không tải được vì mất kết nối máy chủ. Kiểm tra mạng LAN rồi bấm Thử lại.'
+  :'Chưa rõ đã lưu — kiểm tra lại';
+ return Object.assign(new Error(message),{network:true,unsent,retryable});
+}
+
+async function connectedFetch(url,options={}) {
+ const method=options.method||'GET';
+ if(navigator.onLine===false)throw connectionError(method,true);
+ let response;
+ try{response=await fetch(url,options);}
+ catch{throw connectionError(method);}
+ connectionStatus(true);
+ return response;
+}
+
+async function readConnected(response,method,format='json',fallback) {
+ try{return await response[format]();}
+ catch(error){
+  if(error.name==='TypeError'||error.name==='AbortError')throw connectionError(method);
+  if(fallback!==undefined)return fallback;
+  throw new Error('Máy chủ không trả được dữ liệu');
  }
+}
+
+async function callApi(path,{method='GET',body=null,isFile=false}={}){
  const options={method,headers:authHeader()};if(body!==null){if(isFile){options.body=body;}else{options.headers['Content-Type']='application/json';options.body=JSON.stringify(body)}}
  const canRetry=!isFile&&!['GET','HEAD'].includes(method.toUpperCase())&&typeof body?.idempotency_key==='string'&&body.idempotency_key.length>0;
  for(let attempt=0;attempt<2;attempt++){
-  let r;
-  try{r=await fetch('/api'+path,options)}catch(e){connectionStatus(false);e.network=true;throw e;}
-  connectionStatus(true);
-  const payload=await r.json().catch(()=>({detail:'Máy chủ không trả được dữ liệu'}));
+  const r=await connectedFetch('/api'+path,options);
+  const payload=await readConnected(r,method,'json',{detail:'Máy chủ không trả được dữ liệu'});
   if(r.status===503&&canRetry&&attempt===0){
    const after=r.headers.get('Retry-After');
    const seconds=after===null?NaN:(/^\d+(?:\.\d+)?$/.test(after)?Number(after):(Date.parse(after)-Date.now())/1000);
@@ -549,7 +589,7 @@ async function render(){if(deferDraftRender)return;if(!auth){renderLogin();retur
  const out=await SCREENS[page]();if(epoch!==renderEpoch)return;
  const html=typeof out==='string'?out:out.html;$('workspace').classList.remove('r6-screen','r6-report','r6-visits','r6-audit');$('workspace').innerHTML=html;r6Present(page);labelTables($('workspace'));if(out&&out.after)out.after();
  const search=document.querySelector('#search-patients,#doctor_query,[data-r5-search],#vs_q');
- $('workspace').insertAdjacentHTML('afterbegin',`<p class="ui6-keys">${search?'F2: Tìm người bệnh. ':''}Tab: Chuyển mục. Space: Bấm nút. Enter: Lưu trong ô một dòng. Esc: Đóng hộp thoại hoặc menu.</p>`);
+ $('workspace').insertAdjacentHTML('afterbegin',`<p class="ui6-keys">${search?'F2: Tìm người bệnh. ':''}Tab: Chuyển mục. Space: Bấm nút. Enter: Lưu trong ô một dòng (không áp cho thu tiền, hủy, chốt, hoàn tiền). Esc: Đóng hộp thoại hoặc menu.</p>`);
  rememberDrafts($('workspace'));
  }catch(e){if(epoch!==renderEpoch)return;$('workspace').innerHTML=renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message)}finally{if(epoch===renderEpoch){await refreshCounts();if(epoch===renderEpoch)$('workspace').setAttribute('aria-busy','false')}}}
 const r2Mark='<svg class="r2-mark" aria-hidden="true" width="240" height="240" viewBox="0 0 100 100"><path fill="#FFFFFF" d="M50 2l9 12 15-4 2 15 14 6-6 14 8 13-13 8 1 15-15 1-8 13-12-9-13 6-5-14-15-3 3-15-11-10 11-10-3-15 15-3 5-14 13 6z"></path></svg>';
@@ -842,10 +882,10 @@ async function stockScreen() {
  return {html:`<div class="s2b-standalone">${await stockPanel(rows,meds)}</div>`,after(){bindStock($('workspace'));}};
 }
 async function stockDownload(path,filename) {
- const response=await fetch('/api'+path,{headers:authHeader()});
+ const response=await connectedFetch('/api'+path,{headers:authHeader()});
  if(response.status===401){auth=null;sessionStorage.removeItem('md_token');renderLogin();throw new Error('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại');}
- if(!response.ok){const data=await response.json().catch(()=>null);throw new Error(data?.detail||'Không xuất được phiếu kho');}
- const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+ if(!response.ok){const data=await readConnected(response,'GET','json',null);throw new Error(data?.detail||'Không xuất được phiếu kho');}
+ const url=URL.createObjectURL(await readConnected(response,'GET','blob')),a=document.createElement('a');
  a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
 
@@ -968,7 +1008,7 @@ async function cashierScreen(){
  const advance=ui.advance_payment&&!unpriced&&OPEN({status:state.clinical_status})?details('Nhận tiền ứng trước',`<form data-form="advance" class="fields">${hidden('visit_id',vid)}${field('Số tiền ứng trước','amount','number','',true)}${selectField('Hình thức','method',[['cash','Tiền mặt'],['transfer','Chuyển khoản']])}<div class="wide"><button class="btn">Nhận ứng trước</button></div></form>`):'';
  const receipts=t(mine.map(x=>`<tr><td>#${x.id}</td><td>${money(x.amount)}<div class="muted">${PAYMENT_KIND[x.kind]||''} · ${showDay(x.created_at)}</div></td><td>${esc(vi(x.method))}</td><td>${receiptButton(x)}</td></tr>`),['Mã thu','Số tiền','Hình thức','']);
  const adjust=card(`<form data-form="adjustment" class="fields" data-patient="${esc(d.patient_name)}" data-visit="${vid}">${hidden('visit_id',vid)}<div class="wide adjust-for">Cho bệnh nhân <b>${esc(d.patient_name)}</b> · lượt <b>#${vid}</b></div>${selectField('Loại đề nghị','kind',[['discount','Giảm phí'],['refund','Hoàn phần trả thừa']])}${field('Số tiền (VNĐ)','amount','number','',true)}${selectField('Phiếu thu cần hoàn (chỉ khi hoàn tiền)','payment_id',[['','Không áp dụng'],...mine.map(x=>[x.id,`#${x.id}: ${money(x.amount)}`])])}${field('Lý do','reason','text','Tối thiểu 5 ký tự',true)}<div class="approve-box hidden wide" data-adjust-confirm></div><div class="wide"><button class="btn">Xem lại đề nghị</button></div></form>`,'Đề nghị giảm phí / hoàn tiền cho lượt này');
- return {html:`<div class="r4-layout r4-cash">${head}<div class="r4-cash-record"><section class="r2-hero r4-cash-hero">${r2Mark}<span class="r4-name" title="${esc(d.patient_name)}">${esc(d.patient_name)} · Số ${vid} · Mã NB ${esc(d.patient_code)}</span><span>Cần thu${unpriced?' (chưa đủ giá)':''}</span><h1>${unpriced?'CHƯA CÓ GIÁ':money(due)}</h1><div>${pill(state.clinical_status)}</div></section>`+stepCard(1,'Bảng kê',bill)+(financiallyClosed?'':stepCard(2,'Thu tiền',pay)+advance)+stepCard(3,'In phiếu thu',receipts)+S2ESettlement.actions(vid,state)+(financiallyClosed?'':adjust)+myRequests+requestHistory+payHistory+'</div></div>',
+ return {html:`<div class="r4-layout r4-cash">${head}<div class="r4-cash-record"><section class="r2-hero r4-cash-hero">${r2Mark}<span class="r4-name" title="${esc(d.patient_name)}">${esc(d.patient_name)} · Số ${vid} · Mã NB ${esc(d.patient_code)}</span><span>Cần thu${unpriced?' (chưa đủ giá)':''}</span><h1>${unpriced?'CHƯA CÓ GIÁ':money(due)}</h1><div>${pill(state.clinical_status)}</div></section>`+stepCard(1,'Bảng kê',bill)+(financiallyClosed?'':stepCard(2,'Thu tiền',pay)+advance)+stepCard(3,'In phiếu thu',receipts)+S2ESettlement.actions(vid,state,d.patient_name)+(financiallyClosed?'':adjust)+myRequests+requestHistory+payHistory+'</div></div>',
   after(){
    const form=document.querySelector('[data-form=payment]');if(!form)return;
    form.querySelector('[name=amount]').value=unpriced?'':due;
@@ -1107,12 +1147,18 @@ async function pendingApprovals(){
  const [adj,cancel,addenda,returns,receipts,manual,manualCount]=await Promise.all(tasks);
  const r={manual,manualCount:manualCount.count,adj:adj.filter(x=>x.status==='pending'),allAdj:adj,cancel:cancel.filter(x=>x.status==='pending'),addenda,returns:returns.filter(x=>x.status==='pending'),receipts:receipts.filter(x=>x.status==='pending')};
  r.total=r.manualCount+r.adj.length+r.cancel.length+r.addenda.length+r.returns.length+r.receipts.length;return r}
-const decide=(action,id,yes='Duyệt',no='Từ chối')=>`<div class="multi-actions">${btn(yes,action,`data-id="${id}" data-value="approve"`,'btn smallbtn')}${btn(no,action,`data-id="${id}" data-value="reject"`)}</div>`;
+function decide(action,row,yes='Duyệt'){
+ const attributes=`data-id="${row.id}" data-visit="${row.visit_id||''}" data-patient="${esc(row.patient_name||'')}"
+  data-review-kind="${esc(row.kind||'')}" data-amount="${row.amount??''}" data-order="${row.order_id||''}" data-dispensation="${row.dispensation_id||''}"
+  data-lot="${esc(row.lot_number||'')}" data-quantity="${row.quantity??''}"
+  data-old-price="${row.previous_amount??''}" data-new-price="${row.new_amount??''}"`;
+ return `<div class="multi-actions">${btn(yes,action,attributes+' data-value="approve"','btn smallbtn')}${btn('Từ chối',action,attributes+' data-value="reject"')}</div>`;
+}
 function financialDecision(action,row,yes='Duyệt'){
  const reason=row.can_self_review
   ? '<label class="field">Lý do tự duyệt<textarea data-self-review-reason required minlength="10" rows="2"></textarea></label>'
   : '';
- return '<div class="financial-decision">'+reason+decide(action,row.id,yes)+'</div>';
+ return '<div class="financial-decision">'+reason+decide(action,row,yes)+'</div>';
 }
 function financialReviewBody(element,approve){
  const input=element.closest('.financial-decision')?.querySelector('[data-self-review-reason]');
@@ -1183,12 +1229,12 @@ async function managerVisitsTab(head){
  // Mọi thứ của lượt đang xem nằm trong một khung có tiêu đề và nút Đóng; chuyển trang, đổi bộ lọc, tìm mới đều đóng khung này.
  html+=`<div id="mgr-visit-detail"><div class="patient-head"><div><b id="mgr-visit-title">Đang xem lượt #${v.id} – ${esc(v.patient_name)}</b> <span class="muted">${esc(v.patient_code||'')}</span></div><div class="muted">ngày ${showDay(v.created_at)}</div><div class="multi-actions">${pill(v.status)}${btn('Đóng','mgr-close')}</div></div>`;
  html+=stats([['Chuyên môn',vi(state.clinical_status)],['Còn phải thu',money(state.billing.due)],['Cần hoàn',money(state.billing.refund_due)],['Cấp thuốc',vi(state.dispensing_status)]]);
- html+=card(t(lines.map(l=>`<tr><td>${esc(l.label)}</td><td>${money(l.amount)}</td><td>${esc(l.void_reason||'Còn hiệu lực')}</td></tr>`),['Khoản','Số tiền','Trạng thái'])+`<form data-form="reprice" class="fields">${selectField('Khoản cần điều chỉnh','charge_id',lines.filter(l=>!l.void_reason&&!l.price_at_collection).map(l=>[l.id,l.label]))}${field('Số tiền mới','amount','number','',true)}${field('Lý do','reason','text','Tối thiểu 8 ký tự',true)}<div class="wide"><button class="btn" ${lines.some(l=>!l.void_reason&&!l.price_at_collection)?'':'disabled'}>Điều chỉnh giá</button><p class="hint">Có nhật ký, giữ chứng từ gốc.</p></div></form>`,'Bảng kê và điều chỉnh giá');
+ html+=card(t(lines.map(l=>`<tr><td>${esc(l.label)}</td><td>${money(l.amount)}</td><td>${esc(l.void_reason||'Còn hiệu lực')}</td></tr>`),['Khoản','Số tiền','Trạng thái'])+`<form data-form="reprice" class="fields" data-patient="${esc(v.patient_name)}" data-prices="${esc(JSON.stringify(Object.fromEntries(lines.map(line=>[line.id,line.amount]))))}">${selectField('Khoản cần điều chỉnh','charge_id',lines.filter(l=>!l.void_reason&&!l.price_at_collection).map(l=>[l.id,l.label]))}${field('Số tiền mới','amount','number','',true)}${field('Lý do','reason','text','Tối thiểu 8 ký tự',true)}<div class="wide"><button class="btn" ${lines.some(l=>!l.void_reason&&!l.price_at_collection)?'':'disabled'}>Điều chỉnh giá</button><p class="hint">Có nhật ký, giữ chứng từ gốc.</p></div></form>`,'Bảng kê và điều chỉnh giá');
  html+=manualChargeForms(lines);
  html+=card(t(info.payments.map(x=>`<tr><td>#${x.id}</td><td>${money(x.amount)}<div class="muted">${PAYMENT_KIND[x.kind]||''} · ${showDay(x.created_at)}</div></td><td>${esc(vi(x.method))}<div class="muted">${esc(x.cashier_name)}</div></td><td>${receiptButton(x,true)}</td></tr>`),['Mã thu','Số tiền','Hình thức / người thu','']),'Phiếu thu của lượt');
  const discounts=info.adjustments.filter(a=>a.kind==='discount'&&a.status==='approved'&&!a.reversed);
- if(discounts.length)html+=card(t(discounts.map(a=>`<tr><td>#${a.id}</td><td>${money(a.amount)}</td><td>${esc(a.reason)}</td><td>${btn('Hoàn tác giảm phí','reverse-discount',`data-id="${a.id}"`)}</td></tr>`),['Mã','Số tiền','Lý do','']),'Giảm phí đã duyệt');
- if(OPEN({status:state.clinical_status}))html+=details('Hủy lượt khám',`<form data-form="cancel-visit" class="fields">${hidden('visit_id',vid)}${field('Lý do hủy lượt','reason','text','',true)}<div class="wide"><button class="btn-danger">Hủy lượt</button><p class="hint">Chỉ hủy được khi chỉ định đã hủy, y lệnh đã xử lý và thuốc đã đối soát.</p></div></form>`);
+ if(discounts.length)html+=card(t(discounts.map(a=>`<tr><td>#${a.id}</td><td>${money(a.amount)}</td><td>${esc(a.reason)}</td><td>${btn('Hoàn tác giảm phí','reverse-discount',`data-id="${a.id}" data-patient="${esc(v.patient_name)}" data-amount="${a.amount}"`)}</td></tr>`),['Mã','Số tiền','Lý do','']),'Giảm phí đã duyệt');
+ if(OPEN({status:state.clinical_status}))html+=details('Hủy lượt khám',`<form data-form="cancel-visit" class="fields" data-patient="${esc(v.patient_name)}" data-total="${esc(money(state.billing.charged))}">${hidden('visit_id',vid)}${field('Lý do hủy lượt','reason','text','',true)}<div class="wide"><button class="btn-danger">Hủy lượt</button><p class="hint">Chỉ hủy được khi chỉ định đã hủy, y lệnh đã xử lý và thuốc đã đối soát.</p></div></form>`);
  return {html:html+'</div>',after}}
 // Bỏ lượt đang xem ngay trên trang (không vẽ lại, để khỏi mất chữ đang gõ trong ô lọc).
 function closeMgrVisit(){sel.mgrVisit=null;const box=$('mgr-visit-detail');if(box)box.remove();
@@ -1214,10 +1260,10 @@ async function managerScreen(){
  if(sel.mgrTab==='financial')return head+(await S2ESettlement.screen()).html;
  let html=head+card(t(p.manual.map(x=>`<tr><td>#${x.id} · lượt #${x.visit_id}</td><td>${esc(x.patient_name)}<div>${esc(x.description)}</div></td><td>${money(x.previous_amount)} → ${money(x.new_amount)}</td><td>${esc(x.reason)}<div>${esc(x.proposed_name)}</div></td><td>${financialDecision('review-manual-price',x,'Duyệt sửa giá')}</td></tr>`),['Đề nghị','Dịch vụ','Giá','Lý do / người đề nghị','Quyết định']),`Sửa giá nhập tay (${p.manualCount})`);
  html+=card(t(p.adj.map(x=>`<tr><td>#${x.id} · lượt #${x.visit_id}</td><td>${esc(x.patient_name)}</td><td>${esc(vi(x.kind))} — ${money(x.amount)}</td><td>${esc(x.reason)}<div class="muted">${esc(x.proposed_name||'')}</div></td><td>${financialDecision('review-adjustment',x)}</td></tr>`),['Mã','Bệnh nhân','Loại','Lý do','Quyết định']),`Giảm phí / hoàn tiền (${p.adj.length})`);
- html+=card(t(p.cancel.map(x=>`<tr><td>#${x.order_id} · lượt #${x.visit_id}</td><td>${esc(x.order_name)}</td><td>${esc(x.reason)}</td><td>${decide('review-cancel',x.id,'Duyệt hủy')}</td></tr>`),['Chỉ định','Dịch vụ','Lý do','Quyết định']),`Hủy chỉ định (${p.cancel.length})`);
+ html+=card(t(p.cancel.map(x=>`<tr><td>#${x.order_id} · lượt #${x.visit_id}</td><td>${esc(x.order_name)}</td><td>${esc(x.reason)}</td><td>${decide('review-cancel',x,'Duyệt hủy')}</td></tr>`),['Chỉ định','Dịch vụ','Lý do','Quyết định']),`Hủy chỉ định (${p.cancel.length})`);
  html+=card(t(p.returns.map(r=>`<tr><td>#${r.id} · lượt #${r.visit_id}</td><td>${esc(r.reason)}</td><td>${financialDecision('review-return',r,'Duyệt trả vào cách ly')}</td></tr>`),['Phiếu trả','Lý do','Quyết định']),`Trả thuốc (${p.returns.length})`);
- if(ui.addendum)html+=card(t(p.addenda.map(x=>`<tr><td>#${x.visit_id}</td><td>${esc(x.reason)}</td><td>${esc(x.content)}</td><td>${decide('review-addendum',x.id,'Duyệt phụ lục')}</td></tr>`),['Lượt','Lý do','Nội dung','Quyết định']),`Phụ lục hồ sơ (${p.addenda.length})`);
- if(ui.controlled_drugs&&cap('controlled_reviewer'))html+=card(t(p.receipts.map(r=>`<tr><td>#${r.id}</td><td>${esc(r.lot_number)} / ${r.quantity}</td><td>${esc(r.register_ref)}</td><td>${decide('review-controlled-receipt',r.id)}</td></tr>`),['Phiếu nhập','Lô / số lượng','Sổ','Quyết định']),`Nhập thuốc kiểm soát (${p.receipts.length})`);
+ if(ui.addendum)html+=card(t(p.addenda.map(x=>`<tr><td>#${x.visit_id}</td><td>${esc(x.reason)}</td><td>${esc(x.content)}</td><td>${decide('review-addendum',x,'Duyệt phụ lục')}</td></tr>`),['Lượt','Lý do','Nội dung','Quyết định']),`Phụ lục hồ sơ (${p.addenda.length})`);
+ if(ui.controlled_drugs&&cap('controlled_reviewer'))html+=card(t(p.receipts.map(r=>`<tr><td>#${r.id}</td><td>${esc(r.lot_number)} / ${r.quantity}</td><td>${esc(r.register_ref)}</td><td>${decide('review-controlled-receipt',r)}</td></tr>`),['Phiếu nhập','Lô / số lượng','Sổ','Quyết định']),`Nhập thuốc kiểm soát (${p.receipts.length})`);
  return html}
 
 // ---------- Quản trị và cài đặt ----------
@@ -1447,11 +1493,20 @@ async function handleForm(form){const kind=form.dataset.form;const f=new FormDat
    box.innerHTML=`<b>Kiểm tra trước khi gửi:</b> ${esc(summary)}. Lý do: ${esc(body.reason)}. Đúng thì bấm <b>Xác nhận gửi đề nghị</b>.`;box.classList.remove('hidden');
    form.dataset.confirmed=summary+body.reason;form.querySelector('button.btn').textContent='Xác nhận gửi đề nghị';return false;}
   await api('/adjustments',{method:'POST',body});msg='Đã gửi đề nghị '+summary+' cho quản lý duyệt';}
- else if(kind==='reprice'){if(!await openSharedDialog({title:'Điều chỉnh khoản phải thu #'+num('charge_id')+'?',message:'Giá mới là '+money(num('amount'))+'. Thay đổi được ghi vào nhật ký.',confirmLabel:'Điều chỉnh giá',run:()=>keyed(kind,'/charges/'+num('charge_id')+'/reprice',{amount:num('amount'),reason:value('reason')})}))return false;msg='Đã điều chỉnh giá, có nhật ký';}
+ else if(kind==='reprice'){
+  const id=num('charge_id'),amount=num('amount');
+  const previous=JSON.parse(form.dataset.prices)[id];
+  if(!await openSharedDialog({
+   title:'Điều chỉnh khoản phải thu #'+id+'?',
+   message:`Người bệnh ${form.dataset.patient} · Giá cũ ${money(previous)} · Giá mới ${money(amount)}. Thay đổi được ghi vào nhật ký.`,
+   confirmLabel:'Điều chỉnh giá',run:()=>keyed(kind,'/charges/'+id+'/reprice',{amount,reason:value('reason')})
+  }))return false;
+  msg='Đã điều chỉnh giá, có nhật ký';
+ }
  else if(kind==='unit'){await api('/medicines/'+num('medicine_id')+'/units',{method:'POST',body:{name:value('name'),base_factor:num('base_factor')}});msg='Đã thêm đơn vị quy đổi';}
  else if(kind==='service-update'){await api('/catalog/services/'+num('service_id'),{method:'PUT',body:{code:value('code'),name:value('name'),price:value('price_at_collection')==='1'?null:num('price'),price_at_collection:value('price_at_collection')==='1',active:value('active')==='1',category:value('category')}});msg='Đã cập nhật dịch vụ';}
  else if(kind==='return'){await keyed(kind,'/dispensations/'+num('dispensation_id')+'/returns',{items:[{dispensation_item_id:num('item_id'),quantity:num('quantity')}],reason:value('reason')});msg='Đã gửi phiếu trả thuốc chờ quản lý duyệt';}
- else if(kind==='cancel-visit'){if(!await openSharedDialog({title:'Hủy lượt khám #'+num('visit_id')+'?',message:'Lượt khám sẽ chuyển sang Đã hủy và rời hàng chờ. Lý do: '+value('reason'),confirmLabel:'Hủy lượt khám',run:()=>api('/visits/'+num('visit_id')+'/cancel',{method:'POST',body:{reason:value('reason')}})}))return false;msg='Đã hủy lượt khám';}
+ else if(kind==='cancel-visit'){if(!await openSharedDialog({title:'Hủy lượt khám #'+num('visit_id')+'?',message:'Người bệnh '+form.dataset.patient+' · Tổng phải thu '+form.dataset.total+'. Lượt khám sẽ rời hàng chờ. Lý do: '+value('reason'),confirmLabel:'Hủy lượt khám',run:()=>api('/visits/'+num('visit_id')+'/cancel',{method:'POST',body:{reason:value('reason')}})}))return false;msg='Đã hủy lượt khám';}
  else if(kind==='controlled-medicine'){await api('/catalog/medicines',{method:'POST',body:{code:value('code'),name:value('name'),base_unit:value('base_unit'),controlled:true}});msg='Đã thêm thuốc kiểm soát';}
  else if(kind==='controlled-price'){await api('/medicines/'+num('medicine_id')+'/price',{method:'PUT',body:{unit_price:num('unit_price'),reason:value('reason')}});msg='Đã duyệt giá thuốc kiểm soát';}
  else if(kind==='controlled-approve'){await api('/prescriptions/'+num('prescription_id')+'/controlled-approval',{method:'POST',body:{reason:value('reason'),register_ref:value('register_ref')}});msg='Đã duyệt đơn thuốc kiểm soát';}
@@ -1478,6 +1533,42 @@ async function navigateDoctorTab(target){
   section.style.scrollMarginTop=stickyOffset()+'px';
   section.scrollIntoView({block:'start'});return;
  }
+async function reviewDecision(element,approve) {
+ const {action,id,visit,patient,reviewKind,amount,order,oldPrice,newPrice,dispensation,lot,quantity}=element.dataset;
+ const commands={
+  'review-manual-price':['sửa giá nhập tay','/manual-price-requests/', 'Đã xử lý đề nghị sửa giá nhập tay',true],
+  'review-adjustment':[reviewKind==='refund'?'hoàn tiền':'giảm phí','/adjustments/','Đã xử lý đề nghị',true],
+  'review-cancel':['hủy chỉ định','/orders/cancellation-requests/','Đã xử lý yêu cầu hủy'],
+  'review-addendum':['phụ lục hồ sơ','/visits/addenda/','Đã xử lý phụ lục hồ sơ'],
+  'review-return':['phiếu trả thuốc','/medication-returns/','Đã xử lý phiếu trả thuốc',true],
+  'review-controlled-receipt':['phiếu nhập kiểm soát','/controlled-receipts/','Đã xử lý phiếu nhập kiểm soát']
+ };
+ const [task,path,success,financial]=commands[action];
+ const body=financial?financialReviewBody(element,approve):{approve};
+ const label=(approve?'Duyệt ':'Từ chối ')+task;
+ const details=[`Đề nghị #${id}.`];
+ if(visit){
+  const person=patient||(await api('/manager/visits/'+visit)).visit.patient_name;
+  details.push(`Người bệnh ${person} · Lượt #${visit}.`);
+ }
+ if(action==='review-adjustment')details.push('Số tiền '+money(Number(amount))+'.');
+ if(action==='review-manual-price')details.push('Giá cũ '+money(Number(oldPrice))+' · Giá mới '+money(Number(newPrice))+'.');
+ if(action==='review-cancel'){
+  const charges=await api('/charges/'+visit);
+  const charge=charges.find(line=>line.source_type==='order'&&line.source_id===Number(order)&&!line.void_reason);
+  const price=charge?(charge.amount==null?'chưa có giá':money(charge.amount)):'chưa ghi phí';
+  details.push(`Chỉ định #${order} · Khoản phí ${price}.`);
+ }
+ if(action==='review-return')details.push(`Phiếu cấp #${dispensation}. Số tiền giảm trừ được xác định khi duyệt.`);
+ if(action==='review-controlled-receipt')details.push(`Lô ${lot} · Số lượng ${quantity}.`);
+ if(body.reason)details.push('Lý do tự duyệt: '+body.reason);
+ const accepted=await openSharedDialog({
+  title:label+'?',message:details.join(' '),confirmLabel:label,trigger:element,
+  run:()=>api(path+id+'/review',{method:'POST',body})
+ });
+ return accepted?success:'';
+}
+
 async function handleClick(element){const action=element.dataset.action,id=Number(element.dataset.id),approve=element.dataset.value==='approve';let msg='';
  if(action==='r4-reload'){await render();return;}
  if(action==='close-m0-dialog'){const panel=$('m0-dialog');if(panel&&await canLeave(panel)&&panel.open)panel.close();return;}
@@ -1524,12 +1615,10 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
  if(action==='file'){const r=await fetch('/api/orders/'+id+'/attachment',{headers:authHeader()});if(!r.ok)throw new Error('Không tải được tệp');const url=URL.createObjectURL(await r.blob());let a=document.createElement('a');a.href=url;a.download='ket_qua_mo_phong';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);return}
  if(action==='add-rx-row'){const med=prescribable(await api('/dispensable-medicines'));$('rx-items').insertAdjacentHTML('beforeend',rxItemRow(med));return}
  if(action==='remove-rx-row'){if(document.querySelectorAll('.rx-line').length>1)element.closest('.rx-line').remove();return}
- if(action==='review-manual-price'){await api('/manual-price-requests/'+id+'/review',{method:'POST',body:financialReviewBody(element,approve)});await render();notify('Đã xử lý đề nghị sửa giá nhập tay');return;}
- if(action==='review-adjustment'){await api('/adjustments/'+id+'/review',{method:'POST',body:financialReviewBody(element,approve)});msg='Đã xử lý đề nghị';}
- else if(action==='review-cancel'){await api('/orders/cancellation-requests/'+id+'/review',{method:'POST',body:{approve}});msg='Đã xử lý yêu cầu hủy';}
- else if(action==='review-addendum'){await api('/visits/addenda/'+id+'/review',{method:'POST',body:{approve}});msg='Đã xử lý phụ lục hồ sơ';}
- else if(action==='review-return'){await api('/medication-returns/'+id+'/review',{method:'POST',body:financialReviewBody(element,approve)});msg='Đã xử lý phiếu trả thuốc';}
- else if(action==='review-controlled-receipt'){await api('/controlled-receipts/'+id+'/review',{method:'POST',body:{approve}});msg='Đã xử lý phiếu nhập kiểm soát';}
+ if(action.startsWith('review-')){
+  msg=await reviewDecision(element,approve);
+  if(!msg)return;
+ }
  else if(action==='authorize-order'){await api('/orders/'+id+'/authorize',{method:'POST'});msg='Đã duyệt chỉ định và ghi phí';}
  else if(action==='approve'){const r=await api('/orders/'+id+'/approve',{method:'POST'});msg='Đã duyệt kết quả';if(r.warnings?.length)scopeWarnings.set(id,r.warnings.join(' '));}
  else if(action==='cancel-rx'){if(!await openSharedDialog({title:'Hủy đơn thuốc #'+id+'?',message:'Đơn chưa cấp sẽ không còn trong hàng chờ cấp thuốc.',confirmLabel:'Hủy đơn',reasonLength:8,run:reason=>api('/prescriptions/'+id+'/cancel',{method:'POST',body:{reason}})}))return;msg='Đã hủy đơn chưa cấp';}
@@ -1555,9 +1644,16 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
  else if(action==='dispense'){if(element.closest('#r5-rx-detail')?.hidden)return;if(!await openSharedDialog({title:'Cấp thuốc cho '+element.dataset.patient+' · đơn #'+id+'?',message:'Hệ thống sẽ xuất kho và ghi tiền thuốc.'+(element.dataset.allergies?'\nNgười bệnh dị ứng: '+element.dataset.allergies:''),confirmLabel:'Cấp thuốc',run:()=>api('/prescriptions/'+id+'/dispense',{method:'POST'})}))return;msg='Đã cấp thuốc và ghi tiền thuốc. Bấm "Tải PDF" để in đơn.';}
  else if(action==='complete-visit'){if(!await canLeave($('workspace')))return;if(!await openSharedDialog({title:'Hoàn tất và khóa phiếu khám #'+id+'?',message:'Phiếu khám sẽ được khóa. Muốn bổ sung sau khi khóa, hãy gửi phụ lục.',confirmLabel:'Khóa phiếu khám',run:()=>api('/visits/'+id+'/complete',{method:'POST',body:{version:Number(element.dataset.version)}})}))return;if(active==='doctor'){const v=await api('/visits/'+id);sel.doctorDay=parseDay(showDay(v.created_at).split(' ')[0]);}msg='Đã hoàn tất, khóa phiếu khám';}
  else if(action==='cancel-order'){if(!await openSharedDialog({title:'Đề nghị hủy chỉ định #'+id+'?',message:'Quản lý sẽ nhận đề nghị để xem xét hủy chỉ định.',confirmLabel:'Gửi đề nghị hủy',reasonLength:8,run:reason=>api('/orders/'+id+'/request-cancel',{method:'POST',body:{reason}})}))return;msg='Đã gửi quản lý duyệt hủy chỉ định';}
- else if(action==='execute-task'){const content=prompt('Nội dung, kết quả thực hiện y lệnh:');if(!content)return;await api('/nursing-tasks/'+id+'/execute',{method:'POST',body:{content}});msg='Đã ghi nhận thực hiện y lệnh';}
+ else if(action==='execute-task'){
+  if(!await openSharedDialog({
+   title:'Ghi nhận thực hiện y lệnh #'+id+'?',message:'Nhập nội dung và kết quả thực hiện y lệnh.',
+   confirmLabel:'Ghi nhận thực hiện',reasonLength:1,reasonLabel:'Nội dung, kết quả thực hiện',trigger:element,
+   run:content=>api('/nursing-tasks/'+id+'/execute',{method:'POST',body:{content}})
+  }))return;
+  msg='Đã ghi nhận thực hiện y lệnh';
+ }
  else if(action==='cancel-task'){if(!await openSharedDialog({title:'Hủy y lệnh #'+id+'?',message:'Điều dưỡng sẽ không tiếp tục thực hiện y lệnh này.',confirmLabel:'Hủy y lệnh',reasonLength:8,run:reason=>api('/nursing-tasks/'+id+'/cancel',{method:'POST',body:{reason}})}))return;msg='Đã hủy y lệnh';}
- else if(action==='reverse-discount'){if(!await openSharedDialog({title:'Hoàn tác giảm phí #'+id+'?',message:'Khoản giảm sẽ được hoàn tác và số còn phải thu được cập nhật.',confirmLabel:'Hoàn tác giảm phí',reasonLength:1,run:reason=>api('/adjustments/'+id+'/reverse',{method:'POST',body:{reason}})}))return;msg='Đã hoàn tác giảm phí';}
+ else if(action==='reverse-discount'){if(!await openSharedDialog({title:'Hoàn tác giảm phí #'+id+'?',message:'Người bệnh '+element.dataset.patient+' · Khoản giảm '+money(Number(element.dataset.amount))+'. Số còn phải thu sẽ được cập nhật.',confirmLabel:'Hoàn tác giảm phí',reasonLength:1,run:reason=>api('/adjustments/'+id+'/reverse',{method:'POST',body:{reason}})}))return;msg='Đã hoàn tác giảm phí';}
  else return;
  await render();notify(msg,false,6000);}
 async function saveForm(form,button) {
@@ -1584,63 +1680,14 @@ document.addEventListener('submit',async event=>{
  if(form.dataset.form==='payment'&&form.isConnected&&!saves.has(form))r5PaymentChange(form);
 });
 
-const dialogActions=new Set(['cancel-rx','dispense','complete-visit','cancel-order','cancel-task','reverse-discount']);
+const dialogActions=new Set(['cancel-rx','dispense','complete-visit','cancel-order','execute-task','cancel-task','reverse-discount']);
 // Prescription handlers use their own response format and transport.
 document.addEventListener('DOMContentLoaded',()=>{
  const request=M6.request.bind(M6);
  M6.request=(path,options={})=>trackWrite(options.method,()=>request(path,options));
 },{once:true});
 
-// KSK provides the contract route and retains its own screen refresh.
-document.addEventListener('DOMContentLoaded',()=>{
- if(typeof KskBilling==='undefined')return;
- const submit=KskBilling.submit.bind(KskBilling);
- KskBilling.submit=async(form,path)=>{
-  const fields=new FormData(form);
-  const reason=String(fields.get('reason')||'').trim();
-  const action=form.dataset.kskBillingForm;
-  if(action==='record')return (await runSaving(form,form.querySelector('button[type=submit]'),()=>submit(form,path)))||'';
-  const heading=form.closest('section')?.querySelector('h2')?.textContent;
-  const contract=heading?.startsWith('Quyết toán hợp đồng')?heading.toLowerCase():'hợp đồng #'+path.split('/').pop();
-  const receipt=form.elements.receipt_id?.selectedOptions[0]?.textContent;
-  const total=form.closest('section')?.querySelector('.stat b')?.textContent;
-  const commands={
-   close:['Chốt '+contract+'?',(total?'Số phải thu: '+total+'. ':'')+'Tiếp nhận theo hợp đồng sẽ bị khóa.','Chốt quyết toán',path+'/close',null,'Đã chốt quyết toán.'],
-   reopen:['Mở lại '+contract+'?','Hợp đồng sẽ được mở lại để xử lý quyết toán.','Mở lại quyết toán',path+'/reopen',{reason},'Đã mở lại quyết toán.'],
-   void:['Hủy phiếu '+receipt+'?','Số tiền của phiếu sẽ được cộng lại vào khoản còn phải thu.','Hủy phiếu',path+'/receipts/'+Number(fields.get('receipt_id'))+'/void',{reason},'Đã hủy phiếu chuyển khoản.']
-  };
-  const [title,message,confirmLabel,endpoint,body,success]=commands[action];
-  const accepted=await openSharedDialog({title,message,confirmLabel,run:()=>api(endpoint,{method:'POST',body})});
-  if(!accepted)requestAnimationFrame(()=>form.querySelector('button[type=submit]')?.focus());
-  return accepted?success:'';
- };
-},{once:true});
-
 const leavesWorkspace=new Set(['navigate','pick','mgr-page','mgr-close','tab','clear-search','audit-prev','audit-next','rx-page','cash-page','s2b-filter','r4-reload']);
-// Financial settlement already has its own delegated listener. Route its
-// write controls through the shared dialog before that listener can submit.
-document.addEventListener('click',async event=>{
- const button=event.target.closest('[data-s2e-settlement]');
- if(!button||button.disabled||!auth)return;
- event.preventDefault();
- event.stopImmediatePropagation();
- const action=button.dataset.s2eSettlement;
- const visit=button.dataset.visit;
- const options={
-  settle:['Kết thúc tài chính','Lượt khám sẽ rời hàng chờ kết thúc tài chính.','Đã kết thúc tài chính',0],
-  'settlement-waiver':['Duyệt miễn thu','Khoản còn phải thu sẽ được miễn và lượt sẽ kết thúc tài chính.','Đã duyệt miễn thu và kết thúc lượt',10],
-  'settlement-reopen':['Mở lại tài chính','Lượt khám sẽ mở lại để tiếp tục xử lý các khoản thu.','Đã mở lại lượt để xử lý tài chính',1]
- };
- const [label,message,success,reasonLength]=options[action];
- if(!await openSharedDialog({
-  title:label+' lượt #'+visit+'?',message,confirmLabel:label,reasonLength,
-  run:reason=>api('/visits/'+visit+'/'+action,{method:'POST',body:reason?{reason}:null})
- }))return;
- if(role()==='admin')S2ESettlement.offset=0;
- await render();
- notify(success,false,6000);
-},true);
-
 document.addEventListener('click',async event=>{
  const button=event.target.closest('[data-action]');
  if(!button||button.disabled||button.dataset.busy)return;
@@ -1737,7 +1784,7 @@ async function boot(){
 }
 
 document.addEventListener('keydown',event=>{
- if(event.defaultPrevented||event.repeat||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey||event.isComposing)return;
+ if(event.defaultPrevented||event.isComposing)return;
  if(event.key==='Escape'&&document.querySelector('.account-menu[open]')&&!document.querySelector('dialog[open]')){
   const menu=document.querySelector('.account-menu');
   menu.open=false;
@@ -1749,11 +1796,13 @@ document.addEventListener('keydown',event=>{
   if(event.target.matches('textarea')||event.target.matches('a,summary'))return;
   if(event.target.closest('[data-ui6-accept],[data-ui6-discard],[data-s2e-settlement]')||
      (form&&(financialForms.has(form.dataset.form)||form.matches('[data-ksk-billing-form]')))||
+     event.target.closest('[data-m6="cancel"],[data-m6="lock"],[data-m5="adjust"],[data-ksk-action="remove-member"]')||
      writeActions.has(event.target.closest('button')?.dataset.action)){
    event.preventDefault();
   }
   return;
  }
+ if(event.repeat||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
  if($('workspace').getAttribute('aria-busy')==='true'||document.querySelector('dialog[open]'))return;
  if(event.key==='F2'||(event.key==='F4'&&active==='doctor')){
   const input=document.querySelector('#search-patients,#doctor_query,[data-r5-search],#vs_q');

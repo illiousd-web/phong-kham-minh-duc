@@ -1,4 +1,5 @@
 'use strict';
+/* global connectedFetch, readConnected, openSharedDialog, showSaveError */
 const M5={
  afterCloseLabel:'Có kết quả điều chỉnh sau khi đóng lượt',importPreviews:new WeakMap(),
  roundedPreview(value,decimals){const m=String(value).trim().replace(',','.').match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);if(!m||!(m[2]||m[3]))return null;const e=Number(m[4]||0);if(!Number.isInteger(e)||Math.abs(e)>50)return null;const scale=(m[3]||'').length-e;if(scale<=decimals)return null;let n=BigInt((m[2]||'0')+(m[3]||''));const divisor=10n**BigInt(scale-decimals);n=(n+divisor/2n)/divisor;const digits=String(n).padStart(decimals+1,'0');return (m[1]==='-'&&n!==0n?'-':'')+(decimals?digits.slice(0,-decimals)+','+digits.slice(-decimals):digits)},
@@ -52,20 +53,42 @@ const M5={
  async dialog(id,review=false){this.review=review;const dialog=document.createElement('dialog');dialog.className='m5-dialog';dialog.innerHTML='<button data-m5="close">Đóng</button>'+await this.editor(id);document.body.append(dialog);dialog.showModal()},
  error(e){notify(e.message,true);const node=document.querySelector('.m5-errors,.m5-preview');if(node)node.textContent=(e.errors||[]).map(x=>(x.sheet||'')+' dòng '+x.row+': '+x.message).join(' · ')||e.message},
  time(v){if(!v.trim())return null;const m=v.trim().match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+(\d{2}):(\d{2})$/);if(!m||+m[2]>23||+m[3]>59)throw Error('Ngày giờ cần dạng dd/mm/yyyy HH:mm');return parseDay(m[1])+'T'+m[2]+':'+m[3]+':00+07:00'},
- async download(path,name){const r=await fetch('/api'+path,{headers:authHeader()});if(!r.ok){const e=await r.json();throw Error(typeof e.detail==='string'?e.detail:'Không tải được phiếu')}const u=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+ async download(path,name){
+  const response=await connectedFetch('/api'+path,{headers:authHeader()});
+  if(!response.ok){
+   const body=await readConnected(response,'GET','json',null);
+   throw new Error(typeof body?.detail==='string'?body.detail:'Không tải được phiếu');
+  }
+  const url=URL.createObjectURL(await readConnected(response,'GET','blob'));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=name;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
 };
 SCREENS['m5-queue']=()=>M5.queue();SCREENS['m5-admin']=()=>M5.admin();
 menus.technician.push(['m5-queue','Xét nghiệm theo chỉ số']);menus.reception.push(['m5-queue','Phiếu xét nghiệm']);menus.admin.push(['m5-admin','Chỉ số xét nghiệm']);
 Object.assign(LABEL,{lab_catalog_previewed:'Xem trước danh mục xét nghiệm',lab_adjusted_after_close:'Điều chỉnh kết quả sau đóng lượt',lab_report:'Phiếu xét nghiệm',lab_test:'Chỉ số xét nghiệm',lab_draft_updated:'Nhập / sửa / gửi kết quả nháp',lab_approved:'Duyệt phiếu xét nghiệm',lab_adjusted:'Lập phiếu điều chỉnh',lab_printed:'In phiếu xét nghiệm',lab_catalog_updated:'Sửa danh mục / tham chiếu xét nghiệm',lab_history_viewed:'Xem lịch sử chỉ số',lab_review_viewed:'Mở phiếu để duyệt'});
-document.addEventListener('submit',async event=>{const form=event.target.closest('[data-m5-form]');if(!form)return;event.preventDefault();event.stopImmediatePropagation();if(form.dataset.busy)return;form.dataset.busy='1';try{const f=new FormData(form),kind=form.dataset.m5Form;
+document.addEventListener('submit',async event=>{const form=event.target.closest('[data-m5-form]');if(!form)return;event.preventDefault();event.stopImmediatePropagation();if(form.dataset.busy)return;form.dataset.busy='1';
+ const trigger=event.submitter||form.querySelector('button:not([type]),button[type=submit]');
+ const previousError=form.nextElementSibling;
+ if(previousError?.matches('.ui6-error'))previousError.remove();
+ try{const f=new FormData(form),kind=form.dataset.m5Form;
  if(kind==='result'){const body={version:Number(form.dataset.version),sample_at:M5.time(f.get('sample_at')),result_at:M5.time(f.get('result_at')),comment:f.get('comment'),items:[...form.querySelectorAll('.m5-result-row')].map(r=>({test_id:Number(r.dataset.test),value:r.querySelector('[name=value]').value,note:r.querySelector('[name=note]').value}))};await M6.request('/lab/reports/'+form.dataset.id,{method:'PUT',body});await render();}
  if(kind==='test'){const body=Object.fromEntries(f);body.decimals=Number(body.decimals);body.print_order=Number(body.print_order);body.active=f.has('active');body.choices=body.choices.split('\n').map(s=>s.trim()).filter(Boolean);body.references=[...form.querySelectorAll('.m5-reference')].map(r=>Object.fromEntries([...r.querySelectorAll('input,select')].map(x=>[x.name,['age_from','age_to'].includes(x.name)?(x.value===''?null:Number(x.value)):x.value||(['lower_value','upper_value'].includes(x.name)?null:'')])));for(const key of ['sex','age_from','age_to','lower_value','upper_value','normal_value'])delete body[key];const id=form.dataset.id;const result=await M6.request('/lab/catalog'+(id?'/'+id:''),{method:id?'PUT':'POST',body});M5.testId=result.id;await render();}
  if(kind==='link'){await M6.request('/lab/services/'+form.dataset.id,{method:'PUT',body:{test_ids:f.getAll('test_ids').map(Number)}});await render();}
  if(kind==='import'){const input=form.querySelector('[name=file]'),file=input.files[0],proof=M5.importPreviews.get(form),commit=f.has('commit');if(commit&&(!proof||proof.file!==file))throw Error('Cần xem trước lại đúng tệp trước khi nạp');const body=new FormData();body.append('file',file);body.append('preview',commit?'false':'true');if(commit)body.append('fingerprint',proof.fingerprint);const r=await M6.request('/lab/catalog-import',{method:'POST',body});if(!form.isConnected||input.files[0]!==file)throw Error('Tệp đã thay đổi; cần xem trước lại');form.querySelector('.m5-preview').innerHTML=r.rows?`<p>${r.count} chỉ số hợp lệ, xem tối đa 50 dòng:</p>`+t(r.rows.slice(0,50).map(x=>`<tr><td>${x.row}</td><td>${esc(x.test.code)}</td><td>${esc(x.test.name)}</td><td>${x.test.references.length}</td></tr>`),['Dòng','Mã','Chỉ số','Số tham chiếu']):'Đã nạp '+r.count+' chỉ số';if(r.rows){M5.importPreviews.set(form,{file,fingerprint:r.fingerprint});form.querySelector('.m5-import-confirm').classList.remove('hidden');form.querySelector('[name=commit]').disabled=false;labelTables(form.querySelector('.m5-preview'))}}
 
  notify('Đã lưu / kiểm tra kết quả xét nghiệm');
- }catch(e){M5.error(e)}finally{delete form.dataset.busy}},true);
-document.addEventListener('click',async event=>{const b=event.target.closest('[data-m5]');if(!b)return;event.preventDefault();event.stopImmediatePropagation();try{const action=b.dataset.m5,id=Number(b.dataset.id),version=Number(b.dataset.version);
+ }catch(error){
+  if(error.network&&form.isConnected)showSaveError(trigger||form,error,()=>form.requestSubmit(trigger||undefined));
+  M5.error(error);
+ }finally{delete form.dataset.busy}},true);
+document.addEventListener('click',async event=>{const b=event.target.closest('[data-m5]');if(!b)return;event.preventDefault();event.stopImmediatePropagation();if(b.disabled)return;
+ const area=b.closest('form')||b;
+ if(area.nextElementSibling?.matches('.ui6-error'))area.nextElementSibling.remove();
+ try{const action=b.dataset.m5,id=Number(b.dataset.id),version=Number(b.dataset.version);
  if(action==='close'){b.closest('dialog').remove();M5.review=false;return}
  if(action==='history'){const rows=await api('/lab/visits/'+b.dataset.visit+'/history/'+b.dataset.test);const d=document.createElement('dialog');d.className='m5-dialog';d.innerHTML='<button data-m5="close">Đóng</button><h2>Lịch sử chỉ số</h2>'+t(rows.map(x=>`<tr><td>${showDay(x.sample_at)}${x.adjusted_after_close?'<p>'+M5.afterCloseLabel+'</p>':''}</td><td>${esc(x.display_value??x.value)} ${esc(x.unit)}</td><td>${esc(x.flag)}</td></tr>`),['Ngày lấy mẫu','Giá trị','Cờ']);document.body.append(d);d.showModal();return}
  if(action==='review'){await M5.dialog(id,true);return}
@@ -77,11 +100,23 @@ document.addEventListener('click',async event=>{const b=event.target.closest('[d
  if(action==='open'){M5.review=false;M5.selected=id||(await M6.request('/lab/orders/'+b.dataset.order+'/reports',{method:'POST'})).id;}
  if(action==='submit'){if(b.closest('form').dataset.dirty)throw Error('Lưu các thay đổi trước khi gửi duyệt');await M6.request('/lab/reports/'+id+'/submit',{method:'POST',body:{version}});}
  if(action==='approve'){const result=await M6.request('/lab/reports/'+id+'/approve',{method:'POST',body:{version}});const warning=(result.warnings||[]).join(' ');if(warning){scopeWarnings.set(M5.current.order_id,warning);notify(warning,true)}b.closest('dialog').remove();M5.review=false;}
- if(action==='adjust'){const reason=prompt('Lý do điều chỉnh (ít nhất 8 ký tự)');if(!reason)return;M5.selected=(await M6.request('/lab/reports/'+id+'/adjust',{method:'POST',body:{version,reason}})).id;}
+ if(action==='adjust'){
+  if(!await openSharedDialog({
+   title:'Lập phiếu điều chỉnh #'+id+'?',message:'Ghi lý do điều chỉnh kết quả xét nghiệm.',
+   confirmLabel:'Lập phiếu điều chỉnh',reasonLength:8,trigger:b,
+   run:async reason=>{M5.selected=(await M6.request('/lab/reports/'+id+'/adjust',{method:'POST',body:{version,reason}})).id;}
+  }))return;
+  await render();
+  notify('Đã lập phiếu điều chỉnh',false,6000);
+  return;
+ }
  if(action==='review-prev')M5.reviewOffset=Math.max(0,M5.reviewOffset-30);if(action==='review-next')M5.reviewOffset+=30;
  if(action==='prev')M5.offset=Math.max(0,M5.offset-30);if(action==='next')M5.offset+=30;
  await render();
- }catch(e){M5.error(e)}},true);
+ }catch(error){
+  if(error.network&&b.isConnected)showSaveError(b,error,()=>b.click());
+  M5.error(error);
+ }},true);
 document.addEventListener('input',event=>{const f=event.target.closest('[data-m5-form=result]');if(f){f.dataset.dirty='1';const row=event.target.closest('.m5-result-row');if(row&&event.target.name==='value')M5.roundingHint(row)}});
 document.addEventListener('change',async event=>{const el=event.target;try{const form=el.closest('[data-m5-form=import]');if(form&&el.name==='file'){M5.importPreviews.delete(form);form.querySelector('.m5-import-confirm').classList.add('hidden');const confirm=form.querySelector('[name=commit]');confirm.checked=false;confirm.disabled=true;form.querySelector('.m5-preview').textContent='';}if(el.matches('[data-m5-filter]')){M5.status=el.value;M5.offset=0;await render()}if(el.matches('[data-m5-test]')){M5.testId=Number(el.value)||null;await render()}if(el.matches('[data-m5-service]')){M5.serviceId=Number(el.value);await render()}}catch(e){M5.error(e)}});
 

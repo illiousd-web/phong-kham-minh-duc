@@ -1,5 +1,5 @@
 'use strict';
-/* global SCREENS, menus, api, auth, authHeader, notify, render, esc, money, stockTable, stockCell, bindStockTables, stockDownload, showDay, stickyOffset, KskBilling */
+/* global SCREENS, menus, api, auth, authHeader, notify, render, esc, money, stockTable, stockCell, bindStockTables, stockDownload, showDay, stickyOffset, KskBilling, connectedFetch, readConnected, showSaveError, openSharedDialog */
 
 {
  const statusNames={draft:'Nháp',active:'Đang thực hiện',done:'Đã xong',liquidated:'Đã thanh lý'};
@@ -228,12 +228,12 @@
    headers['X-Preview-Id']=previewId;
   }
   const action=previewId?'confirm':'preview';
-  const response=await fetch(`/api/ksk/groups/${groupId}/import/${action}`,{method:'POST',headers,body:file});
+  const response=await connectedFetch(`/api/ksk/groups/${groupId}/import/${action}`,{method:'POST',headers,body:file});
   if(response.status===401){
    // Delegate handling of an expired session to the common API client.
    await api('/ksk');
   }
-  const data=await response.json();
+  const data=await readConnected(response,'POST');
   if(!response.ok){
    throw new Error(data.detail);
   }
@@ -283,10 +283,13 @@
    }
    busy=true;
    control.disabled=true;
+   const area=control.closest('form')||control;
+   if(area.nextElementSibling?.matches('.ui6-error'))area.nextElementSibling.remove();
    try{
     await task();
    }catch(error){
     if(sameScreen()){
+     if(error.network)showSaveError(control,error,()=>run(control,task));
      notify(error.message,true);
     }
    }finally{
@@ -304,7 +307,7 @@
      window.scrollTo({top:0});
     }
     if(message){
-     notify(message);
+     notify(message,false,6000);
     }
    }
   }
@@ -327,7 +330,7 @@
    if(current.hasAttribute('data-ksk-billing-form')){
     event.preventDefault();
     void run(event.submitter,async ()=>{
-     const message=await KskBilling.submit(current,billingPath);
+     const message=await KskBilling.submit(current,billingPath,event.submitter);
      if(message)await refresh(message);
     });
     return;
@@ -394,15 +397,21 @@
     }else if(action==='group'||action==='back-groups'){
      selection.group=action==='group'?Number(id):null;
     }else if(action==='status'){
-     if(!window.confirm('Chuyển hợp đồng sang '+statusNames[id]+'?')){
-      return;
-     }
-     await api(contractPath+'/status',{method:'POST',body:{status:id}});
+     const label='Chuyển sang '+statusNames[id];
+     if(!await openSharedDialog({
+      title:label+'?',message:'Hợp đồng '+contract.number,confirmLabel:label,trigger:control,
+      run:()=>api(contractPath+'/status',{method:'POST',body:{status:id}})
+     }))return;
+     await refresh('Đã chuyển trạng thái hợp đồng sang '+statusNames[id]+'.');
+     return;
     }else if(action==='remove-member'){
-     if(!window.confirm('Bỏ người này khỏi danh sách đoàn?')){
-      return;
-     }
-     await api(groupPath+'/members/'+id,{method:'DELETE'});
+     const member=group.members.find(row=>row.id===Number(id));
+     if(!await openSharedDialog({
+      title:'Bỏ người khỏi danh sách đoàn?',message:member?.full_name||'Người trong danh sách #'+id,
+      confirmLabel:'Bỏ khỏi đoàn',trigger:control,run:()=>api(groupPath+'/members/'+id,{method:'DELETE'})
+     }))return;
+     await refresh('Đã bỏ người khỏi danh sách đoàn.');
+     return;
     }else if(action==='confirm-import'){
      const result=await sendExcel(group.id,file,preview);
      await refresh(`Đã thêm ${result.added} người. Bỏ qua ${result.duplicates} dòng trùng.`);
@@ -410,10 +419,12 @@
     }else if(action==='admit-selected'||action==='admit-all'){
      const ids=action==='admit-selected'?selected():null;
      const count=ids?.length??group.members.filter(x=>!x.visit_id).length;
-     if(!window.confirm(`Tiếp nhận ${count} người?`)){
-      return;
-     }
-     const result=await api(groupPath+'/admit',{method:'POST',body:{member_ids:ids}});
+     let result;
+     if(!await openSharedDialog({
+      title:`Tiếp nhận ${count} người?`,message:'Tiếp nhận theo danh sách của đoàn đang mở.',
+      confirmLabel:'Tiếp nhận',trigger:control,
+      run:async()=>{result=await api(groupPath+'/admit',{method:'POST',body:{member_ids:ids}});}
+     }))return;
      await refresh(`Đã tiếp nhận ${result.admitted} người. ${result.already_admitted} người đã có lượt.`);
      return;
     }
