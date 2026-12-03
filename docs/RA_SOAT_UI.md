@@ -20,7 +20,7 @@ Người làm PR tự kiểm trước khi nộp và ghi kết quả vào mô t�
 10. **Không dùng** tính năng CSS/JS mà Chrome 109 chưa có, ví dụ CSS nesting, `color-mix()`.
 11. **Focus thấy rõ** (viền xanh dương 3px). Phím: F2 vào ô tìm người bệnh; Enter **không bao giờ** xác nhận thu tiền, hủy, chốt hay hoàn tiền; Esc không đóng màn khi còn dữ liệu chưa lưu.
 12. **Không bớt** trường, cột, trạng thái hay nút nào so với màn cũ. Liệt kê màn đã sửa và xác nhận từng màn.
-13. **Ảnh Chromium 109** ở 1366×768 và 390×844 cho từng màn đã sửa, lưu artifact, liệt kê tên ảnh trong PR. Chữ hiển thị **không chứa `{{`**.
+13. Không yêu cầu ảnh bằng chứng; kiểm bằng test Chromium 109 (job browser-chromium-109). Ảnh chỉ dùng khi nghiệm thu giao diện theo yêu cầu chủ dự án.
 14. **Bản in:** nền trắng, chữ đen, không bóng, không viền trang trí.
 15. **PR giao diện không đụng** API, quyền, cách tính tiền, CSDL. Liệt kê tệp đã sửa để chứng minh.
 

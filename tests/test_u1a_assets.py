@@ -36,7 +36,8 @@ def test_be_vietnam_pro_fonts_are_self_hosted_and_load_offline():
             page.set_viewport_size({'width':width,'height':900})
             assert all(height>=44 for height in page.locator('button').evaluate_all('es=>es.map(e=>e.getBoundingClientRect().height)'))
         assert page.locator('.btn').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(0, 130, 73)'
-        assert page.locator('.btn-danger').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(180, 35, 24)'
+        danger=page.locator('.btn-danger').evaluate('e=>{const s=getComputedStyle(e);return [s.backgroundColor,s.color,s.borderTopColor]}')
+        assert danger==['rgb(255, 255, 255)','rgb(180, 35, 24)','rgb(180, 35, 24)']
         allergy=page.locator('.allergy-edit').evaluate('e=>{const s=getComputedStyle(e);return [s.borderTopColor,s.borderTopWidth,s.color,s.backgroundColor]}')
         assert allergy==['rgb(180, 35, 24)','2px','rgb(180, 35, 24)','rgb(255, 255, 255)']
         input_colors=page.locator('input,select,textarea').evaluate_all('es=>es.map(e=>getComputedStyle(e).borderTopColor)')

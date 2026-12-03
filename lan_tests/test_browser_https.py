@@ -209,7 +209,7 @@ def test_u1r1_lost_connection_reload_and_http_error(https_server, width):
             state.get_by_role('button', name='Tải lại', exact=True).click()
             settle(page)
             expect(state).to_have_count(0)
-            expect(page.locator('.r5-lab-hero')).to_have_css('background-color', 'rgba(0, 95, 180, 0.9)')
+            expect(page.locator('.r5-lab-hero')).to_have_css('background-color', 'rgb(0, 105, 199)')
             expect(page.locator('.r5-lab-hero h1')).to_have_text('Xét nghiệm')
             no_horizontal_scroll(page)
             evidence = Path('test_evidence/r5')
@@ -274,7 +274,7 @@ def test_u1b_glass_login_and_shell(https_server,width,height):
             expect(page.locator('.shell-header')).to_be_visible()
             assert page.locator('.shell-header').evaluate('e=>getComputedStyle(e).position')==('static' if width<=900 else 'sticky')
             active=page.locator('.navbutton[aria-current="page"]')
-            assert active.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgba(255, 255, 255, 0.9)'
+            assert active.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(255, 255, 255)'
             no_horizontal_scroll(page)
             if width<=900:
                 assert page.locator('#navigation').evaluate('e=>getComputedStyle(e).flexWrap')=='nowrap'
@@ -326,7 +326,7 @@ def test_u1b_doctor_sticky_below_shell_after_scroll(https_server,clients,width,h
                 assert r['top']>=rectangles['header']['bottom'],rectangles
             if width<=900:
                 assert rectangles['offset']==0
-                expect(page.locator('.queue-item.current')).to_have_css('background-color','rgba(255, 255, 255, 0.72)')
+                expect(page.locator('.queue-item.current')).to_have_css('background-color','rgb(255, 255, 255)')
                 expect(page.locator('.queue-item.current')).to_have_css('border-radius','28px')
                 expect(page.locator('.queue-item.current')).to_have_css('border-top-width','1px')
             else:assert rectangles['offset']>0
@@ -554,12 +554,15 @@ def test_u1r1_shared_shell(https_server,clients,width,height,role_name):
                 assert page.locator('.trial-strip').evaluate("e=>{const s=getComputedStyle(e);return e.scrollWidth<=e.clientWidth && e.clientHeight-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom)<=36}")
             expect(page.locator('.shell-header img')).to_have_attribute('src','/assets/MinhDuc_logo_mau.svg')
             active=page.locator('#navigation [aria-current=page]')
-            expect(active).to_have_css('background-color','rgba(255, 255, 255, 0.9)')
+            expect(active).to_have_css('background-color','rgb(255, 255, 255)')
             assert page.locator('#navigation').evaluate("e=>getComputedStyle(e).flexWrap==='nowrap'")
             assert page.locator('#navigation [data-action=navigate]').evaluate_all('es=>es.map(e=>e.dataset.page)')==page.evaluate('menus[role()].map(p=>p[0])')
             assert page.locator('#navigation [data-count]').count()==page.locator('#navigation [data-action=navigate]').count()
-            assert page.locator('body').evaluate("e=>getComputedStyle(e).backgroundImage.includes('15% 10%')" if width<=900 else "e=>getComputedStyle(e).backgroundImage.includes('255, 217, 160')")
-            assert page.locator('.card').first.evaluate("e=>getComputedStyle(e).boxShadow.includes('inset')")
+            expect(page.locator('body')).to_have_css('background-image','none')
+            expect(page.locator('body')).to_have_css('background-color','rgb(243, 249, 246)')
+            expect(page.locator('.card').first).to_have_css(
+                'box-shadow','rgba(11, 31, 23, 0.06) 0px 1px 2px 0px, rgba(11, 31, 23, 0.05) 0px 4px 12px 0px'
+            )
             page.locator('.account-trigger').click()
             expect(page.locator('#logout')).to_be_visible()
             page.locator('#change-password').click();settle(page)
@@ -617,9 +620,9 @@ def test_u1r2_reception_prices_login_password(https_server,clients,width,height)
             expect(page.locator('[data-r2-more]')).to_be_hidden();assert len(patient_requests)==calls
             page.unroute('**/api/patients',many_patients);go(page,'prices');go(page,'reception')
             page.keyboard.press('F2');expect(page.locator('#search-patients')).to_be_focused()
-            expect(page.locator('[data-r2-new]')).to_have_css('background-color','rgb(201, 240, 160)')
+            expect(page.locator('[data-r2-new]')).to_have_css('background-color','rgb(0, 130, 73)')
             page.locator('[data-r2-new]').hover()
-            expect(page.locator('[data-r2-new]')).to_have_css('background-color','rgb(201, 240, 160)')
+            expect(page.locator('[data-r2-new]')).to_have_css('background-color','rgb(0, 100, 56)')
             page.locator('[data-r2-new]').click()
             form=page.locator('[data-form=patient]');name='Người bệnh giả lập R2 '+secrets.token_hex(4)
             form.locator('[name=full_name]').fill(name);form.locator('[name=date_of_birth]').fill('01/01/1990');form.locator('[name=sex]').select_option('Nữ');form.locator('[name=phone]').fill('0900000345')
@@ -700,6 +703,80 @@ def test_u1r2_manager_reception_sees_waiting_visit(https_server, clients, visit,
             expect(waiting).to_contain_text(patient['patient_name'])
             expect(waiting).to_contain_text('Chờ khám')
             no_horizontal_scroll(page)
+            if width == 390:
+                nav = page.locator('#navigation')
+                nav.evaluate('nav => { nav.scrollLeft = 0; }')
+                expect(nav.get_by_text('Vai trò đang dùng', exact=True)).to_be_visible()
+                geometry = nav.evaluate("""nav => {
+                    const inner = {left: nav.clientLeft, top: nav.clientTop,
+                        width: nav.clientWidth, height: nav.clientHeight};
+                    const box = nav.getBoundingClientRect();
+                    const label = nav.querySelector('label[for=role_switch]');
+                    const range = document.createRange();
+                    range.selectNodeContents(label);
+                    const text = range.getBoundingClientRect();
+                    return {
+                        height: box.height,
+                        labelFits: range.getClientRects().length === 1
+                            && text.left >= box.left + inner.left
+                            && text.right <= box.left + inner.left + inner.width
+                            && text.top >= box.top + inner.top
+                            && text.bottom <= box.top + inner.top + inner.height,
+                    };
+                }""")
+                assert geometry['height'] <= 76, geometry
+                assert geometry['labelFits'], geometry
+                page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+                clearance = page.locator('footer').evaluate("""footer =>
+                    document.querySelector('#navigation').getBoundingClientRect().top
+                    - footer.getBoundingClientRect().bottom
+                """)
+                assert clearance >= 16, clearance
             assert not errors, errors
         finally:
             browser.close()
+
+
+def test_ui_0b_search_border_feedback_and_pill_spacing():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=os.getenv('CHROMIUM_PATH', '/usr/bin/chromium'),
+            headless=True,
+            args=['--no-sandbox', '--disable-dev-shm-usage'],
+        )
+        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        page.set_content("""
+            <section class="r2-hero"><form class="searchbar"><input id="search-patients"></form></section>
+            <section class="r2-hero r2-ink"><input id="price-filter"></section>
+            <div class="notice">Bản thử nghiệm</div>
+            <div class="r2-field-error">Lỗi nhập liệu</div>
+            <div class="r3-rx-form"><div class="m6-row">
+                <div class="notice">Cảnh báo kê đơn</div>
+                <div class="m6-errors">Lỗi dòng thuốc</div>
+            </div><div class="m6-error">Lỗi đơn thuốc</div></div>
+            <div class="r2-service-pills"><button>Khám</button><button>Xét nghiệm</button></div>
+            <div class="r2-price-tabs"><button>Tất cả</button><button>Giá cố định</button></div>
+        """)
+        page.add_style_tag(path=Path(__file__).resolve().parents[1] / 'app/static/styles.css')
+        for field in ('#search-patients', '#price-filter'):
+            control = page.locator(field)
+            expect(control).to_have_css('border-top-color', 'rgb(111, 143, 126)')
+            ratios = control.evaluate("""el => {
+                const luminance = rgb => rgb.match(/\\d+/g).map(Number).reduce((sum, byte, i) => {
+                    const value = byte / 255;
+                    const linear = value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                    return sum + [0.2126, 0.7152, 0.0722][i] * linear;
+                }, 0);
+                const style = getComputedStyle(el);
+                const border = luminance(style.borderTopColor);
+                return [style.backgroundColor, getComputedStyle(document.body).backgroundColor].map(color => {
+                    const background = luminance(color);
+                    return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
+                });
+            }""")
+            assert min(ratios) >= 3, (field, ratios)
+        for message in page.locator('.notice, .r2-field-error, .m6-error, .m6-errors').all():
+            expect(message).to_have_css('font-size', '14px')
+        for group in ('.r2-service-pills', '.r2-price-tabs'):
+            assert page.locator(group).evaluate('el => parseFloat(getComputedStyle(el).columnGap)') >= 8
+        browser.close()
