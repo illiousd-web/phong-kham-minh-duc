@@ -11,6 +11,27 @@ from .self_review import (CONTROLLED_RETURN_ITEMS, FinancialReview, audit_self_r
                           self_review_reason)
 from .s2e_settlements import financial_status, is_legacy_completed
 
+# Dùng cùng giá gốc và cách làm tròn lũy kế với review_return.
+# Thiếu dòng trả hoặc giá của bất kỳ dòng nào thì chưa xác định được tổng.
+RETURN_DEDUCTION_SQL = '''(
+    SELECT CASE WHEN COUNT(base) = COUNT(*) THEN SUM(
+        CAST(base AS BIGINT) * (returned + quantity) / dispensed
+        - CAST(base AS BIGINT) * returned / dispensed) END
+    FROM (
+        SELECT ri.return_id, ri.quantity, di.quantity AS dispensed,
+               COALESCE(p.amount, ch.amount) AS base,
+               COALESCE((SELECT SUM(prior.quantity) FROM medication_return_items prior
+                         JOIN medication_returns approved ON approved.id=prior.return_id
+                         WHERE prior.dispensation_item_id=ri.dispensation_item_id
+                           AND approved.status='approved'), 0) AS returned
+        FROM medication_return_items ri
+        JOIN dispensation_items di ON di.id=ri.dispensation_item_id
+        LEFT JOIN charge_sources s ON s.source_type='dispense_item' AND s.source_id=di.id
+        LEFT JOIN charges ch ON ch.id=s.charge_id
+        LEFT JOIN charge_pricing p ON p.charge_id=ch.id
+    ) items WHERE items.return_id=r.id
+) AS deduction_amount'''
+
 class Reason(BaseModel):
     reason:str=Field(min_length=8,max_length=500)
 class Key(Reason):
@@ -178,9 +199,10 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
     def returns(u=Depends(principal),history:bool=False):
         require(u,'pharmacy','manager','cashier')
         controlled = CONTROLLED_RETURN_ITEMS.format(return_id='r.id')
+        deduction = ', ' + RETURN_DEDUCTION_SQL if 'manager' in u['roles'] and not history else ''
         with db() as c:
             rows = [dict(x) for x in c.execute(f'''SELECT r.*,d.visit_id,
-                EXISTS ({controlled}) AS has_controlled_items
+                EXISTS ({controlled}) AS has_controlled_items{deduction}
                 FROM medication_returns r JOIN dispensations d ON d.id=r.dispensation_id
                 WHERE {approval_predicate('r',history)} ORDER BY r.id DESC''' + history_limit(history))]
             return mark_self_review(c, u, rows, 'requested_by')
