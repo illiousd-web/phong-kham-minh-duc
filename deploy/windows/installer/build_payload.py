@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[3]
+RUST_PYD = '_minhduc_core.cp312-win_amd64.pyd'
 SOURCE_FILES = {
     'requirements.lock', 'requirements.txt', 'schema.postgresql.sql', 'schema.sql',
     'deploy/postgresql/minhduc-8gb.conf', 'deploy/postgresql-roles.sql',
@@ -60,7 +61,10 @@ def is_program_file(name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output_dir', type=Path)
+    parser.add_argument('--rust-pyd', type=Path, help=f'Compiled Windows extension ({RUST_PYD})')
     args = parser.parse_args()
+    if args.rust_pyd and (args.rust_pyd.name != RUST_PYD or not args.rust_pyd.is_file() or args.rust_pyd.is_symlink()):
+        parser.error(f'--rust-pyd must point to a regular file named {RUST_PYD}')
     args.output_dir.mkdir(parents=True, exist_ok=True)
     windows_paths = {f'deploy/windows/{name}' for name in WINDOWS_FILES}
     required = SOURCE_FILES | windows_paths | PUBLIC_REFERENCES.keys()
@@ -87,6 +91,10 @@ def main():
             payload.writestr(destination, raw)
             if not destination.startswith('reference/'):
                 manifest.append(f'{hashlib.sha256(raw).hexdigest()} {destination}')
+        if args.rust_pyd:
+            native = args.rust_pyd.read_bytes()
+            payload.writestr(RUST_PYD, native)
+            manifest.append(f'{hashlib.sha256(native).hexdigest()} {RUST_PYD}')
     (args.output_dir / 'minhduc-program-files.txt').write_text(
         '\n'.join(manifest) + '\n', encoding='utf-8',
     )
