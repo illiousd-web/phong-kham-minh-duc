@@ -827,7 +827,7 @@ async function doctorScreen(){
   details('Lượt đã kết thúc (100 gần nhất)',(visitHistory.length?`<div class="toolbar-actions">${selectField('Mở lượt khác (đã xong)','visit_choose',[['','— Chọn —'],...visitHistory.map(v=>[v.id,`#${v.id} – ${v.patient_name} (${vi(v.status)})`])])}</div>`:empty('Chưa có lượt đã kết thúc.')));
  if(!sel.visit)return {html:`<div class="doctor-layout r3-layout" data-r3-tab="exam"><aside class="doctor-waiting r3-waiting" data-queue-list><section class="r2-hero r3-queue-hero"><span>${esc(auth.user.name)}</span><h2>Hàng chờ</h2><span>${daily.visits.filter(x=>x.queue_status==='waiting').length} chờ khám · ${daily.visits.filter(x=>x.queue_status==='results_ready').length} có kết quả</span></section>${head}</aside><section class="card" data-queue-secondary>Chọn một lượt khám</section></div><div data-queue-list>${review}</div>`,after(){if($('doctor_query'))$('doctor_query').value=sel.doctorQuery||''}};
  const vid=sel.visit;
- if(sel.doctorTabVisit!==vid){sel.doctorTabVisit=vid;sel.doctorTab='exam'}
+ if(sel.doctorTabVisit!==vid){sel.doctorTabVisit=vid;sel.doctorTab=null}
  const queueVisit=daily.visits.find(item=>item.id===vid);
  const [v,history]=await Promise.all([api('/visits/'+vid),api('/visits/'+vid+'/revisions')]);
  const done=!OPEN(v);
@@ -846,9 +846,19 @@ async function doctorScreen(){
   api('/visits/'+vid+'/payment-status').catch(()=>null)
  ]);
  const mine=ords.filter(o=>o.visit_id===vid),rx=rxs.find(x=>x.visit_id===vid&&x.status!=='cancelled')||rxs.find(x=>x.visit_id===vid);
+ const labReviews=mine.filter(o=>o.lab_report_id&&o.lab_report_status==='pending_review');
+ if(sel.doctorTab===null){
+  sel.doctorTab=labReviews.length||mine.some(o=>o.lab_report_status==='approved')?'results':'exam';
+ }
+ const labReviewButton=o=>{
+  return `<button type="button" data-m5="review" data-id="${o.lab_report_id}">Duyệt phiếu theo chỉ số</button>`;
+ };
+ const labsToReview=labReviews.length?card(t(labReviews.map(o=>
+  `<tr><td>${esc(o.name)}</td><td>${labReviewButton(o)}</td></tr>`
+ ),['Dịch vụ','Duyệt']),'Chờ duyệt xét nghiệm'):'';
  const codesForm=await D0.clinical(v);
  const exam=`<form data-form="clinical" class="fields r3-exam-form">${hidden('visit_id',vid)}${hidden('version',v.version)}${vitalsFields()}${textarea('Lý do khám và triệu chứng','chief_complaint')}${textarea('Bệnh sử, tiền sử','history')}${textarea('Chẩn đoán','diagnosis','Mô tả chẩn đoán của bác sĩ; mã bệnh chọn riêng phía trên')}${textarea('Hướng điều trị, lời dặn','treatment')}${dateField('Hẹn tái khám','follow_up')}<div class="wide actions r2-dock r3-exam-dock"><button class="btn" type="submit">Lưu</button><button type="button" class="ghost" data-action="doctor-jump" data-target="orders">Chỉ định cận lâm sàng</button><button type="button" class="ghost" data-action="doctor-jump" data-target="rx">Kê đơn</button><span class="r3-exam-export-buttons"> <button class="ghost" type="button" data-action="export-form" data-kind="visit" data-id="${vid}" data-format="pdf">Phiếu khám PDF</button> <button class="ghost" type="button" data-action="export-form" data-kind="visit" data-id="${vid}" data-format="docx">Phiếu khám Word</button> <button class="ghost" type="button" data-action="export-form" data-kind="followup" data-id="${vid}" data-format="pdf">Giấy hẹn tái khám</button></span></div></form>`+codesForm;
- const orderRows=mine.map(o=>`<tr><td>${esc(o.name)}${scopeWarnings.has(o.id)?`<div class="notice" role="alert" data-scope-warning="${o.id}">${esc(scopeWarnings.get(o.id))}</div>`:''}${o.unpriced?' <span class="status warn">CHƯA CÓ GIÁ</span>':''}<div class="muted">${esc(vi(o.category))}</div>${o.result_text?`<div class="result-text">${esc(o.result_text).replace(/\n/g,'<br>')}</div>`:''}</td><td>${pill(o.status)}</td><td><div class="multi-actions">${['ultrasound','xray'].includes(o.category)&&(o.imaging_report_id||!(o.result_text||o.file_name))?`<button type="button" data-s2d-order="${o.id}">Phiếu hình ảnh</button>`:''}${o.status==='requested'?btn('Duyệt chỉ định / ghi phí','authorize-order',`data-id="${o.id}"`,'btn smallbtn'):''}${o.lab_report_status==='pending_review'&&o.lab_report_id?`<button data-m5="review" data-id="${o.lab_report_id}">Duyệt phiếu theo chỉ số</button>`:o.status==='pending_review'?btn('Duyệt kết quả','approve',`data-id="${o.id}"`,'btn smallbtn'):''}${o.file_name?btn('Tệp đính kèm','file',`data-id="${o.id}"`):''}${o.lab_report_id?`<button data-m5="view" data-id="${o.lab_report_id}">Xem phiếu theo chỉ số</button>`:o.status==='approved'&&['lab','ultrasound','xray','ecg'].includes(o.category)?formButtons(o.category,o.id):formButtons('order',o.id)}${!done&&!['cancelled'].includes(o.status)?btn('Đề nghị hủy','cancel-order',`data-id="${o.id}"`):''}</div></td></tr>`);
+ const orderRows=mine.map(o=>`<tr><td>${esc(o.name)}${scopeWarnings.has(o.id)?`<div class="notice" role="alert" data-scope-warning="${o.id}">${esc(scopeWarnings.get(o.id))}</div>`:''}${o.unpriced?' <span class="status warn">CHƯA CÓ GIÁ</span>':''}<div class="muted">${esc(vi(o.category))}</div>${o.result_text?`<div class="result-text">${esc(o.result_text).replace(/\n/g,'<br>')}</div>`:''}</td><td>${pill(o.status)}</td><td><div class="multi-actions">${['ultrasound','xray'].includes(o.category)&&(o.imaging_report_id||!(o.result_text||o.file_name))?`<button type="button" data-s2d-order="${o.id}">Phiếu hình ảnh</button>`:''}${o.status==='requested'?btn('Duyệt chỉ định / ghi phí','authorize-order',`data-id="${o.id}"`,'btn smallbtn'):''}${o.lab_report_status==='pending_review'&&o.lab_report_id?labReviewButton(o):o.status==='pending_review'?btn('Duyệt kết quả','approve',`data-id="${o.id}"`,'btn smallbtn'):''}${o.file_name?btn('Tệp đính kèm','file',`data-id="${o.id}"`):''}${o.lab_report_id?`<button data-m5="view" data-id="${o.lab_report_id}">Xem phiếu theo chỉ số</button>`:o.status==='approved'&&['lab','ultrasound','xray','ecg'].includes(o.category)?formButtons(o.category,o.id):formButtons('order',o.id)}${!done&&!['cancelled'].includes(o.status)?btn('Đề nghị hủy','cancel-order',`data-id="${o.id}"`):''}</div></td></tr>`);
  const orders=(done?'':`<form class="fields" data-form="order">${hidden('visit_id',vid)}${selectField('Dịch vụ theo bảng giá','service_id',cls.map(x=>[x.id,`${vi(x.category)} – ${x.name}`]))}${selectField('Ghi phí','defer_approval',[['0','Xác nhận và ghi phí ngay'],['1','Lưu nháp, chưa phát sinh tiền']])}<div class="wide actions r2-dock r3-order-dock"><button type="submit" class="btn btn-blue" ${cls.length?'':'disabled'}>Gửi chỉ định</button></div></form>`)+t(orderRows,['Chỉ định / kết quả','Trạng thái','Thao tác']);
  const pmeds=prescribable(meds);
  const warehouseRxHtml=rx?`<div class="rx-view"><p>${esc(rx.drug_lines).replace(/\n/g,'<br>')}</p><p>${pill(rx.status)}</p><div class="multi-actions">${formButtons('rx',rx.id)}${rx.status==='draft'?btn('Hủy đơn nháp','cancel-rx',`data-id="${rx.id}"`,'btn-danger smallbtn'):''}</div>${rx.status==='cancelled'?'<p class="hint">Đơn đã hủy được lưu, không lập lại đơn mới cho lượt này.</p>':''}</div>`:
@@ -863,7 +873,7 @@ async function doctorScreen(){
  const hist=details('Lịch sử sửa phiếu khám',t(history.map(r=>{let old={};try{old=JSON.parse(r.snapshot)}catch(e){}return `<tr><td>${r.version}</td><td>${esc(r.reason)}</td><td>${esc(old.diagnosis||'')}</td><td>${showDay(r.created_at)}</td></tr>`}),['Phiên bản','Thao tác','Chẩn đoán','Thời gian']));
  const parts=[['exam','Khám',exam+(!done?childDetails(v):'')+details('Điều dưỡng',nursing,true)+card(finish,done?'Hồ sơ đã khóa':'Hoàn tất khám')+(!done?btn('Đóng lượt bỏ dở','close-abandoned',`data-id="${vid}"`):'')+hist+'<section class="r3-exam-documents"><h3>Xuất chứng từ</h3></section>'],
  ['orders','Chỉ định',orders],
- ['results','Kết quả',(await M5.visit(vid))+card(t(mine.filter(o=>o.result_text).map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.result_text)}</td><td>${pill(o.status)}</td></tr>`),['Dịch vụ','Kết quả / kết luận','Trạng thái']),'Kết quả cận lâm sàng')],
+ ['results','Kết quả',labsToReview+(await M5.visit(vid))+card(t(mine.filter(o=>o.result_text).map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.result_text)}</td><td>${pill(o.status)}</td></tr>`),['Dịch vụ','Kết quả / kết luận','Trạng thái']),'Kết quả cận lâm sàng')],
  ['rx','Đơn thuốc',`<div class="allergy-warning notice" role="note"><b>DỊ ỨNG THUỐC:</b> ${esc(v.patient_allergies||'Chưa khai thác')}<br>Cảnh báo để bác sĩ kiểm tra trước khi kê đơn.</div>`+rxHtml],
  ['history','Lịch sử','<div id="patient-history">Chọn Lịch sử khám để tải các lượt trước trong phạm vi được phân quyền.</div>']];
  return doctorRecord({
@@ -2374,7 +2384,7 @@ const clinicalWrites=[
  '[data-action="edit-allergies"]','[data-action="complete-visit"]','[data-action="close-abandoned"]',
  '[data-action="authorize-order"]','[data-action="approve"]','[data-action="cancel-order"]',
  '[data-action="cancel-task"]','[data-action="cancel-rx"]','[data-action="add-rx-row"]',
- '[data-d0-code]','[data-d0-secondary]','[data-m5="review"]','[data-s2c-sign]',
+ '[data-d0-code]','[data-d0-secondary]','[data-s2c-sign]',
  '[data-m6="add"]','[data-m6="remove"]','[data-m6="replace"]','[data-m6="cancel"]',
  '[data-mau03="unlock-open"]','[data-mau03="sign-open"]',
  'form button[type="submit"]','form button:not([type]):not([data-m6]):not([data-m6-download])'

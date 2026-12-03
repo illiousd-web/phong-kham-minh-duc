@@ -900,6 +900,22 @@ def test_ui6_save_duplicate_error_and_offline(ui6_page):
     assert count == 1
 
 
+def expect_allergy_scroll_end(warning):
+    distance = warning.evaluate("""el => new Promise(resolve => {
+        const deadline = performance.now() + 5000;
+        function check() {
+            const distance = Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop);
+            if (distance <= 1 || performance.now() >= deadline) {
+                resolve(distance);
+                return;
+            }
+            requestAnimationFrame(check);
+        }
+        check();
+    })""")
+    assert distance <= 1, distance
+
+
 def test_ui6_dirty_navigation_dialog_keyboard_and_contrast(ui6_page, clients, visit):
     patient = clients['doctor'].get(f'/api/visits/{visit}').json()['patient_id']
     allergy = 'Thuốc giả lập: phát ban, sưng. ' * 45
@@ -915,8 +931,7 @@ def test_ui6_dirty_navigation_dialog_keyboard_and_contrast(ui6_page, clients, vi
     scroll_end = warning.evaluate('el => el.scrollHeight - el.clientHeight')
     assert scroll_end > 0
     warning.press('End')
-    page.wait_for_function('(el) => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1',
-                           arg=warning.element_handle())
+    expect_allergy_scroll_end(warning)
 
     page.set_viewport_size({'width': 1366, 'height': 768})
     edit = page.locator('[data-action=edit-allergies]')
@@ -1502,8 +1517,7 @@ def test_ui3_patient_card_full_allergy_and_tab_draft(ui6_page, clients, visit):
         end = warning.evaluate('node => node.scrollHeight - node.clientHeight')
         assert end > 0
         warning.press('End')
-        page.wait_for_function('(el) => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1',
-                               arg=warning.element_handle())
+        expect_allergy_scroll_end(warning)
         no_horizontal_scroll(page)
     tab = page.locator('.doctor-tabs')
     expect(tab).to_have_css('gap', '8px')
@@ -1520,11 +1534,27 @@ def test_ui3_patient_card_full_allergy_and_tab_draft(ui6_page, clients, visit):
     expect(diagnosis).to_have_value('Giữ chẩn đoán khi chuyển tab')
 
 
-def test_ui3_d0_search_and_signing_password_are_not_drafts(ui6_page, clients, visit):
+def test_ui3_d0_search_and_signing_password_are_not_drafts(ui6_page, clients, visit, request):
     from tests.s2c_cases import signature_image
 
+    doctor_id = IDS['doctor']
+    with db() as c:
+        prior_signature = c.execute(
+            'SELECT image,media_type,uploaded_at,uploaded_by FROM user_signatures WHERE user_id=?', (doctor_id,),
+        ).fetchone()
+
+    def restore_signature():
+        with db(True) as c:
+            c.execute('DELETE FROM user_signatures WHERE user_id=?', (doctor_id,))
+            if prior_signature is not None:
+                c.execute(
+                    'INSERT INTO user_signatures(user_id,image,media_type,uploaded_at,uploaded_by) VALUES(?,?,?,?,?)',
+                    (doctor_id, *prior_signature.values()),
+                )
+
+    request.addfinalizer(restore_signature)
     response = clients['admin'].put(
-        f'/api/users/{IDS["doctor"]}/signature', files={'file': ('fake.png', signature_image(), 'image/png')},
+        f'/api/users/{doctor_id}/signature', files={'file': ('fake.png', signature_image(), 'image/png')},
     )
     assert response.status_code == 200, response.text
     from secrets import token_hex
