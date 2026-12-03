@@ -145,6 +145,8 @@ def test_ksk_billing_chromium(clients, operator, https_server, width):
         expect(summary.filter(has_text='Đã thu')).to_contain_text('275.000 đ')
         expect(page.locator('[data-stock-table=ksk-billing-receipts]')).to_contain_text('275.000 đ')
         no_horizontal_scroll(page)
+        # Wait for the success notice's six-second lifetime before the existing evidence check.
+        page.locator('#toast').wait_for(state='hidden')
         expect(page.locator('#toast')).to_be_hidden()
         page.evaluate('window.scrollTo(0,0)')
         page.screenshot(path=evidence / f'k3b-bang-ke-{width}.png', full_page=True)
@@ -165,6 +167,8 @@ def test_ksk_billing_chromium(clients, operator, https_server, width):
         expect(page.locator('[data-stock-table=ksk-billing-receipts]')).to_contain_text('Đã hủy')
         expect(page.locator('[data-stock-table=ksk-billing-receipts]')).to_contain_text('275.000 đ')
         no_horizontal_scroll(page)
+        # Wait for the success notice's six-second lifetime before the existing evidence check.
+        page.locator('#toast').wait_for(state='hidden')
         expect(page.locator('#toast')).to_be_hidden()
         if width == 390:
             page.locator('[data-stock-table=ksk-billing-receipts]').locator('..').evaluate('(node) => node.scrollLeft = 450')
