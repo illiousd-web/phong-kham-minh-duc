@@ -68,7 +68,7 @@ Ba nhóm trạng thái **hiển thị tách riêng, mỗi nhóm một chip**, kh
 | Chờ (vàng) | Chờ, Chờ tiếp nhận, Chưa thu, Chưa chốt, Chưa khai thác dị ứng |
 | Đang làm (đen) | Đang khám, Đang làm |
 | Thông tin (xanh dương nhạt) | Chờ kết quả, Chờ duyệt, Thu một phần, Đã tiếp nhận, Không thu tại quầy |
-| Xong (xanh lá nhạt) | Đã khám xong, Đã ký kết luận, Đã trả kết quả, Đã thu, Đã chốt |
+| Xong (xanh lá nhạt) | Đã khám xong, Đã ký kết luận, Đã trả kết quả, Đã có kết quả, Đã thu, Đã chốt |
 | Trung tính (xám) | Vắng, Đã hủy |
 | Cảnh báo an toàn (đỏ) | Dị ứng, Đã hết hạn (kho) |
 "Thu một phần" luôn ghi kèm số còn phải thu. "Không thu tại quầy" chỉ dùng cho lượt KSK.

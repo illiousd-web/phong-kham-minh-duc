@@ -399,7 +399,6 @@ def test_u1c_doctor_queue_and_prescription(https_server,clients,width,height):
             pick(page,'visit',visit.json()['id'])
             expect(page.locator('.doctor-sticky .allergy-warning')).to_contain_text('Dị ứng giả lập sticky')
             expect(page.locator('#toast')).to_be_hidden()
-            evidence=Path('test_evidence/u1c');evidence.mkdir(parents=True,exist_ok=True)
             if width>900:
                 page.evaluate('window.scrollTo(0,1500)')
                 waiting=page.locator('.doctor-waiting').bounding_box()
@@ -422,7 +421,6 @@ def test_u1c_doctor_queue_and_prescription(https_server,clients,width,height):
             if width <= 480:
                 pick(page, 'visit', visit.json()['id'])
             no_horizontal_scroll(page)
-            page.screenshot(path=str(evidence/f'doctor-{width}.png'))
             page.locator('.doctor-tabs [data-target="rx"]').click()
             expect(page.locator('[data-m6-form="rx"]')).to_be_visible()
             row=page.locator('.m6-row').first
@@ -433,7 +431,6 @@ def test_u1c_doctor_queue_and_prescription(https_server,clients,width,height):
                 assert max(positions)-min(positions)<1,positions
             assert row.locator('[name="name"]').evaluate('e=>getComputedStyle(e).fontSize')=='16px'
             no_horizontal_scroll(page)
-            page.screenshot(path=str(evidence/f'prescription-{width}.png'))
             assert not errors,errors
         finally:browser.close()
 
@@ -445,12 +442,14 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
     from urllib.parse import urlsplit
     tag='Nhãn dị ứng giả lập '+secrets.token_hex(5)
     ids=[]
+    patients=[]
     allergies=[None,'Không dị ứng','   ','Chất giả lập A','Chất giả lập B','Chất giả lập C']
     for number,allergy in enumerate(allergies):
         patient=clients['reception'].post('/api/patients',json={
             'full_name':f'{tag} {number}','sex':'Nữ','date_of_birth':'1990-01-01','phone':'0900000000'})
         assert patient.status_code==201,patient.text
         pid=patient.json()['id']
+        patients.append(pid)
         with db(True) as c:c.execute('UPDATE patients SET allergies=? WHERE id=?',(allergy,pid))
         response=clients['reception'].post('/api/visits',json={
             'patient_id':pid,'doctor_id':IDS['doctor'],'service_id':SERVICE})
@@ -472,6 +471,9 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
             page=browser.new_page(viewport={'width':width,'height':height})
             details=[]
             page.on('request',lambda request:details.append(request.url) if re.fullmatch(r'/api/visits/\d+',urlsplit(request.url).path) else None)
+            patient_requests=[]
+            page.on('request',lambda request:patient_requests.append(int(urlsplit(request.url).path.rsplit('/',1)[1]))
+                    if re.fullmatch(r'/api/patients/\d+',urlsplit(request.url).path) else None)
             page.goto(origin)
             page.locator('[name="username"]').fill('test_doctor');page.locator('[name="password"]').fill(PASSWORDS['doctor'])
             page.locator('[data-form="login"] button').click();expect(page.locator('.account-trigger')).to_be_visible();settle(page)
@@ -484,7 +486,9 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
             assert viewed()==[]
             expect(labels).to_have_count(3)
             assert details==[]
-            assert labels.evaluate_all('es=>es.every(e=>!e.hasAttribute("title"))')
+            assert set(patient_requests).intersection(patients) == set(patients[3:])
+            # THIET_KE_UI.md §5.2 and §7c2 require the original allergy text on the chip.
+            assert labels.evaluate_all('es => es.map(e => e.title)') == allergies[3:]
             pick(page,'visit',ids[3])
             expect(page.locator('.doctor-sticky .allergy-warning')).to_contain_text('Chất giả lập A')
             assert viewed()==[ids[3]]
@@ -1138,12 +1142,15 @@ def test_ui1_queue_keyboard_layout_and_empty(ui6_page, clients, visit, role, kin
     expect(card).to_be_visible()
     expect(detail).to_be_hidden()
     expect(nav).to_be_visible()
+    decorative = page.locator('#workspace .r2-mark, #workspace img:not([data-blob]), #workspace svg:not(.queue-chip-danger svg)')
+    expect(decorative).to_have_count(0)
     min_height = geometry()
     card.focus()
     expect(card).to_have_css('outline-width', '3px')
     card.press('Enter')
     settle(page)
     expect(detail).to_be_visible()
+    expect(decorative).to_have_count(0)
     expect(back).to_be_focused()
     expect(card).to_be_hidden()
     expect(nav).to_be_hidden()
@@ -1159,6 +1166,7 @@ def test_ui1_queue_keyboard_layout_and_empty(ui6_page, clients, visit, role, kin
     settle(page)
     expect(detail).to_be_visible()
     expect(back).to_be_hidden()
+    expect(decorative).to_have_count(0)
     expect(card).to_have_attribute('aria-pressed', 'true')
     expect(card).to_have_css('border-top-width', '2px')
     expect(card).to_have_css('border-top-color', 'rgb(11, 31, 23)')
@@ -1174,11 +1182,15 @@ def test_ui1_queue_keyboard_layout_and_empty(ui6_page, clients, visit, role, kin
     page.route(path, lambda route: route.fulfill(json=blank))
     go(page, 'lab' if role == 'technician' else role)
     expect(page.get_by_text('Chưa có ai trong hàng chờ', exact=True).first).to_be_visible()
+    if role == 'technician':
+        go(page, 'm5-queue')
+        expect(page.get_by_role('heading', name='Phiếu xét nghiệm', exact=True)).to_be_visible()
+        expect(decorative).to_have_count(0)
 
 
 def test_ui1_doctor_allergy_uses_server_state_and_preserves_text(ui6_page, clients, visit):
     person = clients['doctor'].get(f'/api/visits/{visit}').json()
-    allergy = 'Thuốc giả lập  <A>\nPhản ứng: phát ban'
+    allergy = 'Thuốc giả lập  <A>\nPhản ứng: ' + 'phát ban kéo dài, ' * 18 + 'sưng môi'
     assert clients['doctor'].put(
         f'/api/patients/{person["patient_id"]}/allergies', json={'allergies': allergy},
     ).status_code == 200
@@ -1188,11 +1200,25 @@ def test_ui1_doctor_allergy_uses_server_state_and_preserves_text(ui6_page, clien
     assert row['allergy_state'] == 'co' and 'allergies' not in row
     card = page.locator(f'.queue-person[data-id="{visit}"]')
     warning = page.locator('.doctor-sticky .queue-chip-danger')
-    expect(card.locator('.queue-chip-danger svg')).to_be_visible()
+    allergy_chip = card.locator('.queue-chip-danger')
+    expect(allergy_chip.locator('svg')).to_be_visible()
+    expect(allergy_chip).to_have_css('color', 'rgb(180, 35, 24)')
+    assert allergy_chip.get_attribute('title') == allergy
+    chip_text = allergy_chip.locator('span')
+    assert chip_text.text_content() == 'Dị ứng: ' + allergy
+    expect(chip_text).to_have_css('text-overflow', 'ellipsis')
+    expect(chip_text).to_have_css('white-space', 'nowrap')
+    assert chip_text.evaluate('el => el.scrollWidth > el.clientWidth')
     card.press('Enter')
     settle(page)
     assert warning.locator('span').text_content() == 'DỊ ỨNG: ' + allergy
     expect(warning.locator('svg')).to_be_visible()
+    page.get_by_role('button', name='Đơn thuốc', exact=True).click()
+    prescription_warning = page.locator('#doctor-rx [role=note].allergy-warning')
+    expect(prescription_warning).to_be_visible()
+    assert prescription_warning.text_content() == (
+        'DỊ ỨNG THUỐC: ' + allergy + 'Cảnh báo để bác sĩ kiểm tra trước khi kê đơn.'
+    )
 
     # Leave the real detail text untouched. Inject contradictory list data to verify the UI
     # uses the server state even when legacy values would lead to a different classification.
@@ -1220,6 +1246,112 @@ def test_ui1_doctor_allergy_uses_server_state_and_preserves_text(ui6_page, clien
     settle(page)
     expect(page.locator('#doctor_query')).to_be_focused()
 
+
+@pytest.mark.parametrize('width,mobile', [(480, True), (481, False)])
+def test_ui1_queue_detail_breakpoint(ui6_page, visit, width, mobile):
+    page = ui6_page('doctor')
+    page.set_viewport_size({'width': width, 'height': 844})
+    card = page.locator(f'.queue-person[data-kind=visit][data-id="{visit}"]')
+    detail = page.locator('[data-queue-detail]')
+    back = page.get_by_role('button', name='Quay lại danh sách', exact=True)
+    nav = page.locator('#navigation')
+    expect(card).to_be_visible()
+    expect(nav).to_be_visible()
+    no_horizontal_scroll(page)
+
+    card.press('Enter')
+    settle(page)
+    expect(detail).to_be_visible()
+    if mobile:
+        expect(nav).to_be_hidden()
+        expect(card).to_be_hidden()
+        expect(back).to_be_focused()
+        back.press('Space')
+        settle(page)
+        expect(card).to_be_focused()
+        expect(nav).to_be_visible()
+        expect(detail).to_be_hidden()
+    else:
+        expect(nav).to_be_visible()
+        expect(card).to_be_visible()
+        expect(back).to_be_hidden()
+        expect(card).to_have_attribute('aria-pressed', 'true')
+    no_horizontal_scroll(page)
+
+
+def test_ui1_mobile_nav_guards_dirty_form(ui6_page):
+    page = ui6_page('reception')
+    assert page.viewport_size['width'] == 390
+    page.locator('[data-r2-new]').click()
+    patient_name = page.locator('[data-form=patient] [name=full_name]')
+    patient_name.fill('Người bệnh giả lập chưa lưu')
+    assert page.evaluate("() => !window.dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+    leave = page.locator('#navigation [data-page=prices]')
+    expect(leave).to_be_visible()
+    leave.press('Space')
+    confirm = page.locator('#ui6-dialog')
+    expect(confirm.locator('[data-ui6-cancel]')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(confirm).to_be_hidden()
+    expect(patient_name).to_have_value('Người bệnh giả lập chưa lưu')
+    expect(page.locator('#workspace')).to_have_attribute('data-page', 'reception')
+
+    leave.press('Space')
+    expect(confirm).to_be_visible()
+    confirm.locator('[data-ui6-discard]').press('Space')
+    settle(page)
+    expect(page.locator('#workspace')).to_have_attribute('data-page', 'prices')
+    expect(leave).to_have_attribute('aria-current', 'page')
+    assert page.evaluate("() => window.dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+
+
+def test_ui1_mobile_queue_end_clears_navigation(ui6_page, clients, visit, record_property):
+    page = ui6_page('doctor')
+    data = clients['doctor'].get('/api/doctor/queue').json()
+    row = next(item for item in data['visits'] if item['id'] == visit)
+    # Drive layout with enough synthetic cards to force real page scrolling.
+    data['visits'] = [
+        dict(row, id=visit + index, daily_number=index + 1, patient_name=f'Lượt giả lập {index + 1}')
+        for index in range(24)
+    ]
+    page.route('**/api/doctor/queue?*', lambda route: route.fulfill(json=data))
+    go(page, 'doctor')
+    cards = page.locator('.doctor-waiting .queue-person')
+    expect(cards).to_have_count(24)
+    nav = page.locator('#navigation')
+    expect(nav).to_be_visible()
+    assert page.viewport_size['width'] == 390
+    queue = page.locator('.doctor-waiting .person-queue')
+    assert queue.evaluate('el => el.scrollHeight > el.clientHeight')
+    queue.evaluate("el => { el.scrollTop = el.scrollHeight; el.scrollIntoView({block: 'end'}); }")
+    assert queue.evaluate('el => el.scrollTop + el.clientHeight >= el.scrollHeight - 1')
+    last = cards.last.bounding_box()
+    bottom = last['y'] + last['height']
+    queue_bottom = queue.evaluate('el => el.getBoundingClientRect().top + el.clientHeight')
+    nav_top = nav.bounding_box()['y']
+    assert last['y'] >= 0 and bottom <= queue_bottom + 1, (last, queue_bottom)
+    assert nav_top - bottom >= 16, (last, nav_top)
+    record_property('last_queue_card_to_nav_px', nav_top - bottom)
+    no_horizontal_scroll(page)
+
+
+@pytest.mark.parametrize('status,label,tone,color', [
+    ('results_ready', 'Đã có kết quả', 'done', 'rgb(0, 100, 56)'),
+    ('Chờ chuyển khoa <A>', 'Chờ chuyển khoa <A>', 'neutral', 'rgb(63, 90, 77)'),
+    ('constructor', 'constructor', 'neutral', 'rgb(63, 90, 77)'),
+])
+def test_ui1_queue_status_keeps_server_label(ui6_page, clients, visit, status, label, tone, color):
+    page = ui6_page('doctor')
+    data = clients['doctor'].get('/api/doctor/queue').json()
+    row = next(item for item in data['visits'] if item['id'] == visit)
+    data['visits'] = [dict(row, queue_status=status, allergy_state='khong')]
+    page.route('**/api/doctor/queue?*', lambda route: route.fulfill(json=data))
+    go(page, 'doctor')
+    card = page.locator(f'.queue-person[data-id="{visit}"]')
+    expect(card.locator('.queue-chip')).to_have_count(1)
+    chip = card.locator(f'.queue-chip-{tone}')
+    expect(chip).to_have_text(label)
+    expect(chip).to_have_css('color', color)
 
 def test_ui1_queue_loading_search_and_retry(ui6_page):
     page = ui6_page('doctor')

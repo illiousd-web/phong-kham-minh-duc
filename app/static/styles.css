@@ -1357,8 +1357,11 @@ button[data-saving] .ui6-saving-text {
   display: flex;
 }
 
-.queue-rx-allergy {
-  margin-bottom: var(--s-3);
+.queue-person .queue-chip-danger.waiting-allergy > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .reception-queue-layout {

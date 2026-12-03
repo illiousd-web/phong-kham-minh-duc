@@ -38,7 +38,7 @@ const M5={
    <p>${result.total} chỉ định</p>${r4Queue(rows,'lab-report',this.selected)}
    <div class="toolbar-actions"><button data-m5="prev" ${this.offset?'':'disabled'}>Trang trước</button><button data-m5="next" ${this.offset+30<result.total?'':'disabled'}>Trang sau</button></div></section>`;
   const detail=this.selected?`<div class="r4-m5-editor" data-queue-detail="${this.selected}">${queueBack}${await this.editor(this.selected)}</div>`:'';
-  return `<div class="r4-m5-top" data-queue-list><section class="r2-hero r4-blue">${r2Mark}<h1>Phiếu xét nghiệm</h1>
+  return `<div class="r4-m5-top" data-queue-list><section class="r2-hero r4-blue"><h1>Phiếu xét nghiệm</h1>
    <p>Nhập kết quả theo từng chỉ số; bác sĩ duyệt trước khi trả.</p></section>${summary}</div><div class="r4-layout">${list}${detail}</div>`;
  },
  async open(button){

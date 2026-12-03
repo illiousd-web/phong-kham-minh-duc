@@ -534,14 +534,17 @@ const QUEUE_STATUS={
 const allergyIcon='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 21h20L12 3zm0 6v5m0 2v2"/></svg>';
 
 function queueStatus(status) {
- const entry=QUEUE_STATUS[status];
- if(!entry)return '';
- const [tone,label]=entry;
- return `<span class="queue-chip queue-chip-${tone}">${label}</span>`;
+ if(status==null||status==='')return '';
+ const [tone,label]=Object.hasOwn(QUEUE_STATUS,status)?QUEUE_STATUS[status]:['neutral',status];
+ return `<span class="queue-chip queue-chip-${tone}">${esc(label)}</span>`;
 }
 
 function queueAllergy(state,text,detail=false) {
- if(state==='co')return `<span class="queue-chip queue-chip-danger${detail?'':' waiting-allergy'}">${allergyIcon}<span>${detail?'<b>DỊ ỨNG:</b>':'Dị ứng'}${text?' '+esc(text):''}</span></span>`;
+ if(state==='co'){
+  const title=!detail&&text?` title="${esc(text)}"`:'';
+  const label=detail?'<b>DỊ ỨNG:</b>':text?'Dị ứng:':'Dị ứng';
+  return `<span class="queue-chip queue-chip-danger${detail?'':' waiting-allergy'}"${title}>${allergyIcon}<span>${label}${text?' '+esc(text):''}</span></span>`;
+ }
  if(state==='chua_khai_thac')return '<span class="queue-chip queue-chip-warn">Chưa khai thác dị ứng</span>';
  if(state==='khong'&&detail)return '<span class="queue-allergy-none">Không dị ứng</span>';
  return '';
@@ -559,7 +562,7 @@ function queueEmpty(query) {
 
 function queuePerson(x,kind,current) {
  const selected=x.id===current&&current!=null;
- const chips=queueStatus(x.status)+queueAllergy(x.allergyState)+
+ const chips=queueStatus(x.status)+queueAllergy(x.allergyState,x.allergyText)+
   (x.warning?`<span class="queue-chip queue-chip-danger">${allergyIcon}${esc(x.warning)}</span>`:'');
  return `<button type="button" class="queue-item r4-person queue-person${selected?' current':''}"
   data-action="pick" data-kind="${esc(kind)}" data-id="${x.id==null?'':Number(x.id)}" ${x.patientId?`data-patient-id="${Number(x.patientId)}"`:''}
@@ -734,6 +737,7 @@ function catalogImport(){return card(`<p>Phần mềm đã có sẵn danh mục 
 function r2MaskedDocument(value){return value?('••••'+(String(value).length>4?String(value).slice(-4):'')):''}
 function maskedPhone(phone){return phone&&phone.length>5?phone.slice(0,2)+'xx…'+phone.slice(-3):phone||'Chưa có SĐT'}
 function r2Stats(items){return `<div class="r2-stats">${items.map(([key,label,n],i)=>`<div class="stat r2-stat r2-stat-${i}" data-r2-stat="${key}"><span>${label}</span><strong>${n}</strong></div>`).join('')}</div>`}
+// Chờ allergy_state từ máy chủ (S-2)
 function patientTable(ps){return `<div class="r2-patients">${ps.slice(0,30).map(p=>`<article class="r2-person" data-r2-patient-card><span class="r2-avatar">${esc(p.full_name.trim().split(/\s+/).pop().charAt(0))}</span><div class="r2-person-text"><b>${esc(p.full_name)}</b><span>${esc(p.code)} · ${esc(patientAge(p.date_of_birth))} · ${esc(p.sex||'')} · ${esc(maskedPhone(p.phone))}</span><span>${esc(r2MaskedDocument(p.document_number||p.citizen_id))}</span>${p.allergies&&p.allergies!=='Không dị ứng'?'<span class="waiting-allergy">Dị ứng</span>':''}</div>${btn(sel.patient===p.id?'Đang chọn':'Chọn','pick',`data-kind="patient" data-id="${p.id}"`,sel.patient===p.id?'btn smallbtn':'ghost smallbtn')}</article>`).join('')}</div>${ps.length>30?'<button type="button" class="ghost" data-r2-more>Xem thêm 30</button>':''}`}
 async function receptionScreen(){
  const q=sel.patientQuery;patientCatalog=await api('/patient-catalog?kind=province&limit=100');
@@ -751,7 +755,7 @@ async function receptionScreen(){
   <div class="actions queue-row-actions">${formButtons('intake',v.id)}${btn('Đóng lượt bỏ dở','close-abandoned',`data-id="${v.id}"`)}</div></article>`).join('')}</div>`:queueEmpty();
  const visitSummary=receptionDetail?`<div class="patient-head"><b>${esc(receptionDetail.patient_name)} · lượt #${receptionDetail.id}</b> ${queueStatus(receptionDetail.status)}</div>`:'';
  const apptForm=`<form data-form="appointment" class="fields">${selectField('Bệnh nhân','patient_id',patients.map(p=>[p.id,p.code+' – '+p.full_name]))}${selectField('Bác sĩ','doctor_id',doctors.map(d=>[d.id,d.full_name]))}${dateField('Ngày hẹn','appt_day',true)}${field('Giờ hẹn (24 giờ)','appt_time','text','08:30',true)}${field('Lý do khám','reason')}<div class="wide"><button class="btn" ${patients.length?'':'disabled'}>Đặt lịch</button></div></form>`+t(appts.map(x=>`<tr><td>${esc(x.patient_name)}</td><td>${esc(x.doctor_name)}</td><td>${showDay(x.scheduled_at)}</td><td>${pill(x.status)}</td></tr>`),['Bệnh nhân','Bác sĩ','Thời gian','Trạng thái']);
- const hero=`<section class="r2-hero">${r2Mark}<span>${esc(new Date().toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',timeZone:'Asia/Ho_Chi_Minh'}))}</span><h1>Tiếp đón</h1>${search}<button class="btn r2-lime" type="button" data-r2-new>+ Người bệnh mới</button></section>`;
+ const hero=`<section class="r2-hero"><span>${esc(new Date().toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',timeZone:'Asia/Ho_Chi_Minh'}))}</span><h1>Tiếp đón</h1>${search}<button class="btn r2-lime" type="button" data-r2-new>+ Người bệnh mới</button></section>`;
  return {html:`<div class="r2-reception"><div class="r2-top" data-queue-list>${hero}<div>${r2Stats([['waiting','Chờ khám',visits.filter(v=>v.status==='waiting').length],['in_progress','Đang khám',visits.filter(v=>v.status==='in_progress').length]])}${card(patients.length?patientTable(patients):q?queueEmpty(q):empty('Chưa có người bệnh'),'Kết quả tìm người bệnh')}</div></div><details class="inline-fold card" id="r2-new-patient" data-queue-list ${q&&!patients.length?'open':''}><summary>Thêm bệnh nhân mới</summary>${newPatient}</details><div class="reception-queue-layout"><aside data-queue-list>${card(queueHtml,`Lượt đang chờ (${waiting.length})`)}</aside><div ${chosen?(sel.receptionDraft?'':`data-queue-detail="${chosen.id}"`):'data-queue-secondary'}>${queueBack}${stepCard(2,'Người bệnh đang chọn',visitSummary+visitForm,'id="visit-step"')}${chosen?card(patientAdministrativeForm(chosen)+allergyEditor(chosen),'Hồ sơ hành chính và dị ứng'):''}</div></div><div id="r2-appointments" data-queue-list>${details('Lịch hẹn',apptForm)}</div></div>`,
  after(){if(chosen)setAllergyState(chosen);if(chosen&&$('patient_id'))$('patient_id').value=String(chosen.id);const ap=document.querySelector('[data-form="appointment"] [name="patient_id"]');if(ap&&chosen)ap.value=String(chosen.id);
  const f=document.querySelector('[data-form=visit]');if(f){const update=()=>{const service=services.find(x=>String(x.id)===f.elements.service_id.value);f.querySelector('button[type=submit]').disabled=!service||!f.elements.doctor_id.value;f.querySelector('[data-r2-fee]').textContent=service?servicePrice(service):'—';f.querySelector('[data-r2-doctor]').textContent=f.elements.doctor_id.selectedOptions[0]?.textContent||'';f.querySelectorAll('[data-r2-service]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r2Service===f.elements.service_id.value))};f.addEventListener('change',update);update();f.querySelectorAll('[data-r2-service]').forEach(b=>b.onclick=()=>{f.elements.service_id.value=b.dataset.r2Service;update()});}
@@ -779,12 +783,19 @@ async function doctorScreen(){
  if(!daily.visits.some(v=>v.id===sel.visit))sel.visit=null;
  const review=(await M5.reviewQueue())+await controlledReviewCard();
  const filter=`<form data-form="doctor-filter" class="fields">${dateField('Ngày tiếp đón (bỏ trống: mọi lượt chờ)','doctor_day',false,daily.day)}${field('Tìm tên không dấu','doctor_query')}<div class="wide"><button class="btn">Tìm người bệnh (F4)</button></div></form>`;
+ // Hàng chờ chỉ trả cờ. Đọc nội dung qua hồ sơ người bệnh đã được cấp quyền.
+ const allergyPatients=new Set(daily.visits.filter(v=>v.allergy_state==='co').map(v=>v.patient_id));
+ const allergyTexts=new Map(await Promise.all([...allergyPatients].map(async id=>{
+  const patient=await api('/patients/'+id).catch(()=>null);
+  return [id,patient?.allergies];
+ })));
  const head=card(filter+r4Queue(daily.visits.map(v=>({
   id:v.id,number:v.daily_number,name:v.patient_name,status:v.queue_status,allergyState:v.allergy_state,
+  allergyText:allergyTexts.get(v.patient_id),
   sub:`${patientAge(v.date_of_birth,v.age_months)} · ${v.sex||''} · ${showDay(v.created_at)}`
  })),'visit',sel.visit,null,sel.doctorQuery),`Danh sách khám · ${open.length} lượt chưa hoàn tất`)+
   details('Lượt đã kết thúc (100 gần nhất)',(visitHistory.length?`<div class="toolbar-actions">${selectField('Mở lượt khác (đã xong)','visit_choose',[['','— Chọn —'],...visitHistory.map(v=>[v.id,`#${v.id} – ${v.patient_name} (${vi(v.status)})`])])}</div>`:empty('Chưa có lượt đã kết thúc.')));
- if(!sel.visit)return {html:`<div class="doctor-layout r3-layout" data-r3-tab="exam"><aside class="doctor-waiting r3-waiting" data-queue-list><section class="r2-hero r3-queue-hero">${r2Mark}<span>${esc(auth.user.name)}</span><h2>Hàng chờ</h2><span>${daily.visits.filter(x=>x.queue_status==='waiting').length} chờ khám · ${daily.visits.filter(x=>x.queue_status==='results_ready').length} có kết quả</span></section>${head}</aside><section class="card" data-queue-secondary>Chọn một lượt khám</section></div><div data-queue-list>${review}</div>`,after(){if($('doctor_query'))$('doctor_query').value=sel.doctorQuery||''}};
+ if(!sel.visit)return {html:`<div class="doctor-layout r3-layout" data-r3-tab="exam"><aside class="doctor-waiting r3-waiting" data-queue-list><section class="r2-hero r3-queue-hero"><span>${esc(auth.user.name)}</span><h2>Hàng chờ</h2><span>${daily.visits.filter(x=>x.queue_status==='waiting').length} chờ khám · ${daily.visits.filter(x=>x.queue_status==='results_ready').length} có kết quả</span></section>${head}</aside><section class="card" data-queue-secondary>Chọn một lượt khám</section></div><div data-queue-list>${review}</div>`,after(){if($('doctor_query'))$('doctor_query').value=sel.doctorQuery||''}};
  const vid=sel.visit;
  if(sel.doctorTabVisit!==vid){sel.doctorTabVisit=vid;sel.doctorTab='exam'}
  const [v,ords,rxs,cls,meds,care]=await Promise.all([api('/visits/'+vid),api('/orders?visit_id='+vid),api('/prescriptions?visit_id='+vid),api('/cls-services'),api('/dispensable-medicines'),api('/visits/'+vid+'/care')]);
@@ -812,13 +823,13 @@ async function doctorScreen(){
  const banner=`<div class="doctor-patient patient-head"><div class="doctor-identity"><b class="doctor-name" title="${esc(v.patient_name)}">${esc(v.patient_name)}</b><span class="doctor-demographics"> · ${esc(patientAge(v.patient_dob,v.age_months))} · ${esc(v.patient_sex)}</span><span class="doctor-secondary"> · ${esc(v.patient_code)} · ${esc(v.patient_phone||'Chưa có điện thoại')}</span></div>${allergy}</div>`;
  const parts=[['exam','Khám',exam+(!done?childDetails(v):'')+details('Điều dưỡng',nursing,true)+card(finish,done?'Hồ sơ đã khóa':'Hoàn tất khám')+(!done?btn('Đóng lượt bỏ dở','close-abandoned',`data-id="${vid}"`):'')+hist+'<section class="r3-exam-documents" hidden><h3>Xuất chứng từ</h3></section>'],
  ['orders','Chỉ định',orders],
- ['rx','Đơn thuốc',`<div class="queue-rx-allergy" role="note">${allergy}</div>`+rxHtml],
+ ['rx','Đơn thuốc',`<div class="allergy-warning notice" role="note"><b>DỊ ỨNG THUỐC:</b> ${esc(v.patient_allergies||'Chưa khai thác')}<br>Cảnh báo để bác sĩ kiểm tra trước khi kê đơn.</div>`+rxHtml],
  ['results','Kết quả cận lâm sàng',(await M5.visit(vid))+card(t(mine.filter(o=>o.result_text).map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.result_text)}</td><td>${pill(o.status)}</td></tr>`),['Dịch vụ','Kết quả / kết luận','Trạng thái']),'Kết quả cận lâm sàng')],
  ['history','Lịch sử khám','<div id="patient-history">Chọn Lịch sử khám để tải các lượt trước trong phạm vi được phân quyền.</div>'],
  ['payment','Thanh toán','<div id="doctor-payment-status">Chọn Thanh toán để xem trạng thái.</div>']];
  const resultPart=parts.splice(3,1)[0];parts.splice(2,0,resultPart);
  const navigation=`<nav class="doctor-tabs" aria-label="Các phần hồ sơ">${parts.map(([id,label])=>btn(label,'doctor-tab',`data-target="${id}"`)).join('')}</nav>`;
- return {html:`<div class="doctor-layout r3-layout" data-r3-tab="${sel.doctorTab||'exam'}"><aside class="doctor-waiting r3-waiting" data-queue-list><section class="r2-hero r3-profile">${r2Mark}<span>#${v.daily_number||vid} · ${esc(vi(v.status))}</span><h1>${esc(v.patient_name)}</h1><p>${esc(patientAge(v.patient_dob,v.age_months))} · ${esc(v.patient_sex)} · ${esc(v.patient_code)}</p><div class="r3-allergy">${queueAllergy(allergyState,v.patient_allergies,true)}</div></section><section class="r2-hero r3-queue-hero r3-queue-mobile">${r2Mark}<span>${esc(auth.user.name)}</span><h2>Hàng chờ</h2><span>${daily.visits.filter(x=>x.queue_status==='waiting').length} chờ khám · ${daily.visits.filter(x=>x.queue_status==='results_ready').length} có kết quả</span></section>${head}${review}</aside><div class="doctor-record" data-queue-detail="${vid}">${queueBack}<div class="doctor-sticky">${banner}${navigation}</div>${patientActions}${parts.map(([id,label,body],index)=>`<section id="doctor-${id}" class="doctor-section r3-section" aria-label="${label}"><h2 class="section-heading"><span class="stepno">${index+1}</span>${esc(label)}</h2>${body}</section>`).join('')}</div></div>`,
+ return {html:`<div class="doctor-layout r3-layout" data-r3-tab="${sel.doctorTab||'exam'}"><aside class="doctor-waiting r3-waiting" data-queue-list><section class="r2-hero r3-profile"><span>#${v.daily_number||vid} · ${esc(vi(v.status))}</span><h1>${esc(v.patient_name)}</h1><p>${esc(patientAge(v.patient_dob,v.age_months))} · ${esc(v.patient_sex)} · ${esc(v.patient_code)}</p><div class="r3-allergy">${queueAllergy(allergyState,v.patient_allergies,true)}</div></section><section class="r2-hero r3-queue-hero r3-queue-mobile"><span>${esc(auth.user.name)}</span><h2>Hàng chờ</h2><span>${daily.visits.filter(x=>x.queue_status==='waiting').length} chờ khám · ${daily.visits.filter(x=>x.queue_status==='results_ready').length} có kết quả</span></section>${head}${review}</aside><div class="doctor-record" data-queue-detail="${vid}">${queueBack}<div class="doctor-sticky">${banner}${navigation}</div>${patientActions}${parts.map(([id,label,body],index)=>`<section id="doctor-${id}" class="doctor-section r3-section" aria-label="${label}"><h2 class="section-heading"><span class="stepno">${index+1}</span>${esc(label)}</h2>${body}</section>`).join('')}</div></div>`,
   after(){setClinicalForm(v);placeDoctorExports();const target=sel.doctorTab||'exam';lastDoctorTab={visit:vid,target,at:performance.now()};document.querySelectorAll('.doctor-tabs button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.target===target)));if(target!=='exam'){const section=document.getElementById('doctor-'+target);section.style.scrollMarginTop=stickyOffset()+'px';section.scrollIntoView({block:'start'})}if($('doctor_query'))$('doctor_query').value=sel.doctorQuery||'';if(done)document.querySelectorAll('[data-form="clinical"] input,[data-form="clinical"] textarea,[data-form="clinical"] button.btn').forEach(e=>e.disabled=true)}}}
 
 
@@ -832,13 +843,13 @@ async function labScreen(){
  const items=editable.map(x=>{
   return {id:x.id,name:x.patient_name,sub:x.name+' · chỉ định #'+x.id,status:x.status};
  });
- return {html:`<div class="r4-layout r4-lab"><aside data-queue-list><div class="r2-hero r4-blue r5-lab-hero">${r2Mark}<h1>Xét nghiệm</h1><p>${todo.length} chỉ định đang làm · ${sent.length} chờ duyệt</p></div><div class="r4-tabs"><span>Đang làm ${todo.length}</span><span>Chờ duyệt ${sent.length}</span></div>${r4Queue(items,'order',sel.order)}</aside><section class="card r4-editor" ${o?`data-queue-detail="${o.id}"`:'data-queue-secondary'}>${queueBack}${form}</section></div>`,
+ return {html:`<div class="r4-layout r4-lab"><aside data-queue-list><div class="r2-hero r4-blue r5-lab-hero"><h1>Xét nghiệm</h1><p>${todo.length} chỉ định đang làm · ${sent.length} chờ duyệt</p></div><div class="r4-tabs"><span>Đang làm ${todo.length}</span><span>Chờ duyệt ${sent.length}</span></div>${r4Queue(items,'order',sel.order)}</aside><section class="card r4-editor" ${o?`data-queue-detail="${o.id}"`:'data-queue-secondary'}>${queueBack}${form}</section></div>`,
   after(){if(o&&$('result_text'))$('result_text').value=o.result_text||''}}}
 
 
 // ---------- Điều dưỡng: lượt được giao → sinh hiệu, y lệnh ----------
 function r5Hero(title,description,extra='') {
- return `<section class="r2-hero r5-hero">${r2Mark}<span class="r5-hero-date">${esc(new Date().toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',timeZone:'Asia/Ho_Chi_Minh'}))}</span><span class="r5-hero-staff">${esc(auth.user.name)}</span><h1>${esc(title)}</h1><p>${esc(description)}</p>${extra}</section>`;
+ return `<section class="r2-hero r5-hero"><span class="r5-hero-date">${esc(new Date().toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',timeZone:'Asia/Ho_Chi_Minh'}))}</span><span class="r5-hero-staff">${esc(auth.user.name)}</span><h1>${esc(title)}</h1><p>${esc(description)}</p>${extra}</section>`;
 }
 function r5SearchText(value) {
  return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();
@@ -997,6 +1008,7 @@ async function stockDownload(path,filename) {
 }
 
 // ---------- Nhà thuốc: đơn chờ cấp → cấp → in ----------
+// Chờ allergy_state từ máy chủ (S-2)
 function pharmacyAllergies(value) {
  const text=String(value||'').trim();
  return text==='Không dị ứng'?'':text;
@@ -1121,7 +1133,7 @@ async function cashierScreen(){
  const advance=ui.advance_payment&&!unpriced&&OPEN({status:state.clinical_status})?details('Nhận tiền ứng trước',`<form data-form="advance" class="fields">${hidden('visit_id',vid)}${field('Số tiền ứng trước','amount','number','',true)}${selectField('Hình thức','method',[['cash','Tiền mặt'],['transfer','Chuyển khoản']])}<div class="wide"><button class="btn">Nhận ứng trước</button></div></form>`):'';
  const receipts=t(mine.map(x=>`<tr><td>#${x.id}</td><td>${money(x.amount)}<div class="muted">${PAYMENT_KIND[x.kind]||''} · ${showDay(x.created_at)}</div></td><td>${esc(vi(x.method))}</td><td>${receiptButton(x)}</td></tr>`),['Mã thu','Số tiền','Hình thức','']);
  const adjust=card(`<form data-form="adjustment" class="fields" data-patient="${esc(d.patient_name)}" data-visit="${vid}">${hidden('visit_id',vid)}<div class="wide adjust-for">Cho bệnh nhân <b>${esc(d.patient_name)}</b> · lượt <b>#${vid}</b></div>${selectField('Loại đề nghị','kind',[['discount','Giảm phí'],['refund','Hoàn phần trả thừa']])}${field('Số tiền (VNĐ)','amount','number','',true)}${selectField('Phiếu thu cần hoàn (chỉ khi hoàn tiền)','payment_id',[['','Không áp dụng'],...mine.map(x=>[x.id,`#${x.id}: ${money(x.amount)}`])])}${field('Lý do','reason','text','Tối thiểu 5 ký tự',true)}<div class="approve-box hidden wide" data-adjust-confirm></div><div class="wide"><button class="btn">Xem lại đề nghị</button></div></form>`,'Đề nghị giảm phí / hoàn tiền cho lượt này');
- return {html:`<div class="r4-layout r4-cash">${head}<div><div class="r4-cash-record" data-queue-detail="${vid}">${queueBack}<section class="r2-hero r4-cash-hero">${r2Mark}<span class="r4-name" title="${esc(d.patient_name)}">${esc(d.patient_name)} · Số ${vid} · Mã NB ${esc(d.patient_code)}</span><span>Cần thu${unpriced?' (chưa đủ giá)':''}</span><h1>${unpriced?'CHƯA CÓ GIÁ':money(due)}</h1><div>${pill(state.clinical_status)}</div></section>`+stepCard(1,'Bảng kê',bill)+(financiallyClosed?'':stepCard(2,'Thu tiền',pay)+advance)+stepCard(3,'In phiếu thu',receipts)+S2ESettlement.actions(vid,state,d.patient_name)+(financiallyClosed?'':adjust)+'</div><div data-queue-list>'+histories+'</div></div></div>',
+ return {html:`<div class="r4-layout r4-cash">${head}<div><div class="r4-cash-record" data-queue-detail="${vid}">${queueBack}<section class="r2-hero r4-cash-hero"><span class="r4-name" title="${esc(d.patient_name)}">${esc(d.patient_name)} · Số ${vid} · Mã NB ${esc(d.patient_code)}</span><span>Cần thu${unpriced?' (chưa đủ giá)':''}</span><h1>${unpriced?'CHƯA CÓ GIÁ':money(due)}</h1><div>${pill(state.clinical_status)}</div></section>`+stepCard(1,'Bảng kê',bill)+(financiallyClosed?'':stepCard(2,'Thu tiền',pay)+advance)+stepCard(3,'In phiếu thu',receipts)+S2ESettlement.actions(vid,state,d.patient_name)+(financiallyClosed?'':adjust)+'</div><div data-queue-list>'+histories+'</div></div></div>',
   after(){
    const form=document.querySelector('[data-form=payment]');if(!form)return;
    form.querySelector('[name=amount]').value=unpriced?'':due;
