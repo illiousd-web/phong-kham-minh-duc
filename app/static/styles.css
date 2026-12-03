@@ -1227,3 +1227,177 @@ button[data-saving] .ui6-saving-text {
 @media print {
   #ui6-connection,#ui6-dialog,.ui6-session,.ui6-draft,.ui6-error,.ui6-keys { display:none !important; }
 }
+
+/* Hàng chờ người bệnh */
+.person-queue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-2);
+  padding: 5px;
+}
+
+.person-queue .queue-person {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--s-3);
+  row-gap: var(--s-1);
+  min-height: 44px;
+  margin: 0;
+  border: 2px solid var(--line);
+  padding: 10px var(--s-3);
+}
+
+.person-queue .queue-person[hidden] {
+  display: none;
+}
+
+.person-queue .queue-person:hover {
+  border-color: var(--primary);
+}
+
+.person-queue .queue-person.current {
+  border-color: var(--ink);
+}
+
+.person-queue .queue-person .queue-ticket {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 2px;
+  font-size: 15px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.person-queue .queue-person .r4-person-text {
+  min-width: 0;
+  gap: var(--s-1);
+}
+
+.person-queue .queue-person .waiting-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 2.5em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-overflow: ellipsis;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.person-queue .queue-person .queue-sub {
+  font-size: 13px;
+}
+
+.person-queue .queue-person > strong {
+  grid-column: 2;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.person-queue .queue-person .queue-chips {
+  display: flex;
+  gap: var(--s-1);
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow: visible;
+}
+
+.queue-chip {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--s-1);
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-12);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.queue-chip svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.queue-chip-warn { background: var(--warn-soft); color: var(--warn); }
+.queue-chip-working { background: var(--ink); color: var(--card); border-color: var(--ink); }
+.queue-chip-info { background: var(--info-soft); color: var(--info-ink); }
+.queue-chip-done { background: var(--primary-soft); color: var(--primary-dark); }
+.queue-chip-neutral { background: var(--neutral-soft); color: var(--neutral-ink); }
+.queue-chip-danger { background: var(--error-soft); color: var(--error); white-space: pre-wrap; }
+
+.queue-allergy-none {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.queue-allergy-detail .queue-chip {
+  display: flex;
+}
+
+.queue-rx-allergy {
+  margin-bottom: var(--s-3);
+}
+
+.reception-queue-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+  gap: var(--s-4);
+}
+
+.queue-row-actions {
+  flex-wrap: wrap;
+  margin: var(--s-2) 0 var(--s-3);
+}
+
+.queue-back {
+  display: none;
+  min-height: 44px;
+  margin-bottom: var(--s-3);
+}
+
+.r4-state-loading [role=status]:empty {
+  margin: 0;
+}
+
+@media screen and (max-width: 480px) {
+  .reception-queue-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body[data-queue-open] #navigation,
+  body[data-queue-open] #workspace [data-queue-list],
+  body[data-queue-open] #workspace > .ui6-keys,
+  body:not([data-queue-open]) #workspace [data-queue-detail],
+  #workspace [data-queue-secondary] {
+    display: none;
+  }
+
+  body[data-queue-open] #workspace [data-queue-detail]:not([hidden]) .queue-back {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  body[data-queue-open] .r3-exam-dock,
+  body[data-queue-open] .r3-rx-dock,
+  body[data-queue-open] .r2-reception .r2-dock {
+    bottom: var(--s-2);
+  }
+
+}
+
+.person-queue .queue-person .queue-card-note {
+  white-space: normal;
+}
