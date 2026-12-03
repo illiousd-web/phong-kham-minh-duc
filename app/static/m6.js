@@ -1,11 +1,90 @@
 'use strict';
+/* global connectedFetch, readConnected, openSharedDialog, runSaving, showSaveError, savingButton, stockDownload */
 const M6={
  fields:[['Tên thuốc','name'],['Hoạt chất','ingredient'],['Tên thương mại','brand_name'],['Hàm lượng','strength'],['Đơn vị','unit'],['Số lượng','quantity'],['Liều mỗi lần','dose'],['Đơn vị liều (để trống dùng đơn vị thuốc)','dose_unit'],['Số lần/ngày','frequency'],['Đường dùng','route'],['Thời điểm dùng','timing'],['Số ngày dùng','days'],['Ghi chú','notes'],['Lý do vẫn kê khi đã biết dị ứng','allergy_reason'],['Lý do số lượng khác cách dùng','quantity_reason'],['Lý do xác nhận tên gần chất kiểm soát','controlled_reason']],
  statuses:{draft:'Nháp',locked:'Đã khóa',cancelled:'Đã hủy'},
  selected:null,edit:null,filter:'locked',offset:0,listUser:null,drugOffset:0,drugQuery:'',
  input(label,key,value=''){return `<label class="field m6-field m6-field-${key}">${esc(label)}<input name="${key}" value="${esc(value)}" autocomplete="off" ${key==='name'?'required':''}><span class="m6-suggestions"></span><span class="m6-error" role="alert"></span></label>`},
  row(item={}){return `<fieldset class="m6-row fields${item.allergy_message?' m6-allergy':''}"><legend class="r3-drug-number">Dòng thuốc</legend>${item.controlled_warning?`<p class="notice wide">${esc(item.controlled_warning)}</p>`:''}${item.controlled_label?`<p class="notice wide">${esc(item.controlled_label)}</p>`:''}${item.quantity_warning?`<p class="notice wide">${esc(item.quantity_warning)}</p>`:''}${item.allergy_message?`<p class="m6-errors wide" role="alert">${esc(item.allergy_message)}</p>`:''}${['name','strength','ingredient','brand_name','unit','route'].map(key=>{const [label]=this.fields.find(([,k])=>k===key);return this.input(label,key,item[key]||'')}).join('')+`<div class="m6-dose-grid wide">${['dose','frequency','days','quantity'].map(key=>{const [label]=this.fields.find(([,k])=>k===key);return this.input(label,key,item[key]||'')}).join('')}</div>`+this.fields.filter(([,k])=>!['name','strength','ingredient','brand_name','unit','route','dose','frequency','days','quantity'].includes(k)).map(([l,k])=>this.input(l,k,item[k]||'')).join('')}<label class="check wide"><input type="checkbox" name="allergy_acknowledged" ${item.allergy_acknowledged?'checked':''}> Đã biết dị ứng, vẫn kê</label><label class="check wide"><input type="checkbox" name="quantity_acknowledged" ${item.quantity_acknowledged?'checked':''}> Số lượng khác cách dùng</label><label class="check wide"><input type="checkbox" name="controlled_acknowledged" ${item.controlled_acknowledged?'checked':''}> Đã rà soát tên gần chất kiểm soát</label><button type="button" data-m6="remove">Xóa dòng</button></fieldset>`},
- async request(path,options={}){const response=await fetch('/api'+path,{...options,headers:{...authHeader(),...(options.body instanceof FormData?{}:{'Content-Type':'application/json'})},body:options.body?(options.body instanceof FormData?options.body:JSON.stringify(options.body)):undefined});const body=await response.json();if(!response.ok){const error=new Error(typeof body.detail==='string'?body.detail:body.detail?.message||'Không lưu được');error.errors=body.detail?.errors||[];throw error}return body},
+ async request(path,options={}){
+  const file=options.body instanceof FormData;
+  const response=await connectedFetch('/api'+path,{
+   ...options,headers:{...authHeader(),...(file?{}:{'Content-Type':'application/json'})},
+   body:options.body?(file?options.body:JSON.stringify(options.body)):undefined
+  });
+  const body=await readConnected(response,options.method||'GET');
+  if(!response.ok){
+   const error=new Error(typeof body.detail==='string'?body.detail:body.detail?.message||'Không lưu được');
+   error.errors=body.detail?.errors||[];
+   throw error;
+  }
+  return body;
+ },
+ async replace(id){
+  const rx=await api('/clinical-prescriptions/'+id);
+  const body={
+   visit_id:rx.visit_id,replaces_id:rx.locked_at?id:null,
+   items:rx.items.map(x=>Object.fromEntries(this.fields.map(([,k])=>[k,k==='allergy_reason'?'':x[k]||'']))),
+   lifestyle_advice:rx.lifestyle_advice,follow_up_advice:rx.follow_up_advice,purchase_advice:rx.purchase_advice
+  };
+  const result=await this.request('/clinical-prescriptions',{method:'POST',body});
+  this.selected=result.id;
+  await render();
+  notify('Đã tạo đơn nháp',false,6000);
+ },
+ async download(id,format,printWindow){
+  try{
+   const path='/api/clinical-prescriptions/'+id+(format==='json'?'/json':'/form?fmt='+format);
+   const response=await connectedFetch(path,{headers:authHeader()});
+   if(!response.ok){
+    const body=await readConnected(response,'GET','json',null);
+    throw new Error(typeof body?.detail==='string'?body.detail:'Không xuất được đơn');
+   }
+   const url=URL.createObjectURL(await readConnected(response,'GET','blob'));
+   if(printWindow)printWindow.location.href=url;
+   else{
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='Don_thuoc_'+id+'.'+format;
+    link.click();
+   }
+   setTimeout(()=>URL.revokeObjectURL(url),printWindow?60000:1000);
+  }catch(error){
+   printWindow?.close();
+   throw error;
+  }
+ },
+ async lock(button,id,version){
+  const form=button.closest('form');
+  if(form?.dataset.dirty==='1')throw new Error('Lưu nháp các thay đổi trước khi khóa');
+  const print=button.dataset.print==='true';
+  let printWindow=null;
+  const accepted=await openSharedDialog({
+   title:'Khóa đơn thuốc #'+id+'?',message:'Sau khi khóa, muốn thay đổi cần lập đơn thay thế.',
+   confirmLabel:print?'Khóa đơn và in':'Khóa đơn',trigger:button,
+   run:async()=>{
+    if(print)printWindow=window.open('','_blank');
+    try{await this.request('/clinical-prescriptions/'+id+'/lock',{method:'POST',body:{version}});}
+    catch(error){
+     printWindow?.close();
+     printWindow=null;
+     this.showErrors(error);
+     throw error;
+    }
+   }
+  });
+  if(!accepted)return;
+  await render();
+  notify('Đã khóa đơn thuốc',false,6000);
+  if(print){
+   try{await this.download(id,'pdf',printWindow);}
+   catch(error){
+    const anchor=document.querySelector(`[data-m6-download="${id}"][data-fmt="pdf"]`);
+    if(anchor)showSaveError(anchor,error,()=>anchor.click());
+    notify(error.message,true);
+   }
+  }
+ },
  async visit(vid,done){const list=await api('/clinical-prescriptions?visit_id='+vid+'&limit=100');let selected=list.items.find(x=>x.id===this.selected)||list.items[0];let rx=selected?await api('/clinical-prescriptions/'+selected.id):null;this.edit=rx;
  const ingredientCounts=new Map();for(const item of rx?.items||[])for(const name of (item.ingredient||'').split('+').map(x=>x.trim()).filter(Boolean)){const key=name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().trim();ingredientCounts.set(key,{name,count:(ingredientCounts.get(key)?.count||0)+1})}
  const duplicates=[...ingredientCounts.values()].filter(x=>x.count>1).map(x=>x.name);
@@ -24,30 +103,74 @@ const M6={
 SCREENS['m6-list']=()=>M6.list();SCREENS['m6-admin']=()=>M6.admin();
 for(const role of ['doctor','reception','pharmacy'])menus[role].push(['m6-list','Đơn thuốc']);menus.admin.push(['m6-admin','Thuốc chưa rà soát']);
 // Capture our events before the existing financial/stock workflow handlers.
-document.addEventListener('submit',async event=>{const form=event.target.closest('[data-m6-form]');if(!form)return;event.preventDefault();event.stopImmediatePropagation();if(form.dataset.busy)return;form.dataset.busy='1';const buttons=[...form.querySelectorAll('button')];buttons.forEach(x=>x.disabled=true);try{const f=new FormData(form),kind=form.dataset.m6Form;let result;
+document.addEventListener('submit',async event=>{const form=event.target.closest('[data-m6-form]');if(!form)return;event.preventDefault();event.stopImmediatePropagation();if(form.dataset.busy)return;form.dataset.busy='1';const trigger=event.submitter||form.querySelector('button:not([type]),button[type=submit]');
+ const enabled=[...form.querySelectorAll('button:not(:disabled)')].filter(button=>button!==trigger);
+ enabled.forEach(button=>button.disabled=true);
+ const release=savingButton(trigger,'Đang lưu…');
+ const previousError=form.nextElementSibling;
+ if(previousError?.matches('.ui6-error'))previousError.remove();
+ try{const f=new FormData(form),kind=form.dataset.m6Form;let result;
  if(kind==='search'){M6.drugQuery=f.get('q')||'';M6.drugOffset=0;await render();return}
  if(kind==='rx'){const items=[...form.querySelectorAll('.m6-row')].map(row=>Object.fromEntries(M6.fields.map(([,k])=>[k,row.querySelector(`[name="${k}"]`).value.trim()]).concat(['allergy_acknowledged','quantity_acknowledged','controlled_acknowledged'].map(k=>[k,row.querySelector('[name='+k+']').checked]))));const body={visit_id:Number(form.dataset.visit),version:Number(form.dataset.version),replaces_id:Number(form.dataset.replaces)||null,items};for(const k of ['lifestyle_advice','follow_up_advice','purchase_advice'])body[k]=f.get(k)||'';const id=form.dataset.id;result=await M6.request('/clinical-prescriptions'+(id?'/'+id:''),{method:id?'PUT':'POST',body});M6.selected=result.id;await render();if(result.allergy_warnings?.length)M6.showErrors({message:'Cảnh báo dị ứng thuốc',errors:result.allergy_warnings});else notify('Đã lưu nháp đơn thuốc. '+(result.warnings||[]).join(' '));return}
  if(kind==='settings')result=await M6.request('/prescription-settings',{method:'PUT',body:Object.fromEntries(f)});
  if(kind==='drug'){const body=Object.fromEntries(f);body.toxic=f.has('toxic');body.national_code=body.national_code||null;result=await M6.request('/drugs/'+form.dataset.id,{method:'PUT',body});}
  if(kind==='import'){const fd=new FormData();fd.append('file',f.get('file'));fd.append('preview',f.has('commit')?'false':'true');result=await M6.request('/drugs/import',{method:'POST',body:fd});form.querySelector('.m6-preview').innerHTML=result.rows?`<p>Xem ${Math.min(50,result.rows.length)} dòng đầu / ${result.rows.length} dòng hợp lệ. Kiểm toàn bộ tệp trước khi nạp.</p>`+t(result.rows.slice(0,50).map(x=>`<tr><td>${x.row}</td><td>${esc(x.drug.name)}</td><td>${esc(x.drug.ingredient)}</td><td>${esc(x.drug.strength)}</td></tr>`),['Dòng','Tên thuốc','Hoạt chất','Hàm lượng']):`Đã thêm ${result.added||0}, cập nhật ${result.updated||0}, bỏ qua ${result.skipped||0} mục`;notify(f.has('commit')?'Đã nạp danh mục thuốc':'Đã xem trước; kiểm lại từng dòng trước khi nạp');return}
  await render();notify('Đã lưu thông tin');
- }catch(error){M6.showErrors(error)}finally{delete form.dataset.busy;buttons.forEach(x=>x.disabled=false)}},true);
-document.addEventListener('click',async event=>{const button=event.target.closest('[data-m6],[data-m6-download]');if(!button)return;event.preventDefault();event.stopImmediatePropagation();let printWindow=null;try{if(button.dataset.m6Download){if(button.dataset.r3Print==='true')printWindow=window.open('','_blank');const fmt=button.dataset.fmt;const path='/clinical-prescriptions/'+button.dataset.m6Download+(fmt==='json'?'/json':'/form?fmt='+fmt);const response=await fetch('/api'+path,{headers:authHeader()});if(!response.ok){const e=await response.json();throw Error(typeof e.detail==='string'?e.detail:'Không xuất được đơn')}const url=URL.createObjectURL(await response.blob());if(printWindow){printWindow.location.href=url;printWindow=null;setTimeout(()=>URL.revokeObjectURL(url),60000)}else{const link=document.createElement('a');link.href=url;link.download='Don_thuoc_'+button.dataset.m6Download+'.'+fmt;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}return}
+ }catch(error){
+  if(error.network&&form.isConnected)showSaveError(trigger||form,error,()=>form.requestSubmit(trigger||undefined));
+  M6.showErrors(error);
+ }finally{
+  delete form.dataset.busy;
+  release();
+  enabled.forEach(button=>button.disabled=false);
+ }},true);
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-m6],[data-m6-download]');
+ if(!button)return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ if(button.disabled)return;
  const action=button.dataset.m6,id=Number(button.dataset.id),version=Number(button.dataset.version);
- if(action==='template'){const response=await fetch('/api/drugs/template',{headers:authHeader()});if(!response.ok)throw Error('Không tải được tệp mẫu');const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='DANH_MUC_THUOC_GIA_LAP.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return}
+ const previousError=button.nextElementSibling;
+ if(previousError?.matches('.ui6-error'))previousError.remove();
+ try{
+ if(button.dataset.m6Download){
+  const printWindow=button.dataset.r3Print==='true'?window.open('','_blank'):null;
+  await M6.download(button.dataset.m6Download,button.dataset.fmt,printWindow);
+  return;
+ }
+ if(action==='template'){
+  await stockDownload('/drugs/template','DANH_MUC_THUOC_GIA_LAP.xlsx');
+  return;
+ }
  if(action==='add'){button.closest('form').querySelector('.m6-rows').insertAdjacentHTML('beforeend',M6.row());return}
  if(action==='remove'){const row=button.closest('.m6-row');if(row.parentElement.children.length>1)row.remove();return}
  if(action==='view'){const rx=await api('/clinical-prescriptions/'+id);const panel=document.createElement('dialog');panel.innerHTML=`<button type="button" data-m6="close-dialog">Đóng</button><h2>Nội dung đơn #${id}</h2>`+M6.itemTable(rx);document.body.append(panel);panel.showModal();return}
  if(action==='close-dialog'){button.closest('dialog').close();button.closest('dialog').remove();return}
  if(action==='select'){M6.selected=id;await render();return}
- if(action==='replace'){const rx=await api('/clinical-prescriptions/'+id);const body={visit_id:rx.visit_id,replaces_id:rx.locked_at?id:null,items:rx.items.map(x=>Object.fromEntries(M6.fields.map(([,k])=>[k,k==='allergy_reason'?'':x[k]||'']))),lifestyle_advice:rx.lifestyle_advice,follow_up_advice:rx.follow_up_advice,purchase_advice:rx.purchase_advice};const result=await M6.request('/clinical-prescriptions',{method:'POST',body});M6.selected=result.id;}
- if(action==='lock'){const form=document.querySelector('[data-m6-form="rx"]');if(form?.dataset.dirty==='1')throw Error('Lưu nháp các thay đổi trước khi khóa');if(button.dataset.print==='true')printWindow=window.open('','_blank');await M6.request('/clinical-prescriptions/'+id+'/lock',{method:'POST',body:{version}});if(button.dataset.print==='true'){await render();const response=await fetch('/api/clinical-prescriptions/'+id+'/form?fmt=pdf',{headers:authHeader()});if(!response.ok)throw Error('Đơn đã khóa nhưng chưa mở được bản in');const url=URL.createObjectURL(await response.blob());if(printWindow){printWindow.location.href=url;printWindow=null}else{const link=document.createElement('a');link.href=url;link.download='Don_thuoc_'+id+'.pdf';link.click()}setTimeout(()=>URL.revokeObjectURL(url),60000);return}}
- if(action==='cancel'){const reason=prompt('Lý do hủy đơn (ít nhất 8 ký tự)');if(!reason)return;await M6.request('/clinical-prescriptions/'+id+'/cancel',{method:'POST',body:{version,reason}});}
+ if(action==='replace'){
+  await runSaving(button,button,()=>M6.replace(id),()=>button.click());
+  return;
+ }
+ if(action==='lock'){await M6.lock(button,id,version);return;}
+ if(action==='cancel'){
+  if(!await openSharedDialog({
+   title:'Hủy đơn thuốc #'+id+'?',message:'Đơn sẽ chuyển sang trạng thái Đã hủy.',
+   confirmLabel:'Hủy đơn',reasonLength:8,trigger:button,
+   run:reason=>M6.request('/clinical-prescriptions/'+id+'/cancel',{method:'POST',body:{version,reason}})
+  }))return;
+  await render();
+  notify('Đã hủy đơn thuốc',false,6000);
+  return;
+ }
  if(action==='merge'){const keep=Number(document.querySelector(`[name="merge_target_${id}"]`).value);await M6.request('/drugs/'+id+'/merge',{method:'POST',body:{keep_id:keep}});}
  if(action==='drugs-prev')M6.drugOffset=Math.max(0,M6.drugOffset-100);if(action==='drugs-next')M6.drugOffset+=100;
  if(action==='prev')M6.offset=Math.max(0,M6.offset-30);if(action==='next')M6.offset+=30;
  await render();notify('Đã cập nhật đơn thuốc / danh mục');
- }catch(error){if(printWindow)printWindow.close();M6.showErrors(error)}},true);
+ }catch(error){
+  if(error.network&&button.isConnected)showSaveError(button,error,()=>button.click());
+  M6.showErrors(error);
+ }},true);
 let m6Timer;const m6Sequence=new WeakMap();
 document.addEventListener('input',event=>{let input=event.target;if(input.matches('[data-r3-drug-search]')){m6Suggest(input,false,item=>m6AddFromSearch(input,item));return}const row=input.closest('.m6-row');const form=input.closest('[data-m6-form="rx"]');if(form)form.dataset.dirty='1';if(!row)return;
  if(['name','ingredient','brand_name'].includes(input.name)){row.querySelector('[name=allergy_acknowledged]').checked=false;row.querySelector('[name=allergy_reason]').value='';}

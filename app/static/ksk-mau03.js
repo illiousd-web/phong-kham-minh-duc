@@ -1,5 +1,5 @@
 'use strict';
-/* global $, LABEL, SCREENS, active:writable, api, auth, card, esc, notify, render, role, showDay, stickyOffset, stockDownload */
+/* global $, LABEL, SCREENS, active:writable, api, auth, card, esc, notify, render, role, showDay, stickyOffset, stockDownload, confirmDiscardChanges */
 {
  const prefix='/ksk/mau-03';
  const progressLabels={total:'Số người',records:'Có hồ sơ',physical:'Có I',clinical:'Có II',ancillary:'Có III',conclusion:'Có IV',signed:'Đã ký kết luận'};
@@ -191,7 +191,7 @@
  }
 
  function confirmDiscard(root,except){
-  return !dirty(root,except)||window.confirm('Còn ô chưa lưu. Tiếp tục và bỏ các thay đổi chưa lưu?');
+  return !dirty(root,except)||confirmDiscardChanges();
  }
 
  function modal(root,action,key,label){
@@ -209,7 +209,7 @@
   const old=state.record;
   const fields=Object.fromEntries(values);
   const switches=key==='admin'&&(fields.sex!==old.fields.admin.sex||fields.reason!==old.fields.admin.reason);
-  if(switches&&!confirmDiscard(root,form))return;
+  if(switches&&!await confirmDiscard(root,form))return;
   state.record=await api(`${recordPath()}/sections/${key}`,{method:'PUT',body:{revision:old.revision,fields}});
   delete form.dataset.mau03Dirty;
   if(switches){
@@ -234,7 +234,7 @@
  async function submit(root,form){
   const values=new FormData(form), kind=form.dataset.mau03Form;
   if(kind==='scan'){
-   if(!confirmDiscard(root))return;
+   if(!await confirmDiscard(root))return;
    state.record=await api(path()+'/open',{method:'POST',body:{code:values.get('code')}});
    form.reset();
    paint(root,state.record.editable.admin?'#mau03-admin-name':'.mau03-identity button');
@@ -306,9 +306,9 @@
    busy=true;
    try{await work();}catch(error){notify(error.message,true);}finally{busy=false;}
   }
-  root.addEventListener('change',e=>{
+  root.addEventListener('change',async e=>{
    if(e.target.id!=='mau03-group')return;
-   if(!confirmDiscard(root)){
+   if(!await confirmDiscard(root)){
     e.target.value=state.group??'';
     return;
    }
@@ -372,12 +372,12 @@
    <button class="btn">Lưu ký hiệu GKSK</button></form>`,'Mẫu 03');
  };
 
- document.addEventListener('click',e=>{
+ document.addEventListener('click',async e=>{
   const go=e.target.closest('[data-mau03-group]');
   const back=e.target.closest('[data-mau03="back"]');
   if(!go&&!back)return;
   const root=$('mau03-entry');
-  if(root&&!confirmDiscard(root))return;
+  if(root&&!await confirmDiscard(root))return;
   if(state.user!==auth){
    Object.assign(state,{user:auth,group:null,groupData:null,record:null});
   }

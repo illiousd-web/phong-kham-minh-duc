@@ -89,7 +89,8 @@ def test_v050_all_workflows_https_browser(clients,visit):
                 assert 'Mạch 78 l/p' in vitals and 'HA 120/80 mmHg' in vitals,vitals
                 n.locator('[data-form="care-note"] [name="content"]').fill('Ghi nhận chăm sóc giả lập: người bệnh ổn định')
                 submit(n,'care-note','Đã lưu ghi nhận chăm sóc')
-                send(n,n.locator('[data-action="execute-task"]').first,'Đã ghi nhận thực hiện')
+                send(n,n.locator('[data-action="execute-task"]').first,'Đã ghi nhận thực hiện',
+                     dialog_text='Đã thực hiện y lệnh giả lập, theo dõi ổn định')
                 expect(n.locator('#workspace')).to_contain_text('Đã thực hiện y lệnh giả lập, theo dõi ổn định');n.screenshot(path=str(evidence/'C-dieu-duong.png'),full_page=True)
                 # Ứng trước mặc định TẮT: không hiện trên màn hình thu ngân cho tới khi quản trị bật.
                 cash=go(pages['cashier'],'cashier');pick(cash,'cash',visit)

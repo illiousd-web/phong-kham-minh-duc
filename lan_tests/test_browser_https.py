@@ -780,3 +780,300 @@ def test_ui_0b_search_border_feedback_and_pill_spacing():
         for group in ('.r2-service-pills', '.r2-price-tabs'):
             assert page.locator(group).evaluate('el => parseFloat(getComputedStyle(el).columnGap)') >= 8
         browser.close()
+
+
+@pytest.fixture
+def ui6_page(https_server):
+    origin, certdir = https_server
+    cert = x509.load_pem_x509_certificate((certdir / 'server.crt').read_bytes())
+    key = cert.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    pin = base64.b64encode(hashlib.sha256(key).digest()).decode()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=os.getenv('CHROMIUM_PATH', '/usr/bin/chromium'),
+            headless=True,
+            args=['--no-sandbox', '--disable-dev-shm-usage', '--ignore-certificate-errors-spki-list=' + pin],
+        )
+        major = os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR')
+        if major:
+            assert browser.version.split('.')[0] == major
+        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+
+        def login(role):
+            page.goto(origin)
+            page.locator('[name=username]').fill('test_' + role)
+            page.locator('[name=password]').fill(PASSWORDS[role])
+            page.locator('[name=password]').press('Enter')
+            expect(page.locator('#workspace')).to_have_attribute('data-page', role)
+            settle(page)
+            return page
+
+        yield login
+        assert not errors, errors
+        browser.close()
+
+
+def test_ui6_save_duplicate_error_and_offline(ui6_page):
+    page = ui6_page('reception')
+    page.locator('summary').filter(has_text='Thêm bệnh nhân mới').click()
+    form = page.locator('[data-form=patient]')
+    name = form.locator('[name=full_name]')
+    name.fill('Người bệnh giả lập UI-6')
+    form.locator('[name=date_of_birth]').fill('01/01/1991')
+    form.locator('[name=sex]').select_option('Nữ')
+    form.locator('[name=phone]').fill('0900000610')
+    button = form.locator('button.btn').last
+    pending = []
+    page.route('**/api/patients', lambda route: pending.append(route) if route.request.method == 'POST' else route.continue_())
+
+    with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/api/patients')):
+        name.press('Enter')
+    expect(button).to_be_disabled()
+    expect(button).to_contain_text('Đang lưu…')
+    name.press('Enter')
+    form.evaluate('(form) => form.requestSubmit()')
+    assert len(pending) == 1
+    pending[0].fulfill(status=500, json={'detail': 'Lỗi lưu giả lập'})
+    expect(form.locator('xpath=following-sibling::*[1]')).to_contain_text('Không lưu được. Lỗi lưu giả lập')
+    expect(name).to_have_value('Người bệnh giả lập UI-6')
+    expect(button).to_be_enabled()
+
+    page.context.set_offline(True)
+    button.click()
+    expect(page.locator('#ui6-connection')).to_contain_text('Mất kết nối máy chủ')
+    expect(name).to_have_value('Người bệnh giả lập UI-6')
+    assert len(pending) == 1
+    page.context.set_offline(False)
+    page.locator('#ui6-connection button').click()
+    expect(page.locator('#ui6-connection')).to_contain_text('Đã kết nối lại')
+    page.unroute('**/api/patients')
+    with page.expect_response(lambda response: response.url.endswith('/api/patients') and response.request.method == 'POST') as saved:
+        page.get_by_role('button', name='Thử lại', exact=True).click()
+    assert saved.value.status == 201
+    settle(page)
+    expect(page.locator('#toast')).to_contain_text('Đã lưu bệnh nhân')
+    with db() as connection:
+        count = connection.execute(
+            'SELECT COUNT(*) FROM patients WHERE full_name=?', ('Người bệnh giả lập UI-6',)
+        ).fetchone()[0]
+    assert count == 1
+
+
+def test_ui6_dirty_navigation_dialog_keyboard_and_contrast(ui6_page, clients, visit):
+    patient = clients['doctor'].get(f'/api/visits/{visit}').json()['patient_id']
+    allergy = 'Thuốc giả lập: phát ban, sưng. ' * 45
+    assert clients['doctor'].put(f'/api/patients/{patient}/allergies', json={'allergies': allergy}).status_code == 200
+    page = ui6_page('doctor')
+    page.keyboard.press('F2')
+    expect(page.locator('#doctor_query')).to_be_focused()
+    expect(page.locator('.ui6-keys')).to_contain_text('F2: Tìm người bệnh')
+    pick(page, 'visit', visit)
+    warning = page.locator('.doctor-sticky .allergy-warning')
+    expect(warning).to_have_attribute('tabindex', '0')
+    expect(warning).to_have_css('overflow-y', 'auto')
+    scroll_end = warning.evaluate('el => el.scrollHeight - el.clientHeight')
+    assert scroll_end > 0
+    warning.press('End')
+    expect(warning).to_have_js_property('scrollTop', scroll_end)
+
+    edit = page.locator('[data-action=edit-allergies]')
+    edit.press('Space')
+    page.locator('#m0-dialog [name=allergy_text]').fill('Thay đổi dị ứng giả lập')
+    expect(page.locator('#m0-dialog .ui6-draft')).to_have_text('Chưa lưu')
+    page.keyboard.press('Escape')
+    confirm = page.locator('#ui6-dialog')
+    expect(confirm.locator('[data-ui6-cancel]')).to_be_focused()
+    no_horizontal_scroll(page)
+    measured = confirm.locator('h2, p, button').evaluate_all(r"""els => {
+        const light = rgb => rgb.match(/\d+/g).map(Number).reduce((sum, byte, i) => {
+            const v = byte / 255;
+            return sum + [0.2126, 0.7152, 0.0722][i] *
+                (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        return els.map(el => {
+            const style = getComputedStyle(el);
+            const fg = light(style.color);
+            const bg = light(el.matches('button') ? style.backgroundColor :
+                getComputedStyle(el.closest('dialog')).backgroundColor);
+            return {font: parseFloat(style.fontSize),
+                ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)};
+        });
+    }""")
+    assert min(row['font'] for row in measured) >= 14, measured
+    assert min(row['ratio'] for row in measured) >= 4.5, measured
+    page.keyboard.press('Escape')
+    expect(confirm).not_to_be_visible()
+    expect(page.locator('#m0-dialog [name=allergy_text]')).to_have_value('Thay đổi dị ứng giả lập')
+    page.keyboard.press('Escape')
+    expect(confirm).to_be_visible()
+    confirm.locator('[data-ui6-discard]').press('Space')
+    expect(page.locator('#m0-dialog')).not_to_be_visible()
+    expect(edit).to_be_focused()
+
+    diagnosis = page.locator('[data-form=clinical] [name=diagnosis]')
+    diagnosis.fill('Chẩn đoán giả lập UI-6')
+    assert page.evaluate("""() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true}))""")
+    page.locator('#navigation [data-page=doctor]').press('Space')
+    expect(confirm.locator('[data-ui6-cancel]')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(confirm).not_to_be_visible()
+    expect(diagnosis).to_have_value('Chẩn đoán giả lập UI-6')
+    page.locator('#navigation [data-page=doctor]').press('Space')
+    with page.expect_response(lambda response: response.request.method == 'PUT' and response.url.endswith('/clinical')) as saved:
+        confirm.locator('[data-ui6-accept]').press('Space')
+    assert saved.value.status == 200
+    expect(page.locator('.ui6-draft:visible')).to_have_count(0)
+    settle(page)
+    assert page.evaluate("""() => window.dispatchEvent(new Event('beforeunload', {cancelable:true}))""")
+
+    pick(page, 'visit', visit)
+    finish = page.locator('[data-action=complete-visit]')
+    finish.press('Space')
+    expect(confirm.locator('h2')).to_contain_text(f'phiếu khám #{visit}')
+    expect(confirm.locator('[data-ui6-cancel]')).to_be_focused()
+    confirm.locator('[data-ui6-accept]').press('Enter')
+    expect(confirm).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(finish).to_be_focused()
+    finish.press('Space')
+    with page.expect_response(lambda response: response.request.method == 'POST' and response.url.endswith('/complete')) as completed:
+        confirm.locator('[data-ui6-accept]').press('Space')
+    assert completed.value.status == 200
+    settle(page)
+
+
+def test_ui6_session_expired_preserves_form_without_resending(ui6_page, visit):
+    page = ui6_page('doctor')
+    pick(page, 'visit', visit)
+    form = page.locator('[data-form=clinical]')
+    diagnosis = form.locator('[name=diagnosis]')
+    diagnosis.fill('Chẩn đoán đang nhập khi hết phiên')
+    endpoint = f'**/api/visits/{visit}/clinical'
+    calls = []
+
+    def expire(route):
+        calls.append(route.request.method)
+        route.fulfill(status=401, json={'detail': 'Phiên đăng nhập đã hết hạn'})
+
+    page.route(endpoint, expire)
+    form.locator('button.btn').press('Space')
+    reauth = page.locator('#ui6-session')
+    expect(reauth).to_be_visible()
+    expect(diagnosis).to_have_value('Chẩn đoán đang nhập khi hết phiên')
+    expect(reauth.locator('[name=username]')).to_have_value('test_doctor')
+    expect(reauth.locator('[name=password]')).to_be_focused()
+    page.unroute(endpoint, expire)
+    reauth.locator('[name=password]').fill(PASSWORDS['doctor'])
+    reauth.locator('[name=password]').press('Enter')
+    expect(reauth).not_to_be_visible()
+    expect(diagnosis).to_have_value('Chẩn đoán đang nhập khi hết phiên')
+    expect(form.locator('.ui6-draft')).to_have_text('Chưa lưu')
+    assert calls == ['PUT']
+    with page.expect_response(lambda r: r.request.method == 'PUT' and r.url.endswith('/clinical')) as result:
+        form.locator('button.btn').press('Space')
+    assert result.value.status == 200
+    settle(page)
+
+
+def test_ui6_refund_review_requires_confirmation(ui6_page, clients, visit):
+    from tests.test_self_review import submit_request
+
+    endpoint, request_id, _ = submit_request(clients, visit, 'refund')
+    url = f'{endpoint}/{request_id}/review'
+    page = ui6_page('manager')
+    go(page, 'manager')
+    selector = f'[data-action=review-adjustment][data-id="{request_id}"]'
+    approve = page.locator(selector + '[data-value=approve]')
+    reject = page.locator(selector + '[data-value=reject]')
+    dialog = page.locator('#ui6-dialog')
+    requests = []
+    page.route('**' + url, lambda route: requests.append(route))
+
+    reject.click()
+    expect(dialog.get_by_role('button', name='Từ chối hoàn tiền', exact=True)).to_be_visible()
+    dialog.get_by_role('button', name='Hủy', exact=True).click()
+    expect(reject).to_be_focused()
+    assert not requests
+
+    approve.click()
+    expect(dialog).to_contain_text('Bệnh nhân giả lập LAN')
+    expect(dialog).to_contain_text('500 đ')
+    expect(dialog.get_by_role('button', name='Hủy', exact=True)).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    expect(approve).to_be_focused()
+
+    approve.click()
+    accept = dialog.get_by_role('button', name='Duyệt hoàn tiền', exact=True)
+    accept.press('Enter')
+    assert not requests
+    dialog.get_by_role('button', name='Hủy', exact=True).click()
+    assert not requests
+    with db() as connection:
+        assert connection.execute('SELECT status FROM adjustments WHERE id=?', (request_id,)).fetchone()[0] == 'pending'
+
+    approve.click()
+    with page.expect_request(lambda request: request.url.endswith(url) and request.method == 'POST'):
+        accept.press('Space')
+    pending = dialog.locator('[data-ui6-accept]')
+    expect(pending).to_be_disabled()
+    expect(pending).to_have_text('Đang xử lý…')
+    page.keyboard.press('Escape')
+    expect(dialog).to_be_visible()
+    pending.evaluate('button => button.click()')
+    assert len(requests) == 1
+    with page.expect_response(lambda response: response.url.endswith(url)) as reviewed:
+        requests[0].continue_()
+    assert reviewed.value.status == 200
+    expect(dialog).to_have_count(0)
+    with db() as connection:
+        assert connection.execute('SELECT status FROM adjustments WHERE id=?', (request_id,)).fetchone()[0] == 'approved'
+
+
+def test_ui6_m6_replacement_double_click_creates_one_draft(ui6_page, clients, visit):
+    doctor = clients['doctor']
+    created = doctor.post('/api/clinical-prescriptions', json={
+        'visit_id': visit, 'items': [{'name': 'Thuốc giả lập tạo đơn nháp'}],
+    })
+    assert created.status_code == 201, created.text
+    ident = created.json()['id']
+    detail = f'/api/clinical-prescriptions/{ident}'
+    cancelled = doctor.post(detail + '/cancel', json={'version': 0, 'reason': 'Hủy đơn cũ giả lập'})
+    assert cancelled.status_code == 200, cancelled.text
+
+    page = ui6_page('doctor')
+    pick(page, 'visit', visit)
+    page.locator('[data-action=doctor-tab][data-target=rx]').click()
+    replace = page.locator(f'[data-m6=replace][data-id="{ident}"]')
+    reads, writes = [], []
+
+    def hold_post(route):
+        if route.request.method == 'POST':
+            writes.append(route)
+        else:
+            route.continue_()
+
+    page.route('**' + detail, lambda route: reads.append(route))
+    page.route('**/api/clinical-prescriptions', hold_post)
+    with page.expect_request(lambda request: request.url.endswith(detail)):
+        replace.evaluate('button => { button.click(); button.click(); }')
+    expect(replace).to_be_disabled()
+    assert len(reads) == 1 and not writes
+    with page.expect_request(lambda request: request.url.endswith('/api/clinical-prescriptions')
+                             and request.method == 'POST'):
+        reads[0].continue_()
+    expect(replace).to_be_disabled()
+    replace.evaluate('button => button.click()')
+    assert len(writes) == 1
+
+    with page.expect_response(lambda response: response.url.endswith('/api/clinical-prescriptions')
+                              and response.request.method == 'POST') as created_draft:
+        writes[0].continue_()
+    assert created_draft.value.status == 201
+    expect(page.locator('[data-m6-form=rx]')).to_have_attribute('data-id', str(created_draft.value.json()['id']))
+    with db() as connection:
+        count = connection.execute("SELECT COUNT(*) FROM clinical_prescriptions WHERE visit_id=? AND status='draft'",
+                                   (visit,)).fetchone()[0]
+    assert count == 1

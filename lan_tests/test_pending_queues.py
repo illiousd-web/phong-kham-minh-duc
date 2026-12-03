@@ -208,11 +208,7 @@ def test_r5_selected_prescription_dispense_pdf_cancel_and_pages(https_server, cl
         try:
             page = browser.new_page(viewport={'width': width, 'height': 844}, accept_downloads=True)
             errors = []
-            confirmations = []
             page.on('pageerror', lambda error: errors.append(str(error)))
-            page.on('dialog', lambda dialog: confirmations.append(dialog.message) if dialog.type == 'confirm' else None)
-            page.on('dialog', lambda dialog: dialog.accept('Hủy đơn giả lập R5 để kiểm tra đúng đơn')
-                if dialog.type == 'prompt' else dialog.accept())
             page.goto(origin)
             page.locator('[name=username]').fill('test_pharmacy')
             page.locator('[name=password]').fill(PASSWORDS['pharmacy'])
@@ -235,9 +231,12 @@ def test_r5_selected_prescription_dispense_pdf_cancel_and_pages(https_server, cl
             with page.expect_download() as download:
                 detail.locator(f'[data-kind=rx][data-id="{second}"][data-format=pdf]').click()
             assert Path(download.value.path()).read_bytes().startswith(b'%PDF-')
-            sent = send(page, detail.locator(f'[data-action=dispense][data-id="{second}"]'))
+            detail.locator(f'[data-action=dispense][data-id="{second}"]').click()
+            dialog = page.locator('#ui6-dialog')
+            expect(dialog).to_be_visible()
+            assert dialog.locator('h2').inner_text().startswith(f'Cấp thuốc cho {other_name} · đơn #{second}?')
+            sent = send(page, dialog.locator('[data-ui6-accept]'))
             assert sent.url.endswith(f'/api/prescriptions/{second}/dispense')
-            assert confirmations[-1].startswith(f'Cấp thuốc cho {other_name} · đơn #{second}?')
             with db() as c:
                 states = {row['id']: row['status'] for row in c.execute(
                     'SELECT id,status FROM prescriptions WHERE id IN (?,?)', (first, second))}
