@@ -1142,3 +1142,88 @@ button:disabled {
     border-radius: 0 !important;
   }
 }
+
+/* Shared save, connection and confirmation states. */
+button[data-saving] {
+  position:relative;
+  color:transparent !important;
+  opacity:1;
+}
+button[data-saving] .ui6-saving-text {
+  position:absolute;
+  inset:0;
+  display:grid;
+  place-items:center;
+  padding:2px 4px;
+  color:var(--ink);
+  background:var(--canvas);
+  border:1px solid var(--input-line);
+  border-radius:inherit;
+  font-size:14px;
+  line-height:1.2;
+}
+.ui6-draft,.ui6-error,#ui6-connection,#ui6-dialog,.ui6-session {
+  font-size:14px;
+  overflow-wrap:anywhere;
+}
+.ui6-draft,.ui6-error {
+  grid-column:1/-1;
+  padding:8px 12px;
+  border-radius:12px;
+}
+.ui6-draft,#ui6-connection {
+  background:var(--warn-soft);
+  color:var(--warn);
+}
+.ui6-draft { width:max-content; }
+.ui6-error {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  color:var(--error);
+  background:var(--error-soft);
+  border:1px solid var(--error);
+}
+#ui6-connection:not([hidden]) {
+  position:fixed;
+  z-index:60;
+  top:0;
+  left:0;
+  right:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  flex-wrap:wrap;
+  padding:8px 16px;
+  border-bottom:1px solid var(--warn);
+}
+#ui6-dialog,.ui6-session {
+  width:min(480px,calc(100% - 24px));
+  max-height:calc(100vh - 24px);
+  padding:20px;
+  color:var(--ink);
+  background:var(--card);
+  border:1px solid var(--input-line);
+  border-radius:20px;
+}
+#ui6-dialog::backdrop,.ui6-session::backdrop { background:var(--scrim); }
+#ui6-dialog h2,.ui6-session h2 { margin:0; font-size:18px; }
+#ui6-dialog p,.ui6-session p { margin:8px 0 16px; white-space:pre-line; }
+#ui6-dialog label,.ui6-session label { font-size:14px; }
+.ui6-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:16px;
+  margin-top:16px;
+}
+.ui6-actions button,.ui6-error button,#ui6-connection button {
+  min-height:44px;
+  min-width:88px;
+  font-size:14px;
+}
+.ui6-keys { font-size:14px; color:var(--ink); }
+@media print {
+  #ui6-connection,#ui6-dialog,.ui6-session,.ui6-draft,.ui6-error,.ui6-keys { display:none !important; }
+}

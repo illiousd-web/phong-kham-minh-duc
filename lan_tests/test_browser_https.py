@@ -780,3 +780,161 @@ def test_ui_0b_search_border_feedback_and_pill_spacing():
         for group in ('.r2-service-pills', '.r2-price-tabs'):
             assert page.locator(group).evaluate('el => parseFloat(getComputedStyle(el).columnGap)') >= 8
         browser.close()
+
+
+@pytest.fixture
+def ui6_page(https_server):
+    origin, certdir = https_server
+    cert = x509.load_pem_x509_certificate((certdir / 'server.crt').read_bytes())
+    key = cert.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    pin = base64.b64encode(hashlib.sha256(key).digest()).decode()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=os.getenv('CHROMIUM_PATH', '/usr/bin/chromium'),
+            headless=True,
+            args=['--no-sandbox', '--disable-dev-shm-usage', '--ignore-certificate-errors-spki-list=' + pin],
+        )
+        major = os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR')
+        if major:
+            assert browser.version.split('.')[0] == major
+        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+
+        def login(role):
+            page.goto(origin)
+            page.locator('[name=username]').fill('test_' + role)
+            page.locator('[name=password]').fill(PASSWORDS[role])
+            page.locator('[name=password]').press('Enter')
+            expect(page.locator('#workspace')).to_have_attribute('data-page', role)
+            settle(page)
+            return page
+
+        yield login
+        assert not errors, errors
+        browser.close()
+
+
+def test_ui6_save_duplicate_error_and_offline(ui6_page):
+    page = ui6_page('reception')
+    page.locator('summary').filter(has_text='Thêm bệnh nhân mới').click()
+    form = page.locator('[data-form=patient]')
+    name = form.locator('[name=full_name]')
+    name.fill('Người bệnh giả lập UI-6')
+    form.locator('[name=date_of_birth]').fill('01/01/1991')
+    form.locator('[name=sex]').select_option('Nữ')
+    form.locator('[name=phone]').fill('0900000610')
+    button = form.locator('button.btn').last
+    pending = []
+    page.route('**/api/patients', lambda route: pending.append(route) if route.request.method == 'POST' else route.continue_())
+
+    with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/api/patients')):
+        name.press('Enter')
+    expect(button).to_be_disabled()
+    expect(button).to_contain_text('Đang lưu…')
+    name.press('Enter')
+    form.evaluate('(form) => form.requestSubmit()')
+    assert len(pending) == 1
+    pending[0].fulfill(status=500, json={'detail': 'Lỗi lưu giả lập'})
+    expect(form.locator('xpath=following-sibling::*[1]')).to_contain_text('Không lưu được. Lỗi lưu giả lập')
+    expect(name).to_have_value('Người bệnh giả lập UI-6')
+    expect(button).to_be_enabled()
+
+    page.context.set_offline(True)
+    button.click()
+    expect(page.locator('#ui6-connection')).to_contain_text('Mất kết nối máy chủ')
+    expect(name).to_have_value('Người bệnh giả lập UI-6')
+    assert len(pending) == 1
+    page.context.set_offline(False)
+    page.locator('#ui6-connection button').click()
+    expect(page.locator('#ui6-connection')).to_contain_text('Đã kết nối lại')
+    page.unroute('**/api/patients')
+    with page.expect_response(lambda response: response.url.endswith('/api/patients') and response.request.method == 'POST') as saved:
+        page.get_by_role('button', name='Thử lại', exact=True).click()
+    assert saved.value.status == 201
+    settle(page)
+    expect(page.locator('#toast')).to_contain_text('Đã lưu bệnh nhân')
+
+
+def test_ui6_dirty_navigation_dialog_keyboard_and_contrast(ui6_page, clients, visit):
+    patient = clients['doctor'].get(f'/api/visits/{visit}').json()['patient_id']
+    allergy = 'Thuốc giả lập: phát ban, sưng. ' * 45
+    assert clients['doctor'].put(f'/api/patients/{patient}/allergies', json={'allergies': allergy}).status_code == 200
+    page = ui6_page('doctor')
+    page.keyboard.press('F2')
+    expect(page.locator('#doctor_query')).to_be_focused()
+    expect(page.locator('.ui6-keys')).to_contain_text('F2: Tìm người bệnh')
+    pick(page, 'visit', visit)
+    warning = page.locator('.doctor-sticky .allergy-warning')
+    expect(warning).to_have_attribute('tabindex', '0')
+    expect(warning).to_have_css('overflow-y', 'auto')
+    warning.press('End')
+    page.wait_for_function("""() => {
+        const el = document.querySelector('.doctor-sticky .allergy-warning');
+        return el.scrollTop > 0 && Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) <= 1;
+    }""")
+
+    edit = page.locator('[data-action=edit-allergies]')
+    edit.press('Space')
+    page.locator('#m0-dialog [name=allergy_text]').fill('Thay đổi dị ứng giả lập')
+    expect(page.locator('#m0-dialog .ui6-draft')).to_have_text('Chưa lưu')
+    page.keyboard.press('Escape')
+    confirm = page.locator('#ui6-dialog')
+    expect(confirm.locator('[data-ui6-cancel]')).to_be_focused()
+    no_horizontal_scroll(page)
+    measured = confirm.locator('h2, p, button').evaluate_all(r"""els => {
+        const light = rgb => rgb.match(/\d+/g).map(Number).reduce((sum, byte, i) => {
+            const v = byte / 255;
+            return sum + [0.2126, 0.7152, 0.0722][i] *
+                (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        return els.map(el => {
+            const style = getComputedStyle(el);
+            const fg = light(style.color);
+            const bg = light(el.matches('button') ? style.backgroundColor :
+                getComputedStyle(el.closest('dialog')).backgroundColor);
+            return {font: parseFloat(style.fontSize),
+                ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)};
+        });
+    }""")
+    assert min(row['font'] for row in measured) >= 14, measured
+    assert min(row['ratio'] for row in measured) >= 4.5, measured
+    page.keyboard.press('Escape')
+    expect(confirm).not_to_be_visible()
+    expect(page.locator('#m0-dialog [name=allergy_text]')).to_have_value('Thay đổi dị ứng giả lập')
+    page.keyboard.press('Escape')
+    expect(confirm).to_be_visible()
+    confirm.locator('[data-ui6-discard]').press('Space')
+    expect(page.locator('#m0-dialog')).not_to_be_visible()
+    expect(edit).to_be_focused()
+
+    diagnosis = page.locator('[data-form=clinical] [name=diagnosis]')
+    diagnosis.fill('Chẩn đoán giả lập UI-6')
+    assert page.evaluate("""() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true}))""")
+    page.locator('#navigation [data-page=doctor]').press('Space')
+    expect(confirm.locator('[data-ui6-cancel]')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(confirm).not_to_be_visible()
+    expect(diagnosis).to_have_value('Chẩn đoán giả lập UI-6')
+    page.locator('#navigation [data-page=doctor]').press('Space')
+    with page.expect_response(lambda response: response.request.method == 'PUT' and response.url.endswith('/clinical')) as saved:
+        confirm.locator('[data-ui6-accept]').press('Space')
+    assert saved.value.status == 200
+    expect(page.locator('.ui6-draft:visible')).to_have_count(0)
+    settle(page)
+    assert page.evaluate("""() => window.dispatchEvent(new Event('beforeunload', {cancelable:true}))""")
+
+    pick(page, 'visit', visit)
+    finish = page.locator('[data-action=complete-visit]')
+    finish.press('Space')
+    expect(confirm.locator('h2')).to_contain_text(f'phiếu khám #{visit}')
+    expect(confirm.locator('[data-ui6-cancel]')).to_be_focused()
+    confirm.locator('[data-ui6-accept]').press('Enter')
+    expect(confirm).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(finish).to_be_focused()
+    finish.press('Space')
+    with page.expect_response(lambda response: response.request.method == 'POST' and response.url.endswith('/complete')) as completed:
+        confirm.locator('[data-ui6-accept]').press('Space')
+    assert completed.value.status == 200
+    settle(page)

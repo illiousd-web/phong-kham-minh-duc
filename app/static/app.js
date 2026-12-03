@@ -1,5 +1,5 @@
 'use strict';
-/* global S2ESettlement */
+/* global S2ESettlement, KskBilling */
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const moneyFormat=new Intl.NumberFormat('vi-VN');
@@ -33,7 +33,237 @@ const sel={visit:null,patient:null,patientQuery:'',nurseVisit:null,order:null,di
 // Cài đặt bật/tắt chức năng phụ, đọc từ máy chủ sau khi đăng nhập.
 let ui={advance_payment:false,addendum:true,controlled_drugs:true},uiLoaded=false;
 let toastTimer=null;
-function notify(message,bad=false){if(!message)return;$('toast').textContent=message;$('toast').className='toast'+(bad?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='toast hidden',bad?6000:3700)}
+function notify(message,bad=false){if(!message)return;$('toast').textContent=message;$('toast').className='toast'+(bad?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='toast hidden',6000)}
+const saves = new WeakSet();
+const drafts = new WeakMap();
+let deferDraftRender=false;
+const readForms = new Set(['login','patient-search','doctor-filter','manual-report','mgr-visit-search','s2b-period','price-preview']);
+const financialForms = new Set(['payment','advance','adjustment','reprice','cancel-visit','close-abandoned','manual-price','manual-price-change','return']);
+const writeActions = new Set(['price-confirm','review-manual-price','review-adjustment','review-cancel','review-addendum','review-return','review-controlled-receipt','authorize-order','approve','cancel-rx','dispense','complete-visit','cancel-order','execute-task','cancel-task','reverse-discount']);
+
+function savingButton(button) {
+ if(!button)return ()=>{};
+ const disabled=button.disabled;
+ button.disabled=true;
+ button.dataset.saving='1';
+ button.setAttribute('aria-busy','true');
+ const label=document.createElement('span');
+ label.className='ui6-saving-text';
+ label.textContent='Đang lưu…';
+ button.append(label);
+ return ()=>{
+  label.remove();
+  delete button.dataset.saving;
+  button.removeAttribute('aria-busy');
+  button.disabled=disabled;
+ };
+}
+
+function showSaveError(anchor,error,retry) {
+ const area=anchor.closest('form')||anchor;
+ if(area.nextElementSibling?.matches('.ui6-error'))area.nextElementSibling.remove();
+ const box=document.createElement('div');
+ box.className='ui6-error';
+ box.setAttribute('role','alert');
+ const message=document.createElement('span');
+ message.textContent=error.network
+  ? (error.unsent?'Mất kết nối máy chủ. Kiểm tra mạng LAN rồi thử lại.':'Mất kết nối máy chủ. Kiểm tra kết quả thao tác trước khi gửi lại.')
+  : 'Không lưu được. '+error.message;
+ box.append(message);
+ if(error.unsent&&retry){
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='ghost';
+  button.textContent='Thử lại';
+  button.onclick=retry;
+  box.append(button);
+ }
+ if(error.status===409){
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='ghost';
+  button.textContent='Tải lại';
+  button.onclick=async()=>{if(await canLeave($('workspace')))await render();};
+  box.append(button);
+ }
+ const close=document.createElement('button');
+ close.type='button';
+ close.className='ghost';
+ close.textContent='Đóng lỗi';
+ close.onclick=()=>{box.remove();anchor.focus()};
+ box.append(close);
+ area.after(box);
+}
+
+async function runSaving(owner,button,operation,retry) {
+ if(saves.has(owner))return false;
+ saves.add(owner);
+ const hadFocus=document.activeElement===button;
+ const release=savingButton(button);
+ const errorArea=owner===sharedDialog?button:owner;
+ if(errorArea?.nextElementSibling?.matches('.ui6-error'))errorArea.nextElementSibling.remove();
+ try{
+  return await operation();
+ }catch(error){
+  if(owner.isConnected)showSaveError(button||owner,error,retry);
+  notify(error.network?(error.unsent?'Mất kết nối máy chủ. Kiểm tra mạng LAN rồi thử lại.':'Mất kết nối máy chủ. Kiểm tra kết quả thao tác trước khi gửi lại.'):error.message,true);
+  return false;
+ }finally{
+  release();
+  if(hadFocus&&button.isConnected&&document.activeElement===document.body)button.focus();
+  saves.delete(owner);
+ }
+}
+
+function formDraft(form) {
+ return [...form.elements].filter(el=>el.matches('input:not([type=button]):not([type=submit]),select,textarea'))
+  .map(el=>[el.name,el.type,el.type==='file'?[...el.files].map(file=>[file.name,file.size,file.lastModified]):
+   el.type==='checkbox'||el.type==='radio'?el.checked:el.value]);
+}
+
+function tracksDraft(form) {
+ return !readForms.has(form.dataset.form)&&!form.matches('.searchbar,[data-ksk-mau03-scan],[data-d0="search"]');
+}
+
+function rememberDrafts(root) {
+ for(const form of root.querySelectorAll('form')){
+  if(tracksDraft(form)&&!drafts.has(form))drafts.set(form,JSON.stringify(formDraft(form)));
+ }
+}
+
+function isDirty(form) {
+ return drafts.has(form)&&drafts.get(form)!==JSON.stringify(formDraft(form));
+}
+
+function updateDraft(form) {
+ if(!form||!drafts.has(form))return;
+ const mark=form.querySelector(':scope > .ui6-draft');
+ if(isDirty(form)&&!mark)form.insertAdjacentHTML('afterbegin','<span class="ui6-draft" role="status">Chưa lưu</span>');
+ if(!isDirty(form))mark?.remove();
+}
+
+function cleanDraft(form) {
+ if(drafts.has(form))drafts.set(form,JSON.stringify(formDraft(form)));
+ updateDraft(form);
+}
+
+function dirtyForms(root) {
+ return [...root.querySelectorAll('form')].filter(form=>!form.closest('dialog:not([open])')&&isDirty(form));
+}
+
+const sharedDialog=$('ui6-dialog');
+function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSave=false,run,reasonLength=0}) {
+ if(sharedDialog.open)return Promise.resolve(false);
+ const origin=document.activeElement;
+ sharedDialog.innerHTML=`<h2 id="ui6-title">${esc(title)}</h2><p id="ui6-description">${esc(message)}</p>
+ ${reasonLength?`<label class="field">Lý do bắt buộc<textarea rows="3" required minlength="${reasonLength}"></textarea></label>`:''}
+ <div class="ui6-actions"><button type="button" class="ghost" data-ui6-cancel>${esc(cancelLabel)}</button>
+ ${useSave?'<button type="button" class="ghost" data-ui6-discard>Bỏ thay đổi</button>':''}
+ <button class="btn" type="button" data-ui6-accept>${esc(confirmLabel)}</button></div>`;
+ const cancel=sharedDialog.querySelector('[data-ui6-cancel]');
+ const confirm=sharedDialog.querySelector('[data-ui6-accept]');
+ const reason=sharedDialog.querySelector('textarea');
+ return new Promise(resolve=>{
+  const finish=result=>{
+   sharedDialog.oncancel=null;
+   sharedDialog.close();
+   if(origin?.isConnected)origin.focus();
+   resolve(result);
+  };
+  sharedDialog.oncancel=event=>{
+   event.preventDefault();
+   if(!saves.has(sharedDialog))finish(false);
+  };
+  cancel.onclick=()=>finish(false);
+  const discard=sharedDialog.querySelector('[data-ui6-discard]');
+  if(discard)discard.onclick=()=>finish('discard');
+  confirm.onclick=async()=>{
+   if(reason&&(!reason.reportValidity()||reason.value.trim().length<reasonLength)){
+    if(reason.validity.valid)showSaveError(reason,new Error('Nhập lý do ít nhất '+reasonLength+' ký tự.'));
+    reason.focus();
+    return;
+   }
+   if(run){
+    cancel.disabled=true;
+    try{
+     const saved=await runSaving(sharedDialog,confirm,()=>run(reason?.value.trim()),()=>confirm.click());
+     if(saved===false)return;
+    }finally{
+     cancel.disabled=false;
+    }
+   }
+   finish(true);
+  };
+  sharedDialog.showModal();
+  (reason||cancel).focus();
+ });
+}
+
+async function canLeave(root) {
+ const forms=[...root.querySelectorAll('form')];
+ if(forms.some(form=>saves.has(form)))return false;
+ const dirty=dirtyForms(root);
+ if(!dirty.length)return true;
+ const answer=await openSharedDialog({
+  title:'Bạn có thay đổi chưa lưu',
+  message:'Lưu các thay đổi trước khi rời, hoặc bỏ thay đổi để tiếp tục.',
+  confirmLabel:'Lưu',cancelLabel:'Ở lại',useSave:true
+ });
+ if(answer==='discard')return true;
+ if(!answer)return false;
+ if(dirty.some(form=>financialForms.has(form.dataset.form)||!form.matches('[data-form]'))){
+  if(dirty.length===1&&!financialForms.has(dirty[0].dataset.form))dirty[0].requestSubmit();
+  else dirty[0].querySelector('button[type=submit],button:not([type])')?.focus();
+  return false;
+ }
+ deferDraftRender=true;
+ try{
+  for(const form of dirty){
+   const button=form.querySelector('button[type=submit],button:not([type])');
+   if(!form.reportValidity()||await saveForm(form,button)===false)return false;
+  }
+ }finally{
+  deferDraftRender=false;
+ }
+ if(root.matches('dialog')&&!dirtyForms($('workspace')).length)await render();
+ return true;
+}
+
+function connectionStatus(connected) {
+ const banner=$('ui6-connection');
+ clearTimeout(connectionStatus.timer);
+ if(!connected){
+  banner.hidden=false;
+  banner.querySelector('span').textContent='Mất kết nối máy chủ. Kiểm tra mạng LAN.';
+  banner.querySelector('button').hidden=false;
+  return;
+ }
+ if(banner.hidden)return;
+ banner.querySelector('span').textContent='Đã kết nối lại';
+ banner.querySelector('button').hidden=true;
+ connectionStatus.timer=setTimeout(()=>{banner.hidden=true},5000);
+}
+
+$('ui6-connection').querySelector('button').onclick=async()=>{
+ try{await api('/health');connectionStatus(true)}catch(error){if(!error.network)connectionStatus(true)}
+};
+window.addEventListener('offline',()=>connectionStatus(false));
+window.addEventListener('beforeunload',event=>{
+ if(!dirtyForms(document).length)return;
+ event.preventDefault();
+ event.returnValue='';
+});
+for(const name of ['input','change']){
+ document.addEventListener(name,event=>queueMicrotask(()=>updateDraft(event.target.form)));
+}
+document.addEventListener('cancel',async event=>{
+ const dialog=event.target;
+ if(dialog===sharedDialog)return;
+ if(!dirtyForms(dialog).length&&!dialog.querySelector('[data-saving]'))return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ if(!dialog.querySelector('[data-saving]')&&await canLeave(dialog)&&dialog.open)dialog.close();
+},true);
 function authHeader(){
  const h={'X-Clinic-Request':'1'};
  const csrf=serverMode==='lan' && document.cookie.split('; ').find(v=>v.startsWith('__Host-clinic-csrf='));
@@ -41,19 +271,106 @@ function authHeader(){
  if(auth?.token)h.Authorization='Bearer '+auth.token;
  return h;
 }
-async function api(path,{method='GET',body=null,isFile=false}={}){
+function reauthenticate() {
+ if($('ui6-session'))return;
+ const dialog=document.createElement('dialog');
+ dialog.id='ui6-session';
+ dialog.className='ui6-session';
+ dialog.setAttribute('aria-labelledby','ui6-session-title');
+ dialog.innerHTML=`<h2 id="ui6-session-title">Đăng nhập lại</h2>
+ <p>Phiên đã hết hạn. Đăng nhập lại để tiếp tục với dữ liệu đang nhập.</p>
+ <form><label class="field">Tài khoản<input name="username" autocomplete="username" required readonly></label>
+ <label class="field">Mật khẩu<input type="password" name="password" autocomplete="current-password" required></label>
+ <div class="ui6-actions"><button type="submit" class="btn">Đăng nhập lại</button></div></form>`;
+ const form=dialog.querySelector('form');
+ form.elements.username.value=auth.user.username;
+ const button=form.querySelector('button');
+ const origin=document.activeElement;
+ form.addEventListener('submit',event=>{
+  event.preventDefault();
+  const fields=new FormData(form);
+  void runSaving(form,button,async()=>{
+   const next=await api('/login',{method:'POST',body:{username:fields.get('username'),password:fields.get('password')}});
+   if(next.user.id!==auth.user.id)throw new Error('Hãy đăng nhập bằng tài khoản đang mở màn hình này.');
+   auth={token:next.access_token,user:next.user};
+   if(next.access_token)sessionStorage.setItem('md_token',next.access_token);
+   dialog.remove();
+   if(origin?.isConnected)origin.focus();
+   notify('Đã đăng nhập lại. Bấm Lưu để gửi dữ liệu đang nhập.');
+  });
+ });
+ dialog.addEventListener('cancel',event=>event.preventDefault());
+ document.body.append(dialog);
+ dialog.showModal();
+ form.elements.password.focus();
+}
+
+// Some screens register their own handlers but send through the common API.
+let writeEvent;
+for(const name of ['submit','click']){
+ document.addEventListener(name,event=>{
+  const owner=event.type==='submit'?event.target:event.target.closest('button');
+  if(owner&&saves.has(owner)){
+   event.preventDefault();
+   event.stopImmediatePropagation();
+   return;
+  }
+  writeEvent=event;
+  setTimeout(()=>{if(writeEvent===event)writeEvent=null},0);
+ },true);
+}
+
+async function api(path,options={}) {
+ const method=options.method||'GET';
+ const event=writeEvent;
+ const button=event?.eventPhase&&(
+  event.type==='submit'?event.submitter:event.target.closest('button[type=button],button:not([type])')
+ );
+ const owner=event?.type==='submit'?event.target:button;
+ if(!button||!owner||saves.has(owner)||button.closest('#ui6-dialog')||['GET','HEAD'].includes(method.toUpperCase())){
+  return callApi(path,options);
+ }
+ // The handler has already built its payload. The temporary disable cannot
+ // omit successful form controls from that payload.
+ const before=owner.matches('form')?JSON.stringify(formDraft(owner)):null;
+ saves.add(owner);
+ const release=savingButton(button);
+ if(owner.nextElementSibling?.matches('.ui6-error'))owner.nextElementSibling.remove();
+ try{
+  const response=await callApi(path,options);
+  if(before!==null&&before===JSON.stringify(formDraft(owner)))cleanDraft(owner);
+  return response;
+ }catch(error){
+  if(owner.isConnected)showSaveError(button,error);
+  throw error;
+ }finally{
+  release();
+  saves.delete(owner);
+ }
+}
+
+async function callApi(path,{method='GET',body=null,isFile=false}={}){
+ if(navigator.onLine===false){
+  connectionStatus(false);
+  throw Object.assign(new Error('Mất kết nối máy chủ'),{network:true,unsent:true});
+ }
  const options={method,headers:authHeader()};if(body!==null){if(isFile){options.body=body;}else{options.headers['Content-Type']='application/json';options.body=JSON.stringify(body)}}
  const canRetry=!isFile&&!['GET','HEAD'].includes(method.toUpperCase())&&typeof body?.idempotency_key==='string'&&body.idempotency_key.length>0;
  for(let attempt=0;attempt<2;attempt++){
   let r;
-  try{r=await fetch('/api'+path,options)}catch(e){e.network=true;throw e;}
+  try{r=await fetch('/api'+path,options)}catch(e){connectionStatus(false);e.network=true;throw e;}
+  connectionStatus(true);
   const payload=await r.json().catch(()=>({detail:'Máy chủ không trả được dữ liệu'}));
   if(r.status===503&&canRetry&&attempt===0){
    const after=r.headers.get('Retry-After');
    const seconds=after===null?NaN:(/^\d+(?:\.\d+)?$/.test(after)?Number(after):(Date.parse(after)-Date.now())/1000);
    if(Number.isFinite(seconds)){await new Promise(resolve=>setTimeout(resolve,Math.max(0,seconds)*1000));continue;}
   }
-  if(!r.ok){if(r.status===401){auth=null;sessionStorage.removeItem('md_token');renderLogin()}throw new Error(typeof payload.detail==='string'?payload.detail:JSON.stringify(payload.detail))}
+  if(!r.ok){if(r.status===401&&path!=='/login'){
+   sessionStorage.removeItem('md_token');
+   if(auth&&dirtyForms(document).length)reauthenticate();
+   else{auth=null;renderLogin()}
+  }throw Object.assign(new Error(typeof payload.detail==='string'?payload.detail:JSON.stringify(payload.detail)),{status:r.status})}
   return payload;
  }
 }
@@ -197,10 +514,13 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&auth)refr
 scheduleCounts();
 let renderEpoch=0;
 const SCREENS={stock:stockScreen,reception:receptionScreen,prices:pricesScreen,doctor:doctorScreen,nurse:nurseScreen,lab:labScreen,pharmacy:pharmacyScreen,cashier:cashierScreen,manager:managerScreen,'price-management':priceManagementScreen,admin:adminScreen,settings:settingsScreen,password:passwordPage};
-async function render(){if(!auth){renderLogin();return}viewInit();const page=active,epoch=++renderEpoch;$('workspace').setAttribute('aria-busy','true');$('workspace').dataset.page=page;$('workspace').innerHTML=renderState('loading','Đang tải danh sách…');try{
+async function render(){if(deferDraftRender)return;if(!auth){renderLogin();return}viewInit();const page=active,epoch=++renderEpoch;$('workspace').setAttribute('aria-busy','true');$('workspace').dataset.page=page;$('workspace').innerHTML=renderState('loading','Đang tải danh sách…');try{
  if(!uiLoaded)await loadUi();
  const out=await SCREENS[page]();if(epoch!==renderEpoch)return;
  const html=typeof out==='string'?out:out.html;$('workspace').classList.remove('r6-screen','r6-report','r6-visits','r6-audit');$('workspace').innerHTML=html;r6Present(page);labelTables($('workspace'));if(out&&out.after)out.after();
+ const search=document.querySelector('#search-patients,#doctor_query,[data-r5-search],#vs_q');
+ $('workspace').insertAdjacentHTML('afterbegin',`<p class="ui6-keys">${search?'F2: Tìm người bệnh. ':''}Tab: Chuyển mục. Space: Bấm nút. Enter: Lưu trong ô một dòng. Esc: Đóng hộp thoại hoặc menu.</p>`);
+ rememberDrafts($('workspace'));
  }catch(e){if(epoch!==renderEpoch)return;$('workspace').innerHTML=renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message)}finally{if(epoch===renderEpoch){await refreshCounts();if(epoch===renderEpoch)$('workspace').setAttribute('aria-busy','false')}}}
 const r2Mark='<svg class="r2-mark" aria-hidden="true" width="240" height="240" viewBox="0 0 100 100"><path fill="#FFFFFF" d="M50 2l9 12 15-4 2 15 14 6-6 14 8 13-13 8 1 15-15 1-8 13-12-9-13 6-5-14-15-3 3-15-11-10 11-10-3-15 15-3 5-14 13 6z"></path></svg>';
 function renderLogin(){$('workspace').classList.remove('r6-screen','r6-report','r6-visits','r6-audit');delete $('workspace').dataset.r6Page;document.body.classList.add('login-view');scopeWarnings.clear();priceFile=null;pricePreview=null;priceResult=null;auth=null;uiLoaded=false;for(const k in lastCounts)delete lastCounts[k];$('navigation').innerHTML='';$('page-title').textContent='Đăng nhập';$('user-label').textContent='Chưa đăng nhập';$('logout').classList.add('hidden');$('change-password').classList.add('hidden');$('workspace').setAttribute('aria-busy','false');
@@ -271,7 +591,7 @@ async function pricesScreen(){const list=await api('/services');
 function r2FilterPrices(){const q=$('price-filter')?.value.trim().toLowerCase()||'',group=document.querySelector('[data-r2-group][aria-pressed=true]')?.dataset.r2Group||'';document.querySelectorAll('tr[data-search]').forEach(tr=>tr.classList.toggle('hidden',(!!q&&!tr.dataset.search.includes(q))||(!!group&&tr.dataset.group!==group)))}
 function allergyEditor(p){return `<form class="fields" data-form="allergies">${hidden('patient_id',p.id)}${selectField('Khai thác dị ứng thuốc','allergy_state',[['unknown','Chưa khai thác'],['none','Không dị ứng'],['known','Có dị ứng (ghi tên thuốc)']])}<div class="field"><label for="allergy_text">Thuốc / phản ứng đã biết</label><textarea id="allergy_text" name="allergy_text" maxlength="2000">${esc(p.allergies==='Không dị ứng'?'':p.allergies||'')}</textarea></div><div class="wide"><button class="btn">Lưu dị ứng thuốc</button></div></form>`}
 function setAllergyState(p){const input=document.querySelector('[data-form="allergies"] [name="allergy_state"]');if(input)input.value=p.allergies==='Không dị ứng'?'none':p.allergies?'known':'unknown'}
-function showM0Dialog(content){document.getElementById('m0-dialog')?.remove();document.body.insertAdjacentHTML('beforeend',`<dialog id="m0-dialog"><button class="ghost" type="button" data-action="close-m0-dialog">Đóng (Esc)</button>${content}</dialog>`);$('m0-dialog').showModal()}
+function showM0Dialog(content){document.getElementById('m0-dialog')?.remove();document.body.insertAdjacentHTML('beforeend',`<dialog id="m0-dialog"><button class="ghost" type="button" data-action="close-m0-dialog">Đóng (Esc)</button>${content}</dialog>`);$('m0-dialog').showModal();rememberDrafts($('m0-dialog'))}
 // ---------- Bác sĩ: hàng chờ → phiếu khám, chỉ định, đơn thuốc, hoàn tất ----------
 function rxItemRow(meds){return `<div class="rx-line fields r3-stock-row">${selectField('Thuốc trong danh mục','medicine_id',meds.map(x=>[x.id,`${x.name} (${x.base_unit})`]))}${selectField('Đơn vị kê','unit_id',[['','Đơn vị cơ sở'],...(meds[0]?.units||[]).map(u=>[u.id,u.name+' = '+u.base_factor+' đơn vị cơ sở'])])}${field('Số lượng','quantity','number','1',true)}${field('Cách dùng','directions','text','Ví dụ: uống sau ăn')}<div class="wide"><button class="ghost smallbtn" type="button" data-action="remove-rx-row">Xóa dòng</button></div></div>`}
 function prescribable(meds){return meds.filter(x=>!x.controlled||(ui.controlled_drugs&&cap('controlled_prescriber')))}
@@ -297,7 +617,7 @@ async function doctorScreen(){
  const [nurses,assigned,history,addenda]=await Promise.all([done?[]:api('/nurses'),done?[]:api('/visits/'+vid+'/nurses'),api('/visits/'+vid+'/revisions'),done&&ui.addendum?api('/visits/'+vid+'/addenda'):[]]);
  const mine=ords.filter(o=>o.visit_id===vid),rx=rxs.find(x=>x.visit_id===vid&&x.status!=='cancelled')||rxs.find(x=>x.visit_id===vid);
  const codesForm=await D0.clinical(v);
- const exam=`<form data-form="clinical" class="fields r3-exam-form">${hidden('visit_id',vid)}${hidden('version',v.version)}${vitalsFields()}${textarea('Lý do khám và triệu chứng','chief_complaint')}${textarea('Bệnh sử, tiền sử','history')}${textarea('Chẩn đoán','diagnosis','Mô tả chẩn đoán của bác sĩ; mã bệnh chọn riêng phía trên')}${textarea('Hướng điều trị, lời dặn','treatment')}${dateField('Hẹn tái khám','follow_up')}<div class="wide actions r2-dock r3-exam-dock"><button class="btn"><span class="r3-desktop-label">Lưu phiếu khám (F2)</span><span class="r3-mobile-label">Lưu</span></button><button type="button" class="btn-blue" data-action="doctor-jump" data-target="orders"><span class="r3-desktop-label">Chỉ định cận lâm sàng</span><span class="r3-mobile-label">Chỉ định</span></button><button type="button" class="r3-primary-link" data-action="doctor-jump" data-target="rx">Kê đơn</button><span class="r3-exam-export-buttons"> <button class="ghost" type="button" data-action="export-form" data-kind="visit" data-id="${vid}" data-format="pdf">Phiếu khám PDF</button> <button class="ghost" type="button" data-action="export-form" data-kind="visit" data-id="${vid}" data-format="docx">Phiếu khám Word</button> <button class="ghost" type="button" data-action="export-form" data-kind="followup" data-id="${vid}" data-format="pdf">Giấy hẹn tái khám</button></span></div></form>`+codesForm;
+ const exam=`<form data-form="clinical" class="fields r3-exam-form">${hidden('visit_id',vid)}${hidden('version',v.version)}${vitalsFields()}${textarea('Lý do khám và triệu chứng','chief_complaint')}${textarea('Bệnh sử, tiền sử','history')}${textarea('Chẩn đoán','diagnosis','Mô tả chẩn đoán của bác sĩ; mã bệnh chọn riêng phía trên')}${textarea('Hướng điều trị, lời dặn','treatment')}${dateField('Hẹn tái khám','follow_up')}<div class="wide actions r2-dock r3-exam-dock"><button class="btn"><span class="r3-desktop-label">Lưu phiếu khám</span><span class="r3-mobile-label">Lưu</span></button><button type="button" class="btn-blue" data-action="doctor-jump" data-target="orders"><span class="r3-desktop-label">Chỉ định cận lâm sàng</span><span class="r3-mobile-label">Chỉ định</span></button><button type="button" class="r3-primary-link" data-action="doctor-jump" data-target="rx">Kê đơn</button><span class="r3-exam-export-buttons"> <button class="ghost" type="button" data-action="export-form" data-kind="visit" data-id="${vid}" data-format="pdf">Phiếu khám PDF</button> <button class="ghost" type="button" data-action="export-form" data-kind="visit" data-id="${vid}" data-format="docx">Phiếu khám Word</button> <button class="ghost" type="button" data-action="export-form" data-kind="followup" data-id="${vid}" data-format="pdf">Giấy hẹn tái khám</button></span></div></form>`+codesForm;
  const orderRows=mine.map(o=>`<tr><td>${esc(o.name)}${scopeWarnings.has(o.id)?`<div class="notice" role="alert" data-scope-warning="${o.id}">${esc(scopeWarnings.get(o.id))}</div>`:''}${o.unpriced?' <span class="status warn">CHƯA CÓ GIÁ</span>':''}<div class="muted">${esc(vi(o.category))}</div>${o.result_text?`<div class="result-text">${esc(o.result_text).replace(/\n/g,'<br>')}</div>`:''}</td><td>${pill(o.status)}</td><td><div class="multi-actions">${['ultrasound','xray'].includes(o.category)&&(o.imaging_report_id||!(o.result_text||o.file_name))?`<button type="button" data-s2d-order="${o.id}">Phiếu hình ảnh</button>`:''}${o.status==='requested'?btn('Duyệt chỉ định / ghi phí','authorize-order',`data-id="${o.id}"`,'btn smallbtn'):''}${o.lab_report_status==='pending_review'&&o.lab_report_id?`<button data-m5="review" data-id="${o.lab_report_id}">Duyệt phiếu theo chỉ số</button>`:o.status==='pending_review'?btn('Duyệt kết quả','approve',`data-id="${o.id}"`,'btn smallbtn'):''}${o.file_name?btn('Tệp đính kèm','file',`data-id="${o.id}"`):''}${o.lab_report_id?`<button data-m5="view" data-id="${o.lab_report_id}">Xem phiếu theo chỉ số</button>`:o.status==='approved'&&['lab','ultrasound','xray','ecg'].includes(o.category)?formButtons(o.category,o.id):formButtons('order',o.id)}${!done&&!['cancelled'].includes(o.status)?btn('Đề nghị hủy','cancel-order',`data-id="${o.id}"`):''}</div></td></tr>`);
  const orders=(done?'':`<form class="fields" data-form="order">${hidden('visit_id',vid)}${selectField('Dịch vụ theo bảng giá','service_id',cls.map(x=>[x.id,`${vi(x.category)} – ${x.name} (${servicePrice(x)})`]))}${selectField('Ghi phí','defer_approval',[['0','Xác nhận và ghi phí ngay'],['1','Lưu nháp, chưa phát sinh tiền']])}<div class="wide"><button class="btn" ${cls.length?'':'disabled'}>Thêm chỉ định</button></div></form>`)+t(orderRows,['Chỉ định / kết quả','Trạng thái','Thao tác']);
  const pmeds=prescribable(meds);
@@ -587,7 +907,7 @@ function r5PaymentChange(form) {
  box.querySelector('output').textContent=given.value===''||amount.value===''?'—':delta<0?'Thiếu '+money(-delta):money(delta);
  const short=!box.hidden&&given.value!==''&&delta<0;
  box.querySelector('[data-r5-cash-short]').hidden=!short;
- form.querySelector('button').disabled=short||form.dataset.busy==='1';
+ form.querySelector('button').disabled=short||saves.has(form);
  return short;
 }
 async function cashierScreen(){
@@ -1010,7 +1330,7 @@ async function handleForm(form){const kind=form.dataset.form;const f=new FormDat
   await api('/users/'+num('signature_user_id')+'/signature',{method:'PUT',body,isFile:true});
   await render();notify('Đã lưu chữ ký trên máy chủ');return;
  }
- if(kind==='password'){if(!r2ValidatePassword(form))return;await api('/password',{method:'POST',body:{current_password:value('current_password'),new_password:value('new_password')}});sessionStorage.removeItem('md_token');selectedRole=null;renderLogin();notify('Đã đổi mật khẩu. Hãy đăng nhập lại');return;}
+ if(kind==='password'){if(!r2ValidatePassword(form)){form.querySelector('[aria-invalid=true]')?.focus();return false;}await api('/password',{method:'POST',body:{current_password:value('current_password'),new_password:value('new_password')}});sessionStorage.removeItem('md_token');selectedRole=null;renderLogin();notify('Đã đổi mật khẩu. Hãy đăng nhập lại');return;}
  if(kind==='mgr-visit-search'){const from=parseDay(value('vs_from'),'Từ ngày'),to=parseDay(value('vs_to'),'Đến ngày');if(from&&to&&from>to)throw new Error('Từ ngày phải trước hoặc bằng Đến ngày');
   mgrSearch={date_from:from||'',date_to:to||'',q:value('vs_q'),status:value('vs_status'),money:value('vs_money'),page:1};sel.mgrVisit=null;await render();return;}
  if(kind==='manual-report'){manualReportDay=value('report_day');parseDay(manualReportDay);await render();return;}
@@ -1095,13 +1415,13 @@ async function handleForm(form){const kind=form.dataset.form;const f=new FormDat
   const box=form.querySelector('[data-adjust-confirm]'),summary=`${vi(body.kind)} ${money(body.amount)} cho ${form.dataset.patient}, lượt #${body.visit_id}`;
   if(form.dataset.confirmed!==summary+body.reason){if(!(body.amount>0))throw new Error('Nhập số tiền');
    box.innerHTML=`<b>Kiểm tra trước khi gửi:</b> ${esc(summary)}. Lý do: ${esc(body.reason)}. Đúng thì bấm <b>Xác nhận gửi đề nghị</b>.`;box.classList.remove('hidden');
-   form.dataset.confirmed=summary+body.reason;form.querySelector('button.btn').textContent='Xác nhận gửi đề nghị';return;}
+   form.dataset.confirmed=summary+body.reason;form.querySelector('button.btn').textContent='Xác nhận gửi đề nghị';return false;}
   await api('/adjustments',{method:'POST',body});msg='Đã gửi đề nghị '+summary+' cho quản lý duyệt';}
- else if(kind==='reprice'){await keyed(kind,'/charges/'+num('charge_id')+'/reprice',{amount:num('amount'),reason:value('reason')});msg='Đã điều chỉnh giá, có nhật ký';}
+ else if(kind==='reprice'){if(!await openSharedDialog({title:'Điều chỉnh khoản phải thu #'+num('charge_id')+'?',message:'Giá mới là '+money(num('amount'))+'. Thay đổi được ghi vào nhật ký.',confirmLabel:'Điều chỉnh giá',run:()=>keyed(kind,'/charges/'+num('charge_id')+'/reprice',{amount:num('amount'),reason:value('reason')})}))return false;msg='Đã điều chỉnh giá, có nhật ký';}
  else if(kind==='unit'){await api('/medicines/'+num('medicine_id')+'/units',{method:'POST',body:{name:value('name'),base_factor:num('base_factor')}});msg='Đã thêm đơn vị quy đổi';}
  else if(kind==='service-update'){await api('/catalog/services/'+num('service_id'),{method:'PUT',body:{code:value('code'),name:value('name'),price:value('price_at_collection')==='1'?null:num('price'),price_at_collection:value('price_at_collection')==='1',active:value('active')==='1',category:value('category')}});msg='Đã cập nhật dịch vụ';}
  else if(kind==='return'){await keyed(kind,'/dispensations/'+num('dispensation_id')+'/returns',{items:[{dispensation_item_id:num('item_id'),quantity:num('quantity')}],reason:value('reason')});msg='Đã gửi phiếu trả thuốc chờ quản lý duyệt';}
- else if(kind==='cancel-visit'){await api('/visits/'+num('visit_id')+'/cancel',{method:'POST',body:{reason:value('reason')}});msg='Đã hủy lượt khám';}
+ else if(kind==='cancel-visit'){if(!await openSharedDialog({title:'Hủy lượt khám #'+num('visit_id')+'?',message:'Lượt khám sẽ chuyển sang Đã hủy và rời hàng chờ. Lý do: '+value('reason'),confirmLabel:'Hủy lượt khám',run:()=>api('/visits/'+num('visit_id')+'/cancel',{method:'POST',body:{reason:value('reason')}})}))return false;msg='Đã hủy lượt khám';}
  else if(kind==='controlled-medicine'){await api('/catalog/medicines',{method:'POST',body:{code:value('code'),name:value('name'),base_unit:value('base_unit'),controlled:true}});msg='Đã thêm thuốc kiểm soát';}
  else if(kind==='controlled-price'){await api('/medicines/'+num('medicine_id')+'/price',{method:'PUT',body:{unit_price:num('unit_price'),reason:value('reason')}});msg='Đã duyệt giá thuốc kiểm soát';}
  else if(kind==='controlled-approve'){await api('/prescriptions/'+num('prescription_id')+'/controlled-approval',{method:'POST',body:{reason:value('reason'),register_ref:value('register_ref')}});msg='Đã duyệt đơn thuốc kiểm soát';}
@@ -1130,10 +1450,10 @@ async function navigateDoctorTab(target){
  }
 async function handleClick(element){const action=element.dataset.action,id=Number(element.dataset.id),approve=element.dataset.value==='approve';let msg='';
  if(action==='r4-reload'){await render();return;}
- if(action==='close-m0-dialog'){$('m0-dialog')?.close();return;}
+ if(action==='close-m0-dialog'){const panel=$('m0-dialog');if(panel&&await canLeave(panel)&&panel.open)panel.close();return;}
  if(action==='catalog-pick'){chooseCatalog(element);return;}
  if(action==='patient-details'){const p=await api('/patients/'+id);showM0Dialog('<h2>Hồ sơ hành chính · '+esc(p.full_name)+'</h2>'+stats([['Giấy tờ',esc(p.document_number||p.citizen_id||'Không có')],...ADMIN_FIELDS.map(([k,l])=>[l,esc(p[k]||'Chưa khai')]),['Địa chỉ cũ',esc(p.address||'Chưa khai')]]));return;}
- if(action==='edit-allergies'){const vid=sel.visit,patient=await api('/patients/'+id);if(active!=='doctor'||sel.visit!==vid)return;showM0Dialog('<h2>Dị ứng thuốc · '+esc(patient.full_name)+' ('+esc(patient.code)+')</h2>'+allergyEditor(patient));setAllergyState(patient);return;}
+ if(action==='edit-allergies'){const vid=sel.visit,patient=await api('/patients/'+id);if(active!=='doctor'||sel.visit!==vid)return;showM0Dialog('<h2>Dị ứng thuốc · '+esc(patient.full_name)+' ('+esc(patient.code)+')</h2>'+allergyEditor(patient));setAllergyState(patient);drafts.delete($('m0-dialog').querySelector('form'));rememberDrafts($('m0-dialog'));return;}
  if(action==='close-abandoned'){showM0Dialog(`<h2>Đóng lượt bỏ dở #${id}</h2><p>Lượt có tiền thu, khoản phí hoặc thuốc đã cấp phải qua quy trình hủy/hoàn hiện có.</p><form class="fields" data-form="close-abandoned">${hidden('visit_id',id)}${selectField('Lý do bắt buộc','close_reason',[['Người bệnh bỏ về','Người bệnh bỏ về'],['Tạo nhầm','Tạo nhầm'],['Khác','Khác (phải ghi chú)']])}${textarea('Ghi chú','close_note')}<div class="wide"><button class="btn-danger">Xác nhận đóng lượt</button></div></form>`);return;}
  if(action==='doctor-tab'||action==='doctor-jump'){await navigateDoctorTab(element.dataset.target);return}
  if(action==='price-template'){
@@ -1144,7 +1464,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
   if(!pricePreview?.can_confirm||!priceFile)throw new Error('Cần xem trước tệp trước khi xác nhận');
   element.disabled=true;$('price-file').disabled=true;
   try{priceResult=await uploadPriceFile(true);pricePreview=null;priceFile=null;await render();notify('Đã nhập bảng giá');}
-  catch(e){pricePreview=null;priceFile=null;await render();throw e}return;
+  finally{if($('price-file'))$('price-file').disabled=false}return;
  }
  if(action==='navigate'){active=element.dataset.page;uiLoaded=false;await render();return}
  if(action==='pick'){sel[PICK[element.dataset.kind]]=id;await render();if(element.dataset.kind==='patient')$('visit-step')?.scrollIntoView({block:'start'});if(element.dataset.kind==='mgr-visit')$('mgr-visit-detail')?.scrollIntoView({block:'start'});return}
@@ -1182,7 +1502,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
  else if(action==='review-controlled-receipt'){await api('/controlled-receipts/'+id+'/review',{method:'POST',body:{approve}});msg='Đã xử lý phiếu nhập kiểm soát';}
  else if(action==='authorize-order'){await api('/orders/'+id+'/authorize',{method:'POST'});msg='Đã duyệt chỉ định và ghi phí';}
  else if(action==='approve'){const r=await api('/orders/'+id+'/approve',{method:'POST'});msg='Đã duyệt kết quả';if(r.warnings?.length)scopeWarnings.set(id,r.warnings.join(' '));}
- else if(action==='cancel-rx'){const reason=prompt('Lý do hủy đơn (ít nhất 8 ký tự):');if(!reason)return;await api('/prescriptions/'+id+'/cancel',{method:'POST',body:{reason}});msg='Đã hủy đơn chưa cấp';}
+ else if(action==='cancel-rx'){if(!await openSharedDialog({title:'Hủy đơn thuốc #'+id+'?',message:'Đơn chưa cấp sẽ không còn trong hàng chờ cấp thuốc.',confirmLabel:'Hủy đơn',reasonLength:8,run:reason=>api('/prescriptions/'+id+'/cancel',{method:'POST',body:{reason}})}))return;msg='Đã hủy đơn chưa cấp';}
  else if(action==='view-user-signature'){
   const account=document.querySelector('[name=signature_user_id]'),preview=$('signature-preview');
   const userId=account.value;
@@ -1202,16 +1522,104 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
   image.alt='Chữ ký tài khoản đã chọn';image.className='signature-image';image.src=data;
   if(preview.isConnected&&account.value===userId)preview.replaceChildren(image);return;
  }
- else if(action==='dispense'){if(element.disabled||element.closest('#r5-rx-detail')?.hidden)return;if(!confirm('Cấp thuốc cho '+element.dataset.patient+' · đơn #'+id+'? Hệ thống sẽ xuất kho và ghi tiền thuốc.'+(element.dataset.allergies?'\nNgười bệnh dị ứng: '+element.dataset.allergies:'')))return;await api('/prescriptions/'+id+'/dispense',{method:'POST'});msg='Đã cấp thuốc và ghi tiền thuốc. Bấm "Tải PDF" để in đơn.';}
- else if(action==='complete-visit'){if(!confirm('Hoàn tất và khóa phiếu khám?'))return;await api('/visits/'+id+'/complete',{method:'POST',body:{version:Number(element.dataset.version)}});if(active==='doctor'){const v=await api('/visits/'+id);sel.doctorDay=parseDay(showDay(v.created_at).split(' ')[0]);}msg='Đã hoàn tất, khóa phiếu khám';}
- else if(action==='cancel-order'){const reason=prompt('Lý do đề nghị hủy chỉ định (ít nhất 8 ký tự):');if(!reason)return;await api('/orders/'+id+'/request-cancel',{method:'POST',body:{reason}});msg='Đã gửi quản lý duyệt hủy chỉ định';}
+ else if(action==='dispense'){if(element.closest('#r5-rx-detail')?.hidden)return;if(!await openSharedDialog({title:'Cấp thuốc cho '+element.dataset.patient+' · đơn #'+id+'?',message:'Hệ thống sẽ xuất kho và ghi tiền thuốc.'+(element.dataset.allergies?'\nNgười bệnh dị ứng: '+element.dataset.allergies:''),confirmLabel:'Cấp thuốc',run:()=>api('/prescriptions/'+id+'/dispense',{method:'POST'})}))return;msg='Đã cấp thuốc và ghi tiền thuốc. Bấm "Tải PDF" để in đơn.';}
+ else if(action==='complete-visit'){if(!await canLeave($('workspace')))return;if(!await openSharedDialog({title:'Hoàn tất và khóa phiếu khám #'+id+'?',message:'Phiếu khám sẽ được khóa. Muốn bổ sung sau khi khóa, hãy gửi phụ lục.',confirmLabel:'Khóa phiếu khám',run:()=>api('/visits/'+id+'/complete',{method:'POST',body:{version:Number(element.dataset.version)}})}))return;if(active==='doctor'){const v=await api('/visits/'+id);sel.doctorDay=parseDay(showDay(v.created_at).split(' ')[0]);}msg='Đã hoàn tất, khóa phiếu khám';}
+ else if(action==='cancel-order'){if(!await openSharedDialog({title:'Đề nghị hủy chỉ định #'+id+'?',message:'Quản lý sẽ nhận đề nghị để xem xét hủy chỉ định.',confirmLabel:'Gửi đề nghị hủy',reasonLength:8,run:reason=>api('/orders/'+id+'/request-cancel',{method:'POST',body:{reason}})}))return;msg='Đã gửi quản lý duyệt hủy chỉ định';}
  else if(action==='execute-task'){const content=prompt('Nội dung, kết quả thực hiện y lệnh:');if(!content)return;await api('/nursing-tasks/'+id+'/execute',{method:'POST',body:{content}});msg='Đã ghi nhận thực hiện y lệnh';}
- else if(action==='cancel-task'){const reason=prompt('Lý do hủy y lệnh (ít nhất 8 ký tự):');if(!reason)return;await api('/nursing-tasks/'+id+'/cancel',{method:'POST',body:{reason}});msg='Đã hủy y lệnh';}
- else if(action==='reverse-discount'){const reason=prompt('Lý do hoàn tác giảm phí:');if(!reason)return;await api('/adjustments/'+id+'/reverse',{method:'POST',body:{reason}});msg='Đã hoàn tác giảm phí';}
+ else if(action==='cancel-task'){if(!await openSharedDialog({title:'Hủy y lệnh #'+id+'?',message:'Điều dưỡng sẽ không tiếp tục thực hiện y lệnh này.',confirmLabel:'Hủy y lệnh',reasonLength:8,run:reason=>api('/nursing-tasks/'+id+'/cancel',{method:'POST',body:{reason}})}))return;msg='Đã hủy y lệnh';}
+ else if(action==='reverse-discount'){if(!await openSharedDialog({title:'Hoàn tác giảm phí #'+id+'?',message:'Khoản giảm sẽ được hoàn tác và số còn phải thu được cập nhật.',confirmLabel:'Hoàn tác giảm phí',reasonLength:1,run:reason=>api('/adjustments/'+id+'/reverse',{method:'POST',body:{reason}})}))return;msg='Đã hoàn tác giảm phí';}
  else return;
  await render();notify(msg);}
-document.addEventListener('submit',async ev=>{const form=ev.target.closest('[data-form]');if(!form)return;ev.preventDefault();if(form.dataset.busy)return;form.dataset.busy='1';const buttons=[...form.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);try{await handleForm(form)}catch(err){notify(err.message,true)}finally{delete form.dataset.busy;buttons.forEach(b=>b.disabled=false);if(form.dataset.form==='payment'&&form.isConnected)r5PaymentChange(form)}});
-document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-action]');if(!b||b.disabled)return;if(b.dataset.busy)return;b.dataset.busy='1';try{await handleClick(b)}catch(err){notify(err.message,true)}finally{delete b.dataset.busy}});
+async function saveForm(form,button) {
+ if(saves.has(form)||button?.disabled)return false;
+ return runSaving(form,button,async()=>{
+  const result=await handleForm(form);
+  if(result!==false)cleanDraft(form);
+  return result;
+ },()=>form.requestSubmit(button||undefined));
+}
+
+document.addEventListener('submit',async event=>{
+ const form=event.target.closest('[data-form]');
+ if(!form)return;
+ event.preventDefault();
+ const button=event.submitter||form.querySelector('button[type=submit],button:not([type])');
+ if(saves.has(form))return;
+ if(readForms.has(form.dataset.form)&&form.dataset.form!=='login'){
+  if(saves.has(form)||!await canLeave($('workspace')))return;
+  try{await handleForm(form)}catch(error){notify(error.message,true)}
+  return;
+ }
+ await saveForm(form,button);
+ if(form.dataset.form==='payment'&&form.isConnected&&!saves.has(form))r5PaymentChange(form);
+});
+
+const dialogActions=new Set(['cancel-rx','dispense','complete-visit','cancel-order','cancel-task','reverse-discount']);
+// KSK provides the contract route and retains its own screen refresh.
+document.addEventListener('DOMContentLoaded',()=>{
+ const submit=KskBilling.submit.bind(KskBilling);
+ KskBilling.submit=async(form,path)=>{
+  const fields=new FormData(form);
+  const reason=String(fields.get('reason')||'').trim();
+  const action=form.dataset.kskBillingForm;
+  if(action==='record')return (await runSaving(form,form.querySelector('button[type=submit]'),()=>submit(form,path)))||'';
+  const heading=form.closest('section')?.querySelector('h2')?.textContent;
+  const contract=heading?.startsWith('Quyết toán hợp đồng')?heading.toLowerCase():'hợp đồng #'+path.split('/').pop();
+  const receipt=form.elements.receipt_id?.selectedOptions[0]?.textContent;
+  const total=form.closest('section')?.querySelector('.stat b')?.textContent;
+  const commands={
+   close:['Chốt '+contract+'?',(total?'Số phải thu: '+total+'. ':'')+'Tiếp nhận theo hợp đồng sẽ bị khóa.','Chốt quyết toán',path+'/close',null,'Đã chốt quyết toán.'],
+   reopen:['Mở lại '+contract+'?','Hợp đồng sẽ được mở lại để xử lý quyết toán.','Mở lại quyết toán',path+'/reopen',{reason},'Đã mở lại quyết toán.'],
+   void:['Hủy phiếu '+receipt+'?','Số tiền của phiếu sẽ được cộng lại vào khoản còn phải thu.','Hủy phiếu',path+'/receipts/'+Number(fields.get('receipt_id'))+'/void',{reason},'Đã hủy phiếu chuyển khoản.']
+  };
+  const [title,message,confirmLabel,endpoint,body,success]=commands[action];
+  const accepted=await openSharedDialog({title,message,confirmLabel,run:()=>api(endpoint,{method:'POST',body})});
+  return accepted?success:'';
+ };
+},{once:true});
+
+const leavesWorkspace=new Set(['navigate','pick','mgr-page','mgr-close','tab','clear-search','audit-prev','audit-next','rx-page','cash-page','s2b-filter','r4-reload']);
+// Financial settlement already has its own delegated listener. Route its
+// write controls through the shared dialog before that listener can submit.
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-s2e-settlement]');
+ if(!button||button.disabled||!auth)return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ const action=button.dataset.s2eSettlement;
+ const visit=button.dataset.visit;
+ const options={
+  settle:['Kết thúc tài chính','Lượt khám sẽ rời hàng chờ kết thúc tài chính.','Đã kết thúc tài chính',0],
+  'settlement-waiver':['Duyệt miễn thu','Khoản còn phải thu sẽ được miễn và lượt sẽ kết thúc tài chính.','Đã duyệt miễn thu và kết thúc lượt',10],
+  'settlement-reopen':['Mở lại tài chính','Lượt khám sẽ mở lại để tiếp tục xử lý các khoản thu.','Đã mở lại lượt để xử lý tài chính',1]
+ };
+ const [label,message,success,reasonLength]=options[action];
+ if(!await openSharedDialog({
+  title:label+' lượt #'+visit+'?',message,confirmLabel:label,reasonLength,
+  run:reason=>api('/visits/'+visit+'/'+action,{method:'POST',body:reason?{reason}:null})
+ }))return;
+ if(role()==='admin')S2ESettlement.offset=0;
+ await render();
+ notify(success);
+},true);
+
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-action]');
+ if(!button||button.disabled||button.dataset.busy)return;
+ button.dataset.busy='1';
+ try{
+  const action=button.dataset.action;
+  if(leavesWorkspace.has(action)&&!await canLeave($('workspace')))return;
+  if(writeActions.has(action)){
+   if(dialogActions.has(action))await handleClick(button);
+   else await runSaving(button,button,()=>handleClick(button),()=>button.click());
+  }else{
+   await handleClick(button);
+   if(action==='remove-rx-row'||action==='add-rx-row'||action==='catalog-pick')updateDraft(button.closest('form'));
+  }
+ }catch(error){notify(error.message,true)}
+ finally{delete button.dataset.busy}
+});
 document.addEventListener('change',async ev=>{const el=ev.target;
  if(el.name==='signature_user_id'){
   $('signature-preview')?.replaceChildren();return;
@@ -1223,12 +1631,12 @@ document.addEventListener('change',async ev=>{const el=ev.target;
  if(el.id==='price-file'){pricePreview=null;priceFile=null;priceResult=null;$('price-review')?.remove();$('price-file-name').textContent=el.files[0]?.name||'Chưa chọn tệp';return;}
  if(el.closest('.rx-line')&&el.name==='medicine_id'){const unit=el.closest('.rx-line').querySelector('[name="unit_id"]');if(unit)unit.disabled=true;try{const med=(await api('/dispensable-medicines')).find(m=>m.id===Number(el.value));if(unit)unit.innerHTML='<option value="">Đơn vị cơ sở</option>'+(med?.units||[]).map(u=>`<option value="${u.id}">${esc(u.name)} = ${u.base_factor}</option>`).join('');}catch(e){notify(e.message,true)}finally{if(unit)unit.disabled=false;}return;}
  try{
-  if(el.id==='role_switch'){selectedRole=el.value;active=null;await render();}
-  else if(el.id==='visit_choose'&&el.value){sel.visit=Number(el.value);const v=await api('/visits/'+sel.visit);sel.doctorDay=parseDay(showDay(v.created_at).split(' ')[0]);sel.doctorQuery='';await render();}
-  else if(el.id==='cash_choose'&&el.value){sel.cashVisit=Number(el.value);await render();}
+  if(el.id==='role_switch'){const next=el.value;el.value=role();if(!await canLeave($('workspace')))return;selectedRole=next;active=null;await render();}
+  else if(el.id==='visit_choose'&&el.value){const next=Number(el.value);el.value=sel.visit||'';if(!await canLeave($('workspace')))return;sel.visit=next;const v=await api('/visits/'+sel.visit);sel.doctorDay=parseDay(showDay(v.created_at).split(' ')[0]);sel.doctorQuery='';await render();}
+  else if(el.id==='cash_choose'&&el.value){const next=Number(el.value);el.value=sel.cashVisit||'';if(!await canLeave($('workspace')))return;sel.cashVisit=next;await render();}
   else if(el.dataset.catalog==='province'){const form=el.form;form.querySelector('[name=province]').value=el.selectedOptions[0]?.dataset.name||'';const box=form.querySelector('[data-catalog-combo=commune]');if(box){for(const name of ['commune','commune_code','commune_search'])box.querySelector(`[name="${name}"]`).value='';const input=box.querySelector('[data-catalog-search]');input.disabled=!el.value;catalogRequests.set(input,(catalogRequests.get(input)||0)+1);box.querySelector('[role=listbox]').classList.add('hidden');input.setAttribute('aria-expanded','false');}}
 
-  else if(el.id==='account_choose'){sel.account=el.value?Number(el.value):null;await render();}
+  else if(el.id==='account_choose'){const next=el.value?Number(el.value):null;el.value=sel.account||'';if(!await canLeave($('workspace')))return;sel.account=next;await render();}
   else if(el.name==='roles'&&el.closest('form'))adminChange(el.closest('form'));
  }catch(e){notify(e.message,true)}});
 // Tự chèn dấu / khi gõ ngày; cập nhật cảnh báo sinh hiệu khi gõ.
@@ -1239,8 +1647,20 @@ document.addEventListener('input',ev=>{const el=ev.target;
  if(el.id==='price-filter'){r2FilterPrices();return}
  if(el.classList?.contains('date-vn')&&ev.inputType!=='deleteContentBackward'){const d=el.value.replace(/[^\d]/g,'').slice(0,8);if(/^\d+$/.test(el.value.replace(/\//g,''))){el.value=d.length>4?`${d.slice(0,2)}/${d.slice(2,4)}/${d.slice(4)}`:d.length>2?`${d.slice(0,2)}/${d.slice(2)}`:d}}
  if(el.id?.startsWith('v_'))vitalsFlags();});
-$('logout').addEventListener('click',async()=>{document.querySelector('.account-menu').open=false;try{await api('/logout',{method:'POST'})}catch{}sessionStorage.removeItem('md_token');auth=null;selectedRole=null;renderLogin()});
-$('change-password').addEventListener('click',async()=>{document.querySelector('.account-menu').open=false;active='password';try{await render()}catch(e){notify(e.message,true)}});
+$('logout').addEventListener('click',async()=>{
+ if(!await canLeave($('workspace')))return;
+ document.querySelector('.account-menu').open=false;
+ await runSaving($('logout'),$('logout'),async()=>{
+  try{await api('/logout',{method:'POST'})}catch{}
+  sessionStorage.removeItem('md_token');auth=null;selectedRole=null;renderLogin();
+ });
+});
+$('change-password').addEventListener('click',async()=>{
+ if(!await canLeave($('workspace')))return;
+ document.querySelector('.account-menu').open=false;
+ active='password';
+ await render();
+});
 async function boot(){
  const busyMessage='Hệ thống đang bận, vui lòng thử lại';
  const sessionError='Không kiểm tra được phiên đăng nhập';
@@ -1278,16 +1698,34 @@ async function boot(){
  await render();
 }
 
-// Only the doctor workspace handles these keys; modified browser shortcuts pass through.
 document.addEventListener('keydown',event=>{
  if(event.defaultPrevented||event.repeat||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey||event.isComposing)return;
- if(active!=='doctor'||$('workspace')?.getAttribute('aria-busy')==='true'||document.querySelector('dialog[open]'))return;
- if(event.key==='F4'){event.preventDefault();$('doctor_query')?.focus();return;}
- if(!document.querySelector('[data-action="pick"][data-kind="visit"][aria-pressed="true"]'))return;
- if(event.key==='F2'){const form=document.querySelector('[data-form="clinical"]');const save=form?.querySelector('button.btn');if(save&&!save.disabled){event.preventDefault();form.requestSubmit(save)}}
- if(event.key==='F8'){const finish=document.querySelector('[data-action="complete-visit"]');if(finish&&!finish.disabled){event.preventDefault();finish.click()}}
+ if(event.key==='Escape'&&document.querySelector('.account-menu[open]')&&!document.querySelector('dialog[open]')){
+  const menu=document.querySelector('.account-menu');
+  menu.open=false;
+  menu.querySelector('summary').focus();
+  return;
+ }
+ if(event.key==='Enter'){
+  const form=event.target.closest('form');
+  if(event.target.matches('textarea')||event.target.matches('a,summary'))return;
+  if(event.target.closest('[data-ui6-accept],[data-ui6-discard],[data-s2e-settlement]')||
+     (form&&(financialForms.has(form.dataset.form)||form.matches('[data-ksk-billing-form]')))||
+     writeActions.has(event.target.closest('button')?.dataset.action)){
+   event.preventDefault();
+  }
+  return;
+ }
+ if($('workspace').getAttribute('aria-busy')==='true'||document.querySelector('dialog[open]'))return;
+ if(event.key==='F2'||(event.key==='F4'&&active==='doctor')){
+  const input=document.querySelector('#search-patients,#doctor_query,[data-r5-search],#vs_q');
+  if(input){event.preventDefault();input.focus()}
+ }
+ if(event.key==='F8'&&active==='doctor'&&!event.target.matches('input,select,textarea,[contenteditable]')){
+  const finish=document.querySelector('[data-action="complete-visit"]:not(:disabled)');
+  if(finish){event.preventDefault();finish.click()}
+ }
 });
-
 function clearDoctorTabPriority(){if(active==='doctor')lastDoctorTab={visit:null,target:null,at:-Infinity};}
 window.addEventListener('wheel',clearDoctorTabPriority,{passive:true});
 window.addEventListener('touchmove',clearDoctorTabPriority,{passive:true});
@@ -1311,7 +1749,7 @@ const D0={names:{icd10:'ICD-10',tech_catalog:'Kỹ thuật PL01 (đến 30/06/20
 };
 document.addEventListener('input',e=>{const form=e.target.closest('[data-d0="import"]');if(form){D0.proofs.delete(form);form.querySelector('.d0-confirm').classList.add('hidden');form.querySelector('[name=confirm]').checked=false}const el=e.target.closest('[data-d0-search]');if(!el)return;if(el.name==='occupation')el.parentElement.querySelector('[name=occupation_code]').value='';clearTimeout(D0.timer);D0.timer=setTimeout(async()=>{try{const value=el.value;const q=await api('/standards/'+el.dataset.d0Search+'?q='+encodeURIComponent(value)+'&limit=20');if(el.value!==value||!el.isConnected)return;el.parentElement.querySelector('.d0-results').innerHTML=q.items.map(x=>`<button type="button" data-d0-code="${esc(x.code)}" data-name="${esc(x.name_vi||x.name)}">${esc(x.code+' – '+(x.name_vi||x.name))}</button>`+(el.dataset.d0Search==='icd10'?`<button type="button" data-d0-secondary="${esc(x.code)}">Bệnh kèm</button>`:'')).join('')}catch(err){notify(err.message,true)}},200)});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-d0-code],[data-d0-secondary]');if(!b)return;const f=b.closest('form');if(b.dataset.d0Secondary){const x=f.querySelector('[name=secondary]');x.value=[...new Set(x.value.split(',').map(x=>x.trim()).filter(Boolean).concat(b.dataset.d0Secondary))].join(',');return}if(f.querySelector('[name=primary]'))f.querySelector('[name=primary]').value=b.dataset.d0Code;else {const label=b.closest('label');label.querySelector('[name=occupation]').value=b.dataset.name;label.querySelector('[name=occupation_code]').value=b.dataset.d0Code}b.parentElement.innerHTML=''});
-document.addEventListener('submit',async e=>{const f=e.target.closest('[data-d0]');if(!f)return;e.preventDefault();e.stopImmediatePropagation();if(f.dataset.d0==='link'){const id=f.querySelector('[name=id]').value;if(!id){notify('Không có mục phù hợp',true);return}if(f.dataset.hydratedFor!==id){D0.hydrateLinks(f);notify('Mục đang chọn đã thay đổi. Vui lòng xem lại mã trước khi lưu.',true);return}}const d=new FormData(f),v=k=>String(d.get(k)||'');try{switch(f.dataset.d0){case 'settings':await api('/standards/settings',{method:'PUT',body:{require_primary_icd10:d.has('required')}});break;case 'diagnosis':{const r=await api('/visits/'+f.dataset.id+'/diagnosis-codes',{method:'PUT',body:{version:+f.dataset.version,primary:v('primary')||null,secondary:v('secondary').split(',').map(x=>x.trim()).filter(Boolean)}});if(r.warnings.length)notify(r.warnings.join('; '),true);break}case 'link':{const old=JSON.parse(f.querySelector('[name=id]').selectedOptions[0].dataset.links||'[]');const codes=v('codes').split(',').filter(Boolean),ids=v('pl02_ids').split(',').filter(Boolean);const removing=x=>v('mode')==='remove'?(x.catalog==='PL02'?ids.includes(String(x.id)):codes.includes(x.code)):v('mode')==='replace'?(x.catalog==='PL02'?!ids.includes(String(x.id)):!codes.includes(x.code)):false;const gone=old.filter(removing);if(gone.length&&!window.confirm('Xác nhận bỏ các mã: '+gone.map(x=>x.catalog+' '+x.code).join('; ')))return;f.dataset.removedCodes=JSON.stringify(gone.filter(x=>x.catalog!=='PL02').map(x=>x.code));f.dataset.removedPl02=JSON.stringify(gone.filter(x=>x.catalog==='PL02').map(x=>String(x.id)));await api('/standards/'+f.dataset.kind+'/'+v('id'),{method:'PUT',body:f.dataset.kind==='services'?{mode:v('mode'),removed_codes:JSON.parse(f.dataset.removedCodes),removed_pl02_ids:JSON.parse(f.dataset.removedPl02),codes:v('codes').split(',').map(x=>x.trim()).filter(Boolean),confirmed:d.has('confirmed'),exception_confirmed:d.has('exception_confirmed'),reason:v('reason'),package:d.has('package'),pl02_ids:v('pl02_ids').split(',').filter(Boolean)}:{code:v('codes')||null,confirmed:d.has('confirmed'),reason:v('reason')}});break;}case 'geo':await api('/standards/geography/link',{method:'PUT',body:{tms_code:v('tms_code'),official_code:v('official_code'),exception_confirmed:d.has('exception_confirmed'),reason:v('reason')}});break;case 'import':{const preview=e.submitter.value==='preview';if(!preview&&(!D0.proofs.has(f)||!d.has('confirm')))throw Error('Cần xem trước và xác nhận đúng tệp');d.set('metadata',JSON.stringify({document_number:v('document_number'),document_date:parseDay(v('document_date'),'Ngày văn bản'),source:v('source'),version:v('version')}));d.set('preview',String(preview));d.set('proof',D0.proofs.get(f)||'');const r=await api('/standards/'+v('kind')+'/import',{method:'POST',body:d,isFile:true});if(preview){D0.proofs.set(f,r.fingerprint);f.querySelector('.d0-preview').innerHTML='<p>'+r.total+' dòng; hiển thị tối đa 30 dòng xem trước.</p>'+t(r.rows.map(row=>'<tr>'+Object.keys(r.columns||D0.columns[v('kind')]).map(k=>'<td>'+esc(row[k])+'</td>').join('')+'</tr>'),Object.values(r.columns||D0.columns[v('kind')]));f.querySelector('.d0-confirm').classList.remove('hidden');return}notify('Đã nạp '+r.imported+' dòng; chưa ghép: '+(r.unmatched||[]).length);break}}await render()}catch(err){notify(typeof err.message==='string'?err.message:'Không thể lưu danh mục',true)}},true);
+document.addEventListener('submit',async e=>{const f=e.target.closest('[data-d0]');if(!f)return;e.preventDefault();e.stopImmediatePropagation();if(f.dataset.d0==='link'){const id=f.querySelector('[name=id]').value;if(!id){notify('Không có mục phù hợp',true);return}if(f.dataset.hydratedFor!==id){D0.hydrateLinks(f);notify('Mục đang chọn đã thay đổi. Vui lòng xem lại mã trước khi lưu.',true);return}}if(saves.has(f))return;const d=new FormData(f),v=k=>String(d.get(k)||'');await runSaving(f,e.submitter,async()=>{switch(f.dataset.d0){case 'settings':await api('/standards/settings',{method:'PUT',body:{require_primary_icd10:d.has('required')}});break;case 'diagnosis':{const r=await api('/visits/'+f.dataset.id+'/diagnosis-codes',{method:'PUT',body:{version:+f.dataset.version,primary:v('primary')||null,secondary:v('secondary').split(',').map(x=>x.trim()).filter(Boolean)}});if(r.warnings.length)notify(r.warnings.join('; '),true);break}case 'link':{const old=JSON.parse(f.querySelector('[name=id]').selectedOptions[0].dataset.links||'[]');const codes=v('codes').split(',').filter(Boolean),ids=v('pl02_ids').split(',').filter(Boolean);const removing=x=>v('mode')==='remove'?(x.catalog==='PL02'?ids.includes(String(x.id)):codes.includes(x.code)):v('mode')==='replace'?(x.catalog==='PL02'?!ids.includes(String(x.id)):!codes.includes(x.code)):false;const gone=old.filter(removing);if(gone.length&&!await openSharedDialog({title:'Bỏ liên kết danh mục?',message:'Các mã sau sẽ bị gỡ: '+gone.map(x=>x.catalog+' '+x.code).join(', '),confirmLabel:'Bỏ liên kết'}))return false;f.dataset.removedCodes=JSON.stringify(gone.filter(x=>x.catalog!=='PL02').map(x=>x.code));f.dataset.removedPl02=JSON.stringify(gone.filter(x=>x.catalog==='PL02').map(x=>String(x.id)));await api('/standards/'+f.dataset.kind+'/'+v('id'),{method:'PUT',body:f.dataset.kind==='services'?{mode:v('mode'),removed_codes:JSON.parse(f.dataset.removedCodes),removed_pl02_ids:JSON.parse(f.dataset.removedPl02),codes:v('codes').split(',').map(x=>x.trim()).filter(Boolean),confirmed:d.has('confirmed'),exception_confirmed:d.has('exception_confirmed'),reason:v('reason'),package:d.has('package'),pl02_ids:v('pl02_ids').split(',').filter(Boolean)}:{code:v('codes')||null,confirmed:d.has('confirmed'),reason:v('reason')}});break;}case 'geo':await api('/standards/geography/link',{method:'PUT',body:{tms_code:v('tms_code'),official_code:v('official_code'),exception_confirmed:d.has('exception_confirmed'),reason:v('reason')}});break;case 'import':{const preview=e.submitter.value==='preview';if(!preview&&(!D0.proofs.has(f)||!d.has('confirm')))throw Error('Cần xem trước và xác nhận đúng tệp');d.set('metadata',JSON.stringify({document_number:v('document_number'),document_date:parseDay(v('document_date'),'Ngày văn bản'),source:v('source'),version:v('version')}));d.set('preview',String(preview));d.set('proof',D0.proofs.get(f)||'');const r=await api('/standards/'+v('kind')+'/import',{method:'POST',body:d,isFile:true});if(preview){D0.proofs.set(f,r.fingerprint);f.querySelector('.d0-preview').innerHTML='<p>'+r.total+' dòng; hiển thị tối đa 30 dòng xem trước.</p>'+t(r.rows.map(row=>'<tr>'+Object.keys(r.columns||D0.columns[v('kind')]).map(k=>'<td>'+esc(row[k])+'</td>').join('')+'</tr>'),Object.values(r.columns||D0.columns[v('kind')]));f.querySelector('.d0-confirm').classList.remove('hidden');return}notify('Đã nạp '+r.imported+' dòng; chưa ghép: '+(r.unmatched||[]).length);break}}await render()},()=>f.requestSubmit(e.submitter||undefined))},true);
 
 // Separate bounded suggestions for catalog links: choosing a row is always explicit.
 document.addEventListener('input',event=>{const el=event.target.closest('[data-d0-link-search]');if(!el)return;clearTimeout(D0.linkTimer);D0.linkTimer=setTimeout(async()=>{try{const value=el.value;const kind=el.dataset.d0LinkSearch;const q=await api('/standards/'+kind+'?q='+encodeURIComponent(value)+'&limit=20');if(el.disabled||el.value!==value||!el.isConnected)return;el.parentElement.querySelector('.d0-link-results').innerHTML=q.items.map(x=>`<button type="button" data-d0-link-pick="${esc(kind==='tech_catalog_pl02'?x.id:x.code)}" data-kind="${kind}" data-source-code="${esc(x.code)}" data-name="${esc(x.name||'(Tên rỗng trong file gốc)')}">${kind==='tech_catalog_pl02'?'STT PL02 ':''}${esc(x.code+' – '+(x.name||'(Tên rỗng trong file gốc)'))}${x.loinc?' · LOINC '+esc(x.loinc):''}</button>`).join('')}catch(e){notify(e.message,true)}},200)});
@@ -1378,7 +1816,6 @@ window.addEventListener('load',async()=>{
 },{once:true});
 
 document.addEventListener('input',e=>{const f=e.target.closest('[data-form=password]');if(!f)return;const current=f.elements.current_password.value,next=f.elements.new_password.value,again=f.elements.confirm_password.value;const checks={length:next.length>=12,different:!!next&&current!==next,match:!!next&&next===again};for(const [key,ok] of Object.entries(checks)){const el=f.querySelector(`[data-r2-check="${key}"]`);el.classList.toggle('passed',ok);el.dataset.passed=String(ok)}});
-document.addEventListener('keydown',e=>{if(e.key==='F2'&&active==='reception'){e.preventDefault();$('search-patients')?.focus()}});
 
 function r2ValidatePassword(form){form.querySelectorAll('[aria-invalid]').forEach(e=>e.removeAttribute('aria-invalid'));form.querySelectorAll('.r2-field-error').forEach(e=>e.remove());const v=k=>form.elements[k].value;const errors={};for(const k of ['current_password','new_password','confirm_password'])if(!v(k))errors[k]='Vui lòng nhập đầy đủ trường này';if(v('new_password')&&v('new_password').length<12)errors.new_password='Mật khẩu mới cần ít nhất 12 ký tự';if(v('new_password')&&v('new_password')===v('current_password'))errors.new_password='Mật khẩu mới phải khác mật khẩu cũ';if(v('confirm_password')&&v('confirm_password')!==v('new_password'))errors.confirm_password='Hai ô mật khẩu mới không khớp';for(const [k,message] of Object.entries(errors)){const input=form.elements[k];input.setAttribute('aria-invalid','true');input.insertAdjacentHTML('afterend',`<span class="r2-field-error" role="alert">${message}</span>`)}return !Object.keys(errors).length}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-r2-more]');if(!b)return;const list=b.previousElementSibling,start=list.querySelectorAll('[data-r2-patient-card]').length;const holder=document.createElement('div');holder.innerHTML=patientTable(patientList.slice(start,start+30));list.append(...holder.querySelector('.r2-patients').children);b.classList.toggle('hidden',start+30>=patientList.length)});

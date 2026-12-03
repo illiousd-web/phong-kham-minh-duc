@@ -41,7 +41,15 @@ def pick(page, kind, ident):
 def send(page, trigger, toast=None):
     """Bấm nút gửi, kiểm mã phản hồi của chính yêu cầu đó, rồi chờ màn hình vẽ lại."""
     with page.expect_response(lambda r: '/api/' in r.url and r.request.method in ('POST', 'PUT')) as sent:
+        action = trigger.get_attribute('data-action')
+        settlement = trigger.get_attribute('data-s2e-settlement')
+        billing = trigger.evaluate("button => button.form?.dataset.kskBillingForm || ''")
         trigger.click()
+        if settlement or billing in ('close', 'reopen', 'void') or action in ('complete-visit', 'dispense', 'cancel-rx'):
+            dialog = page.locator('#ui6-dialog')
+            if action == 'cancel-rx':
+                dialog.locator('textarea').fill('Hủy đơn giả lập R5 để kiểm tra đúng đơn')
+            dialog.locator('[data-ui6-accept]').click()
     response = sent.value
     assert response.status in (200, 201), (response.url, response.status, response.text())
     settle(page)

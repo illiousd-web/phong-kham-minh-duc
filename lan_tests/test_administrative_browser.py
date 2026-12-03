@@ -410,9 +410,11 @@ def test_s2a_allergies_settings_and_today_at_vietnam_midnight(https_server, clie
                 expect(warning).to_have_text('DỊ ỨNG: '+allergy)
                 assert warning.evaluate("el=>getComputedStyle(el).backgroundColor") == 'rgb(180, 35, 24)'
                 assert page.locator('#r5-rx-detail').evaluate("el=>!!el.querySelector('h2 + .pharmacy-allergy') && !!(el.querySelector('.pharmacy-allergy').compareDocumentPosition(el.querySelector('table')) & Node.DOCUMENT_POSITION_FOLLOWING)")
-                messages = []
-                page.once('dialog', lambda dialog: (messages.append(dialog.message), dialog.dismiss()))
                 page.locator(f'[data-action=dispense][data-id="{rx}"]').click()
+                confirm = page.locator('#ui6-dialog')
+                expect(confirm).to_be_visible()
+                messages = confirm.locator('#ui6-description').all_text_contents()
+                confirm.locator('[data-ui6-cancel]').click()
                 assert len(messages) == 1 and 'Người bệnh dị ứng: '+allergy in messages[0]
                 evidence = Path('test_evidence/s2a'); evidence.mkdir(parents=True, exist_ok=True)
                 page.locator('#r5-rx-detail').screenshot(path=str(evidence/f'allergy-{width}.png'))
@@ -423,9 +425,11 @@ def test_s2a_allergies_settings_and_today_at_vietnam_midnight(https_server, clie
                 go(page, 'pharmacy')
                 pick(page, 'pharmacy-rx', rx)
                 expect(page.locator('.pharmacy-allergy')).to_have_count(0)
-                messages = []
-                page.once('dialog', lambda dialog: (messages.append(dialog.message), dialog.dismiss()))
                 page.locator(f'[data-action=dispense][data-id="{rx}"]').click()
+                confirm = page.locator('#ui6-dialog')
+                expect(confirm).to_be_visible()
+                messages = confirm.locator('#ui6-description').all_text_contents()
+                confirm.locator('[data-ui6-cancel]').click()
                 assert len(messages) == 1 and 'Người bệnh dị ứng:' not in messages[0]
             logout()
             login('manager')
@@ -510,6 +514,7 @@ def test_cashier_financial_settlement_over_https(https_server, clients, visit):
         expect(page.get_by_role('button', name='Duyệt miễn thu')).to_have_count(0)
         with page.expect_response(lambda r: r.url.endswith(f'/api/visits/{visit}/settle')) as result:
             finish.click()
+            page.locator('#ui6-dialog [data-ui6-accept]').click()
         assert result.value.status == 200 and result.value.json()['kind'] == 'du_thu'
         settle(page)
         expect(page.locator('#toast')).to_have_text('Đã kết thúc tài chính')
@@ -528,9 +533,10 @@ def test_cashier_financial_settlement_over_https(https_server, clients, visit):
         page.get_by_role('button', name='Đã kết thúc', exact=True).click()
         settle(page)
         pick(page, 'financial-visit', visit)
-        page.once('dialog', lambda dialog: dialog.accept('Đối soát thử nghiệm trên trình duyệt'))
         with page.expect_response(lambda r: r.url.endswith(f'/api/visits/{visit}/settlement-reopen')) as reopened:
             page.get_by_role('button', name='Mở lại', exact=True).click()
+            page.locator('#ui6-dialog textarea').fill('Đối soát thử nghiệm trên trình duyệt')
+            page.locator('#ui6-dialog [data-ui6-accept]').click()
         assert reopened.value.status == 200
         settle(page)
         manager = browser.new_page(viewport={'width': 390, 'height': 844})
@@ -556,6 +562,7 @@ def test_cashier_financial_settlement_over_https(https_server, clients, visit):
         expect(waiver.locator('..')).to_contain_text('Lượt khám đã thu đủ, không có khoản để miễn thu.')
         with page.expect_response(lambda r: r.url.endswith(f'/api/visits/{visit}/settle')) as closed:
             page.get_by_role('button', name='Kết thúc lượt', exact=True).click()
+            page.locator('#ui6-dialog [data-ui6-accept]').click()
         assert closed.value.status == 200 and closed.value.json()['kind'] == 'du_thu'
         settle(page)
         no_horizontal_scroll(page)

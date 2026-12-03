@@ -65,7 +65,7 @@ def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server
         pick(page, 'visit', visits[1])
         page.locator('[data-form="clinical"] [name="diagnosis"]').fill('Lưu đúng người bệnh B')
         with page.expect_response(lambda r: '/clinical' in r.url and r.request.method == 'PUT'):
-            page.keyboard.press('F2')
+            page.locator('[data-form="clinical"] button.btn').press('Space')
         settle(page)
         with db() as c:
             assert c.execute('SELECT diagnosis FROM visits WHERE id=?',(visits[1],)).fetchone()[0] == 'Lưu đúng người bệnh B'
@@ -108,7 +108,7 @@ def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server
                 page.set_viewport_size({'width': width, 'height': 900})
             page.locator('[data-form="clinical"] [name="diagnosis"]').fill('Chẩn đoán giả lập M0')
             with page.expect_response(lambda r: '/clinical' in r.url and r.request.method == 'PUT') as saved:
-                page.keyboard.press('F2')
+                page.locator('[data-form="clinical"] button.btn').press('Space')
             assert saved.value.status == 200; settle(page)
             for target in ('exam', 'orders', 'rx', 'results', 'history', 'payment'):
                 page.locator(f'[data-action="doctor-tab"][data-target="{target}"]').click()
@@ -127,6 +127,7 @@ def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server
                 page.screenshot(path=str(evidence / f'doctor-{width}.png'), full_page=True)
             with page.expect_response(lambda r: '/complete' in r.url and r.request.method == 'POST') as completed:
                 page.keyboard.press('F8')
+                page.locator('#ui6-dialog [data-ui6-accept]').press('Space')
             assert completed.value.status == 200; settle(page)
             expect(page.locator('[data-form="clinical"] button.btn')).to_be_disabled()
         # A date-filtered completed visit remains selectable beyond the legacy
