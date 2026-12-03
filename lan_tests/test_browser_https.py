@@ -445,8 +445,10 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
     patients=[]
     allergies=[None,'Không dị ứng','   ','Chất giả lập A','Chất giả lập B','Chất giả lập C']
     for number,allergy in enumerate(allergies):
-        patient=clients['reception'].post('/api/patients',json={
-            'full_name':f'{tag} {number}','sex':'Nữ','date_of_birth':'1990-01-01','phone':'0900000000'})
+        data={'full_name':f'{tag} {number}','sex':'Nữ','date_of_birth':'1990-01-01','phone':'0900000000'}
+        if number==3:
+            data.update(document_type='passport',document_number='LAB'+secrets.token_hex(6))
+        patient=clients['reception'].post('/api/patients',json=data)
         assert patient.status_code==201,patient.text
         pid=patient.json()['id']
         patients.append(pid)
@@ -487,6 +489,13 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
             expect(labels).to_have_count(3)
             assert details==[]
             assert set(patient_requests).intersection(patients) == set(patients[3:])
+            with db() as c:
+                document_views = c.execute(
+                    "SELECT COUNT(*) FROM audit_log WHERE event='patient_document_viewed' "
+                    "AND user_id=? AND object_type='patient' AND object_id=?",
+                    (IDS['doctor'], str(patients[3])),
+                ).fetchone()[0]
+            assert document_views == patient_requests.count(patients[3]) > 0
             # THIET_KE_UI.md §5.2 and §7c2 require the original allergy text on the chip.
             assert labels.evaluate_all('es => es.map(e => e.title)') == allergies[3:]
             pick(page,'visit',ids[3])

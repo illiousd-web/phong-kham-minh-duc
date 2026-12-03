@@ -76,6 +76,9 @@ class AuditLedger:
     def __init__(self):
         with db() as c:
             self.start = c.execute('SELECT COALESCE(MAX(id),0) FROM audit_log').fetchone()[0]
+            self.patients_with_documents = {row['id'] for row in c.execute(
+                "SELECT id FROM patients WHERE document_number <> '' OR citizen_id <> ''"
+            )}
         self.expected = []
         self.accesses = Counter()
         self.rx_visits = {}
@@ -95,6 +98,9 @@ class AuditLedger:
             self.accesses[(IDS[role], f'{method} {path} {status}')] += 1
         if method != 'GET' or status != 200:
             return
+        patient = re.fullmatch(r'/api/patients/(\d+)', path)
+        if patient and role in ('doctor', 'reception') and int(patient[1]) in self.patients_with_documents:
+            self.record('patient_document_viewed', 'patient', int(patient[1]), role)
         visit = re.fullmatch(r'/api/visits/(\d+)(?:/(care|revisions))?', path)
         if visit:
             vid, part = visit.groups()
