@@ -40,12 +40,19 @@ def check_pharmacy_allergies(clients, ids, service, db):
     rx = draft_prescription(clients, visit)
     try:
         path = f'/api/prescriptions?visit_id={visit}&status=draft&limit=1'
-        assert p.get(path).json()[0]['patient_allergies'] is None
+        initial = p.get(path).json()[0]
+        assert initial['patient_allergies'] is None
+        assert initial['allergy_state'] == 'chua_khai_thac'
+        assert 'allergy_text' not in initial
         allergy = 'Thuốc giả lập <A> & B: nổi mẩn'
         assert r.put(f'/api/patients/{patient}/allergies', json={'allergies': allergy}).status_code == 200
         result = p.get(path).json()[0]
         assert result['patient_allergies'] == allergy and result['id'] == rx
-        assert 'patient_allergies' not in d.get(path).json()[0]
+        assert result['allergy_state'] == 'co' and result['allergy_text'] == allergy
+        listed = next(row for row in p.get('/api/prescriptions?status=draft&limit=101').json() if row['id'] == rx)
+        assert listed['allergy_state'] == 'co' and listed['allergy_text'] == allergy
+        doctor_row = d.get(path).json()[0]
+        assert {'patient_allergies', 'allergy_state', 'allergy_text'}.isdisjoint(doctor_row)
         assert clients['doctor2'].get(path).json() == []
         for role in ('reception', 'cashier', 'manager', 'admin', 'technician', 'nurse'):
             assert clients[role].get(path).status_code == 403
@@ -54,6 +61,12 @@ def check_pharmacy_allergies(clients, ids, service, db):
         assert r.get(f'/api/patients/{patient}').json()['allergies'] == allergy
         assert clients['cashier'].get(f'/api/patients/{patient}').status_code == 403
         assert all('patient_allergies' not in row for row in clients['cashier'].get('/api/dues').json())
+        legacy_none = '  KHÔNG   DỊ ỨNG  '
+        with db(True) as c:
+            c.execute('UPDATE patients SET allergies=? WHERE id=?', (legacy_none, patient))
+        result = p.get(path).json()[0]
+        assert result['patient_allergies'] == legacy_none
+        assert result['allergy_state'] == 'khong' and 'allergy_text' not in result
     finally:
         retire_test_medicine(db, rx)
 

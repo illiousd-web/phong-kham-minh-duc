@@ -406,7 +406,11 @@ def test_s2a_allergies_settings_and_today_at_vietnam_midnight(https_server, clie
             for width in (1366, 390):
                 page.set_viewport_size({'width': width, 'height': 900})
                 pick(page, 'pharmacy-rx', rx)
-                expect(page.locator(f'[data-kind=pharmacy-rx][data-id="{rx}"]')).to_contain_text('Dị ứng')
+                queue_card = page.locator(f'[data-kind=pharmacy-rx][data-id="{rx}"]')
+                expect(queue_card).to_contain_text('Dị ứng')
+                red = queue_card.locator('.queue-chip-danger')
+                expect(red).to_have_text('Dị ứng: '+allergy)
+                expect(red.locator('svg')).to_have_count(1)
                 warning = page.locator('#r5-rx-detail .pharmacy-allergy')
                 expect(warning).to_have_text('DỊ ỨNG: '+allergy)
                 assert warning.evaluate("el=>getComputedStyle(el).backgroundColor") == 'rgb(180, 35, 24)'
@@ -424,8 +428,21 @@ def test_s2a_allergies_settings_and_today_at_vietnam_midnight(https_server, clie
             for value in (None, 'Không dị ứng'):
                 assert r.put(f'/api/patients/{pid}/allergies', json={'allergies': value}).status_code == 200
                 go(page, 'pharmacy')
+                expect(queue_card.locator('.queue-chip-danger')).to_have_count(0)
+                if value is None:
+                    expect(queue_card.locator('.queue-chip-warn', has_text='Chưa khai thác dị ứng')).to_be_visible()
+                else:
+                    expect(queue_card).not_to_contain_text('Không dị ứng')
+                    expect(queue_card).not_to_contain_text('Chưa khai thác dị ứng')
                 pick(page, 'pharmacy-rx', rx)
                 expect(page.locator('.pharmacy-allergy')).to_have_count(0)
+                detail = page.locator('#r5-rx-detail')
+                if value is None:
+                    expect(detail.locator('.queue-chip-warn')).to_have_text('Chưa khai thác dị ứng')
+                    expect(detail.locator('.queue-chip-warn')).to_be_visible()
+                else:
+                    expect(detail.locator('.queue-allergy-none')).to_have_text('Không dị ứng')
+                    expect(detail.locator('.queue-allergy-none')).to_be_visible()
                 page.locator(f'[data-action=dispense][data-id="{rx}"]').click()
                 confirm = page.locator('#ui6-dialog')
                 expect(confirm).to_be_visible()

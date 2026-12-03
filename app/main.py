@@ -311,8 +311,14 @@ def patients(q:str='',u=Depends(principal)):
             else:
                 wh+=(' AND ' if wh else ' WHERE ')+ 'EXISTS (SELECT 1 FROM visits v JOIN visit_nurses n ON n.visit_id=v.id WHERE v.patient_id=p.id AND n.nurse_id=? AND n.active=1)'
             args.append(u['id'])
-        sql=f'SELECT p.id,p.code,p.full_name,p.date_of_birth,p.sex,p.phone,p.address,p.document_type,p.document_number,p.citizen_id FROM patients p {wh} ORDER BY p.id DESC LIMIT 100'
-        return [redact_document(dict(x)) for x in c.execute(sql,args)]
+        show_allergy = 'reception' in u['roles']
+        allergy_column = ',p.allergies' if show_allergy else ''
+        sql=f'SELECT p.id,p.code,p.full_name,p.date_of_birth,p.sex,p.phone,p.address,p.document_type,p.document_number,p.citizen_id{allergy_column} FROM patients p {wh} ORDER BY p.id DESC LIMIT 100'
+        rows = [redact_document(dict(x)) for x in c.execute(sql,args)]
+        if show_allergy:
+            for row in rows:
+                row.update(allergy_fields(row.pop('allergies')))
+        return rows
 
 @app.get('/api/patients/{patient_id}')
 def patient_detail(patient_id:int,u=Depends(principal)):
@@ -713,7 +719,8 @@ def get_rx(u=Depends(principal), visit_id:int|None=None,
            offset:Annotated[int,Query(ge=0,le=1000000)]=0):
     require(u,'doctor','pharmacy')
     with db() as c:
-        allergy_column = ',p.allergies AS patient_allergies' if 'pharmacy' in u['roles'] else ''
+        show_allergy = 'pharmacy' in u['roles']
+        allergy_column = ',p.allergies AS patient_allergies' if show_allergy else ''
         sql="SELECT rx.*,v.patient_id,p.full_name AS patient_name,p.code AS patient_code"+allergy_column+" FROM prescriptions rx JOIN visits v ON v.id=rx.visit_id JOIN patients p ON p.id=v.patient_id"
         args=[];where=[]
         if 'doctor' in u['roles'] and 'pharmacy' not in u['roles']:
@@ -724,6 +731,9 @@ def get_rx(u=Depends(principal), visit_id:int|None=None,
         sql+=' ORDER BY rx.id DESC'
         if limit is not None:sql+=' LIMIT ? OFFSET ?';args.extend((limit,offset))
         rows=[dict(x) for x in c.execute(sql,args)]
+        if show_allergy:
+            for row in rows:
+                row.update(allergy_fields(row['patient_allergies']))
         by_id={rx['id']:rx for rx in rows}
         for rx in rows:rx['items']=[]
         if rows:
@@ -1162,7 +1172,7 @@ from .workflows_v050 import install_v050
 install_v050(app,db,principal,require,audit,visit_access,NOW)
 from .manager_visits import install_manager_visits
 install_manager_visits(app,db,principal,require)
-from .doctor_workspace import add_allergy_state, install_doctor_workspace
+from .doctor_workspace import add_allergy_state, allergy_fields, install_doctor_workspace
 install_doctor_workspace(app,db,principal,require,audit,visit_access,NOW)
 from .ui_settings import install_ui_settings
 install_ui_settings(app,db,principal,require,audit,FILES)

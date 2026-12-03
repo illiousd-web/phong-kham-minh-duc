@@ -442,7 +442,6 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
     from urllib.parse import urlsplit
     tag='Nhãn dị ứng giả lập '+secrets.token_hex(5)
     ids=[]
-    patients=[]
     allergies=[None,'Không dị ứng','   ','Chất giả lập A','Chất giả lập B','Chất giả lập C']
     for number,allergy in enumerate(allergies):
         data={'full_name':f'{tag} {number}','sex':'Nữ','date_of_birth':'1990-01-01','phone':'0900000000'}
@@ -451,7 +450,6 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
         patient=clients['reception'].post('/api/patients',json=data)
         assert patient.status_code==201,patient.text
         pid=patient.json()['id']
-        patients.append(pid)
         with db(True) as c:c.execute('UPDATE patients SET allergies=? WHERE id=?',(allergy,pid))
         response=clients['reception'].post('/api/visits',json={
             'patient_id':pid,'doctor_id':IDS['doctor'],'service_id':SERVICE})
@@ -463,22 +461,38 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
             return [r['object_id'] for r in c.execute(
                 f"SELECT object_id FROM audit_log WHERE event='clinical_viewed' AND user_id=? AND object_type='visit' AND object_id IN ({marks})",
                 (IDS['doctor'],*ids))]
+    def document_views():
+        with db() as c:
+            return c.execute(
+                "SELECT COUNT(*) FROM audit_log WHERE event='patient_document_viewed' AND user_id=?",
+                (IDS['doctor'],),
+            ).fetchone()[0]
     assert viewed()==[]
+    before_document_views = document_views()
     origin,certdir=https_server
     cert=x509.load_pem_x509_certificate((certdir/'server.crt').read_bytes())
     pin=base64.b64encode(hashlib.sha256(cert.public_key().public_bytes(serialization.Encoding.DER,serialization.PublicFormat.SubjectPublicKeyInfo)).digest()).decode()
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--ignore-certificate-errors-spki-list='+pin])
         try:
+            if os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR'):
+                assert browser.version.split('.')[0] == os.environ['MINHDUC_EXPECT_CHROMIUM_MAJOR']
             page=browser.new_page(viewport={'width':width,'height':height})
             details=[]
             page.on('request',lambda request:details.append(request.url) if re.fullmatch(r'/api/visits/\d+',urlsplit(request.url).path) else None)
             patient_requests=[]
             page.on('request',lambda request:patient_requests.append(int(urlsplit(request.url).path.rsplit('/',1)[1]))
                     if re.fullmatch(r'/api/patients/\d+',urlsplit(request.url).path) else None)
+            queue_requests = []
+            page.on('request', lambda request: queue_requests.append(request.url)
+                    if urlsplit(request.url).path == '/api/doctor/queue' else None)
             page.goto(origin)
             page.locator('[name="username"]').fill('test_doctor');page.locator('[name="password"]').fill(PASSWORDS['doctor'])
             page.locator('[data-form="login"] button').click();expect(page.locator('.account-trigger')).to_be_visible();settle(page)
+            assert len(queue_requests) == 1
+            assert patient_requests == []
+            assert document_views() == before_document_views
+            queue_requests.clear()
             page.locator('[name="doctor_query"]').fill(tag)
             page.locator('[data-form="doctor-filter"] button').click();settle(page)
             cards=page.locator('.doctor-waiting .queue-item')
@@ -488,14 +502,9 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
             assert viewed()==[]
             expect(labels).to_have_count(3)
             assert details==[]
-            assert set(patient_requests).intersection(patients) == set(patients[3:])
-            with db() as c:
-                document_views = c.execute(
-                    "SELECT COUNT(*) FROM audit_log WHERE event='patient_document_viewed' "
-                    "AND user_id=? AND object_type='patient' AND object_id=?",
-                    (IDS['doctor'], str(patients[3])),
-                ).fetchone()[0]
-            assert document_views == patient_requests.count(patients[3]) > 0
+            assert len(queue_requests) == 1
+            assert patient_requests == []
+            assert document_views() == before_document_views
             # THIET_KE_UI.md §5.2 and §7c2 require the original allergy text on the chip.
             assert labels.evaluate_all('es => es.map(e => e.title)') == allergies[3:]
             pick(page,'visit',ids[3])
@@ -511,13 +520,19 @@ def test_u1c_queue_allergy_flags_do_not_view_records(https_server,clients,width,
         selected={r['id']:r for r in rows if r['id'] in ids}
         assert set(selected)==set(ids)
         assert [selected[i]['has_allergy'] for i in ids]==[0,0,0,1,1,1]
-        for row in selected.values():
+        for ident, allergy in zip(ids, allergies):
+            row = selected[ident]
             assert 'allergies' not in row and 'patient_allergies' not in row
-            assert not any(value in str(row) for value in allergies[3:])
+            if path.startswith('/api/doctor/queue') and allergy in allergies[3:]:
+                assert row['allergy_text'] == allergy
+            else:
+                assert 'allergy_text' not in row
+                assert not any(value in str(row) for value in allergies[3:])
     rows=clients['reception'].get('/api/visits').json()
     selected=[r for r in rows if r['id'] in ids]
     assert len(selected)==6
-    assert all('has_allergy' not in r and 'allergies' not in r and 'patient_allergies' not in r for r in selected)
+    assert all({'has_allergy', 'allergies', 'patient_allergies', 'allergy_state', 'allergy_text'}.isdisjoint(r)
+               for r in selected)
 
 
 @pytest.mark.parametrize('width,height',[(1366,768),(390,844)])
@@ -1254,6 +1269,51 @@ def test_ui1_doctor_allergy_uses_server_state_and_preserves_text(ui6_page, clien
     page.keyboard.press('F2')
     settle(page)
     expect(page.locator('#doctor_query')).to_be_focused()
+
+
+def test_s2_reception_search_allergy_states(ui6_page, clients):
+    from secrets import token_hex
+
+    tag = 'Dị ứng lễ tân giả lập ' + token_hex(5)
+    allergy = 'Thuốc giả lập <A> & B\nPhát ban'
+    for suffix, value in [('Chưa hỏi', '   '), ('Đã hỏi', '  KHÔNG   DỊ ỨNG '), ('Có phản ứng', allergy)]:
+        response = clients['reception'].post('/api/patients', json={
+            'full_name': f'{tag} {suffix}', 'sex': 'Nữ', 'date_of_birth': '1990-01-01',
+            'phone': '0900000000',
+        })
+        assert response.status_code == 201, response.text
+        with db(True) as c:
+            c.execute('UPDATE patients SET allergies=? WHERE id=?', (value, response.json()['id']))
+
+    page = ui6_page('reception')
+    page.locator('#search-patients').fill(tag)
+    page.locator('[data-form=patient-search] button').first.click()
+    settle(page)
+    cards = page.locator('[data-r2-patient-card]')
+    expect(cards).to_have_count(3)
+
+    red = cards.filter(has_text='Có phản ứng').locator('.queue-chip-danger')
+    expect(red).to_be_visible()
+    expect(red.locator('svg')).to_be_visible()
+    expect(red).to_have_css('color', 'rgb(180, 35, 24)')
+    assert red.locator('span').text_content() == 'Dị ứng: ' + allergy
+    unknown = cards.filter(has_text='Chưa hỏi').locator('.queue-chip-warn')
+    expect(unknown).to_have_text('Chưa khai thác dị ứng')
+    expect(unknown).to_be_visible()
+    none = cards.filter(has_text='Đã hỏi')
+    expect(none.locator('.queue-chip')).to_have_count(0)
+    expect(none).not_to_contain_text('Không dị ứng')
+    assert page.viewport_size['width'] == 390
+    no_horizontal_scroll(page)
+    evidence = Path('test_evidence/s2')
+    evidence.mkdir(parents=True, exist_ok=True)
+    page.locator('.r2-patients').screenshot(path=str(evidence/'le-tan-di-ung-390.png'))
+    none.get_by_role('button', name='Chọn', exact=True).click()
+    settle(page)
+    expect(page.locator('#visit-step .queue-allergy-none')).to_have_text('Không dị ứng')
+    expect(page.locator('#visit-step .queue-allergy-none')).to_be_visible()
+    expect(page.locator('[data-form=allergies] [name=allergy_state]')).to_have_value('none')
+    no_horizontal_scroll(page)
 
 
 @pytest.mark.parametrize('width,mobile', [(480, True), (481, False)])

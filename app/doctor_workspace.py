@@ -12,15 +12,22 @@ from .manager_visits import fold_name, _utc_start, _day
 from .m6 import fold
 
 
-def add_allergy_state(visit):
-    allergies = visit.pop('allergies') or ''
-    if not allergies.strip():
+def allergy_fields(allergies, *, include_text=True):
+    if not (allergies or '').strip():
         state = 'chua_khai_thac'
     elif fold(allergies) == 'khong di ung':
         state = 'khong'
     else:
         state = 'co'
-    visit.update(allergy_state=state, has_allergy=int(state == 'co'))
+    fields = {'allergy_state': state}
+    if include_text and state == 'co':
+        fields['allergy_text'] = allergies
+    return fields
+
+
+def add_allergy_state(visit, *, include_text=False):
+    fields = allergy_fields(visit.pop('allergies'), include_text=include_text)
+    visit.update(fields, has_allergy=int(fields['allergy_state'] == 'co'))
     return visit
 
 class AllergiesInput(BaseModel):
@@ -70,7 +77,7 @@ def doctor_queue(c, uid, day='', q=''):
         (*args, uid)).fetchall()
     needle = fold_name(q[:100])
     from .administrative import months_old
-    return {'day': day, 'visits': [add_allergy_state(dict(r, age_months=months_old(r['date_of_birth'])))
+    return {'day': day, 'visits': [add_allergy_state(dict(r, age_months=months_old(r['date_of_birth'])), include_text=True)
                                    for r in rows if needle in fold_name(r['patient_name'])]}
 
 
