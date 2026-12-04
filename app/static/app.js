@@ -1022,9 +1022,6 @@ function reportMoney(value,refund=false) {
 function reportStats(items) {
  return `<div class="cards report-stats">${items.map(([label,value])=>`<div class="stat"><span>${esc(label)}</span><b>${value}</b></div>`).join('')}</div>`;
 }
-function reportDetails(fields) {
- return `<td class="report-details"><details><summary>Chi tiết</summary><dl>${fields.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl></details></td>`;
-}
 function bindManagementTables(root,key) {
  root.querySelectorAll('.tablebox > .table').forEach((table,index)=>{
   const headings=[...table.tHead.rows[0].cells];
@@ -1173,14 +1170,11 @@ async function stockPanel(stockList,meds) {
  const receipt=`<section class="card r5-stock-form s2b-form" id="r5-receipt"><h2>${step('+','Nhập lô mới (phiếu nhập kho)')}</h2>${write?`<form data-form="stock-receipt" class="fields">${field('Nhà cung cấp','supplier')}${field('Số hóa đơn','invoice_no')}${dateField('Ngày hóa đơn','invoice_date')}${selectField('Mặt hàng','medicine_id',options)}${field('Số lô','lot_number','text','LO-001',true)}${dateField('Hạn sử dụng','expiry_date',true)}${field('Số lượng (đơn vị cơ sở)','quantity','number','',true)}${financial?field('Giá nhập / đơn vị cơ sở (trước VAT)','unit_cost','number')+field('VAT (%)','vat_rate','number')+'<div class="field"><label>Thành tiền (gồm VAT)</label><output data-s2b-total>chưa có giá</output></div>':''}<div class="wide"><button class="btn">Lưu phiếu nhập</button></div></form>`:''}${printButtons('receipts',receipts)}</section>`;
  const expired=stockList.filter(l=>!l.controlled&&!l.quarantined&&l.quantity>0&&l.expiry_date<new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Ho_Chi_Minh'}));
  const issue=`<section class="card r5-stock-form s2b-form" id="r5-issue"><h2>Xuất kho</h2>${write?`<form data-form="stock-issue" class="fields">${selectField('Mặt hàng','medicine_id',options)}${field('Số lượng (đơn vị cơ sở)','quantity','number','',true)}${selectField('Loại xuất','reason',[['internal','Sử dụng nội bộ'],['supplier_return','Trả nhà cung cấp'],['expired_disposal','Hủy hết hạn']])}${field('Lý do xuất kho','purpose','text','Sử dụng nội bộ',true)}${field('Người nhận','recipient','text','',true)}${selectField('Lô hủy hết hạn (chỉ dùng khi hủy)','lot_id',[['','Chọn lô đã hết hạn'],...expired.map(l=>[l.id,l.name+' · '+l.lot_number])])}<div class="wide"><button class="btn">Lưu phiếu xuất</button></div></form>`:''}${printButtons('issues',issues)}</section>`;
- const reportCols=[['Thuốc',180],['Tồn đầu',112,'r'],['Nhập',112,'r'],['Xuất',112,'r'],['Tồn cuối',112,'r'],['Doanh thu thuần',160,'r'],['Chi tiết',220]];
- const reportRows=report.rows.map(row=>{
-  const extra=[['Trả lại (giảm doanh thu)',row.returns_revenue]];
-  if(financial)extra.push(['Giá vốn bán',row.cogs_sold],['Xuất nội bộ',row.cost_internal],['Trả NCC',row.cost_supplier_return],['Hủy hết hạn',row.cost_expired],['Lãi gộp',row.gross_profit]);
-  const stockReportMoney=value=>value===null?'chưa có giá':reportMoney(value);
-  return '<tr>'+stockCell(row.name)+['opening','received','issued','closing'].map(key=>`<td class="r">${reportNumber(row[key])}</td>`).join('')+
-   `<td class="r">${stockReportMoney(row.revenue)}</td>`+reportDetails(extra.map(([label,value])=>[label,stockReportMoney(value)]))+'</tr>';
- });
+ const reportCols=[['Thuốc',290],['Tồn đầu',130,'r'],['Nhập',130,'r'],['Xuất',130,'r'],['Tồn cuối',130,'r']];
+ if(financial)reportCols.push(['Giá vốn bán',190,'r'],['Xuất nội bộ',190,'r'],['Trả NCC',190,'r'],['Hủy hết hạn',190,'r']);
+ reportCols.push(['Trả lại (giảm doanh thu)',240,'r'],['Doanh thu thuần',190,'r']);
+ if(financial)reportCols.push(['Lãi gộp',190,'r']);
+ const reportRows=report.rows.map(row=>'<tr>'+stockCell(row.name)+['opening','received','issued','closing'].map(key=>stockCell(row[key],'r')).join('')+(financial?['cogs_sold','cost_internal','cost_supplier_return','cost_expired'].map(key=>stockCell(stockMoney(row[key]),'r')).join(''):'')+stockCell(stockMoney(row.returns_revenue),'r')+stockCell(stockMoney(row.revenue),'r')+(financial?stockCell(stockMoney(row.gross_profit),'r'):'')+'</tr>');
  const reporting=`<section class="card s2b-form" id="r5-report"><h2>Báo cáo xuất nhập tồn · ${showDay(report.date_from)}–${showDay(report.date_to)}</h2><form data-form="s2b-period" class="fields">${selectField('Chọn kỳ','period',[['month','Tháng'],['quarter','Quý'],['range','Từ ngày–đến ngày']])}${field('Tháng (yyyy-mm)','month','month')}${selectField('Quý','quarter',[[1,'Quý I'],[2,'Quý II'],[3,'Quý III'],[4,'Quý IV']])}${field('Năm','year','number','yyyy')}${dateField('Từ ngày','date_from')}${dateField('Đến ngày','date_to')}<div class="wide"><button class="btn">Xem báo cáo</button></div></form>${stockTable('report-'+financial,reportCols,reportRows,{stockLayout:true,emptyLabel:'Không có dữ liệu xuất nhập tồn. Chọn kỳ khác rồi bấm Xem báo cáo.'})}<div class="multi-actions">${btn('In báo cáo','s2b-report-export','data-format="pdf"')}${btn('Xuất Excel','s2b-report-export','data-format="xlsx"')}</div><p class="notice">Giá nhập, giá vốn, giá trị tồn và lãi chỉ dành cho Quản trị / Chủ kho thuốc. Lô chưa biết giá không được tính bằng 0.</p></section>`;
  const unknown=stockList.filter(l=>l.unit_cost===null);
  const legacy=financial&&unknown.length?`<section class="card s2b-form"><h2>Bổ sung giá lô cũ · chưa có giá</h2><form data-form="s2b-legacy-cost" class="fields">${selectField('Lô cũ','lot_id',unknown.map(l=>[l.id,l.name+' · '+l.lot_number]))}${field('Giá nhập / đơn vị cơ sở','unit_cost','number','',true)}${field('Căn cứ bổ sung giá','reason','text','',true)}<div class="wide"><button class="btn">Bổ sung giá và ghi nhật ký</button><p class="hint">Giá vốn của giao dịch đã lưu được giữ nguyên.</p></div></form></section>`:'';

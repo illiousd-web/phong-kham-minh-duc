@@ -1815,6 +1815,10 @@ body[data-screen=cashier] #toast {
   }
 }
 @media screen and (max-width: 480px) {
+  .stock-table-wrap {
+    padding: 0;
+    scroll-padding: 0;
+  }
   .r3-locked .toolbar-actions > input {
     min-width: 0;
   }
