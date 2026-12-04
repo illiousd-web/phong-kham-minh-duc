@@ -101,7 +101,52 @@ const M6={
   return this.itemTable(rx)+advice.map(([label,text])=>`<p class="r3-rx-advice"><b>${label}</b><br>${esc(text)}</p>`).join('');
  },
  printButtons(id,locked=false){return `<div class="multi-actions">${locked?`<button type="button" class="btn" data-m6-download="${id}" data-fmt="pdf" data-r3-print="true">In đơn</button>`:''}${cap('doctor')?`<button type="button" class="ghost" data-s2c-sign="clinical_rx" data-id="${id}">Ký</button>`:''}<button class="ghost" data-m6-download="${id}" data-fmt="pdf">Tải PDF đơn</button><button class="ghost" data-m6-download="${id}" data-fmt="docx">Tải Word đơn</button>${cap('doctor')?`<button class="ghost" data-m6-download="${id}" data-fmt="json">Xuất JSON đơn đã khóa</button>`:''}</div>`},
- async list(){if(this.listUser!==auth.user.id){this.listUser=auth.user.id;this.filter='locked';this.offset=0}const q=new URLSearchParams({status:this.filter,limit:30,offset:this.offset});const result=await api('/clinical-prescriptions?'+q);return `<section class="r3-locked"><div class="r2-top"><section class="r2-hero"><h1>Đơn thuốc đã khóa</h1><p>Đơn đã xác nhận không sửa được. Muốn thay đổi: tạo đơn thay thế có lý do.</p></section>${r2Stats([['prescriptions',this.statuses[this.filter],result.total]])}</div>`+card(`<div class="toolbar-actions"><label>Lọc trạng thái <select data-m6-filter>${Object.entries(this.statuses).filter(([k])=>cap('doctor')||k==='locked').map(([k,v])=>`<option value="${k}" ${k===this.filter?'selected':''}>${v}</option>`).join('')}</select></label><span>${result.total} đơn</span><input data-r3-rx-search placeholder="Tìm mã đơn hoặc mã lượt trên trang này" aria-label="Tìm mã đơn hoặc mã lượt trên trang này"></div>`+t(result.items.map(x=>`<tr data-r3-rx-key="${esc((x.local_code||'')+' '+x.id+' '+x.visit_id)}"><td><b>${esc(x.local_code||'#'+x.id)}</b><div class="muted">Lượt #${x.visit_id}</div></td><td>${this.statuses[x.status]}<br>${esc(x.local_code||'CHƯA CÓ MÃ ĐƠN')}<br>CHƯA LIÊN THÔNG</td><td><button data-m6="view" data-id="${x.id}">Xem nội dung đơn</button>${this.printButtons(x.id,x.status==='locked')}</td></tr>`),['Đơn','Trạng thái','In / xuất'])+`<button data-m6="prev" ${this.offset?'':'disabled'}>Trang trước</button><button data-m6="next" ${this.offset+30<result.total?'':'disabled'}>Trang sau</button>`,'Danh sách đơn thuốc')+'</section>'},
+ listRow(rx){
+  const key=[rx.local_code,rx.id,rx.visit_id,rx.visit_code,rx.patient_name].filter(Boolean).join(' ');
+  const medications=(rx.medication_summary||[]).map(item=>{
+   const label=`${item.name} × ${item.quantity} ${item.unit}`;
+   return `<li title="${esc(label)}">${esc(label)}</li>`;
+  });
+  if(rx.medication_more)medications.push(`<li>+${rx.medication_more}</li>`);
+  const tone={locked:'done',draft:'warn',cancelled:'neutral'}[rx.status];
+  const status=`<span class="queue-chip queue-chip-${tone}">${this.statuses[rx.status]}</span>`;
+  const dispensing=rx.locked_at&&rx.dispensation_status===null?'<span class="queue-chip queue-chip-neutral">Chưa có dữ liệu cấp phát</span>':'';
+  return `<tr data-r3-rx-key="${esc(key)}">
+   <td><b>${esc(rx.local_code||'#'+rx.id)}</b><div class="muted">Lượt ${esc(rx.visit_code||'#'+rx.visit_id)}</div></td>
+   <td><b class="waiting-name" title="${esc(rx.patient_name||'')}">${esc(rx.patient_name||'—')}</b></td>
+   <td>${medications.length?'<ul class="locked-rx-summary">'+medications.join('')+'</ul>':'—'}</td>
+   <td>${status}<br>${esc(rx.local_code||'CHƯA CÓ MÃ ĐƠN')}<br>CHƯA LIÊN THÔNG<div>${dispensing}</div></td>
+   <td><button data-m6="view" data-id="${rx.id}">Xem nội dung đơn</button>${this.printButtons(rx.id,rx.status==='locked')}</td>
+  </tr>`;
+ },
+ async list(){
+  if(this.listUser!==auth.user.id){
+   this.listUser=auth.user.id;
+   this.filter='locked';
+   this.offset=0;
+  }
+  const q=new URLSearchParams({status:this.filter,limit:30,offset:this.offset});
+  const result=await api('/clinical-prescriptions?'+q);
+  const filters=Object.entries(this.statuses).filter(([key])=>cap('doctor')||key==='locked').map(([key,label])=>{
+   return `<option value="${key}" ${key===this.filter?'selected':''}>${label}</option>`;
+  }).join('');
+  const toolbar=`<div class="toolbar-actions"><label>Lọc trạng thái <select data-m6-filter>${filters}</select></label>
+   <span>${result.total} đơn</span><input data-r3-rx-search placeholder="Tìm tên, mã đơn hoặc mã lượt trên trang này"
+    aria-label="Tìm tên, mã đơn hoặc mã lượt trên trang này"></div>`;
+  const columns=['Số đơn','Người bệnh','Thuốc','Trạng thái','In / xuất'];
+  const rows=result.items.length?
+   `<div class="tablebox" tabindex="0" aria-label="Danh sách đơn thuốc"><table class="table">
+    <colgroup>${columns.map(()=>'<col>').join('')}</colgroup>
+    <thead><tr>${columns.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
+    <tbody>${result.items.map(rx=>this.listRow(rx)).join('')}</tbody></table></div>`:
+   empty('Chưa có đơn trong danh sách này. Chọn trạng thái khác nếu có.');
+  const pager=`<div class="toolbar-actions"><button data-m6="prev" ${this.offset?'':'disabled'}>Trang trước</button>
+   <button data-m6="next" ${this.offset+30<result.total?'':'disabled'}>Trang sau</button></div>`;
+  return `<section class="r3-locked"><div class="r2-top"><section class="r2-hero"><h1>Đơn thuốc đã khóa</h1>
+   <p>Đơn đã xác nhận không sửa được. Muốn thay đổi: tạo đơn thay thế có lý do.</p></section>
+   ${r2Stats([['prescriptions',this.statuses[this.filter],result.total]])}</div>
+   ${card(toolbar+rows+pager,'Danh sách đơn thuốc')}</section>`;
+ },
  async admin(){const s=await api('/prescription-settings');const drugs=await api('/drugs?status=unreviewed&limit=100&offset='+this.drugOffset+'&q='+encodeURIComponent(this.drugQuery));this.drugs=drugs;return card(`<form data-m6-form="settings" class="fields">${[['Mã cơ sở KCB (5 ký tự)','clinic_facility_code'],['Tên đơn vị','clinic_name'],['Địa chỉ cơ sở','clinic_address'],['Điện thoại cơ sở','clinic_phone']].map(([l,k])=>this.input(l,k,s[k])).join('')}<button class="btn">Lưu thông tin cơ sở</button></form>`,'Cài đặt đơn thuốc')+card(`<button type="button" class="ghost" data-m6="template">Tải Excel mẫu giả lập</button><form data-m6-form="import"><label>Excel thuốc (sheet DanhMucThuoc)<input type="file" name="file" accept=".xlsx" required></label><label><input type="checkbox" name="commit"> Nạp sau khi đã xem trước đúng tệp</label><button class="btn">Xem trước / Nạp thuốc</button><div class="m6-preview"></div></form><p>Chỉ dùng tệp của cơ sở; dòng tên bắt đầu VÍ DỤ được bỏ qua. Thuốc đã rà soát không bị Excel ghi đè.</p>`,'Nhập Excel tùy chọn')+card(`<form data-m6-form="search"><label>Tìm thuốc chưa rà soát<input name="q" value="${esc(this.drugQuery)}"></label><button class="ghost">Tìm thuốc</button></form>`+drugs.map(x=>`<details><summary>#${x.id} · ${esc(x.name)} ${esc(x.strength)}</summary><form data-m6-form="drug" data-id="${x.id}" class="fields">${[['Tên thuốc','name'],['Hoạt chất','ingredient'],['Tên thương mại','brand_name'],['Hàm lượng','strength'],['Dạng bào chế','dosage_form'],['Đường dùng','route'],['Đơn vị','unit'],['Số đăng ký','registration_number'],['Mã thuốc quốc gia','national_code'],['Nhà sản xuất','manufacturer'],['Ghi chú','notes']].map(([l,k])=>this.input(l,k,x[k]||'')).join('')}<label>Trạng thái<select name="review_status"><option value="unreviewed">Chưa rà soát</option><option value="reviewed">Đã rà soát</option><option value="inactive">Ngừng dùng</option></select></label><label>Thuốc độc<input type="checkbox" name="toxic" ${x.toxic?'checked':''}></label><label>Thuốc N/H<select name="controlled_type">${[['','Không khai cờ N/H'],['N','Gây nghiện'],['H','Hướng thần'],['precursor','Tiền chất']].map(([v,l])=>`<option value="${v}" ${v===x.controlled_type?'selected':''}>${l}</option>`).join('')}</select></label><button class="btn">Lưu rà soát</button></form><label>Mã mục giữ lại<input name="merge_target_${x.id}" inputmode="numeric"></label><button data-m6="merge" data-id="${x.id}">Gộp vào mục giữ lại</button></details>`).join('')+`<button data-m6="drugs-prev" ${this.drugOffset?'':'disabled'}>Trang trước</button><button data-m6="drugs-next" ${drugs.length===100?'':'disabled'}>Trang sau</button>`,'Thuốc chưa rà soát')},
  showErrors(error){const form=document.querySelector('[data-m6-form="rx"]');if(!form){const preview=document.querySelector('.m6-preview');if(preview)preview.textContent=(error.errors||[]).map(e=>'Dòng '+e.row+': '+e.message).join(' · ')||error.message;notify(error.message,true);return}form.querySelectorAll('.m6-row').forEach(r=>r.classList.remove('m6-invalid'));form.querySelectorAll('.m6-error').forEach(x=>x.textContent='');form.querySelectorAll('[aria-invalid]').forEach(x=>x.removeAttribute('aria-invalid'));for(const e of error.errors||[]){if(e.row){const row=form.querySelectorAll('.m6-row')[e.row-1];row?.classList.add('m6-invalid');const input=row?.querySelector(`[name="${e.field}"]`);if(input){input.setAttribute('aria-invalid','true');input.closest('label').querySelector('.m6-error').textContent=e.message}}}form.querySelector('.m6-errors').textContent=(error.errors||[]).map(e=>(e.row?'Dòng '+e.row+': ':'')+e.message).join(' · ')||error.message;notify(error.message,true)}
 };

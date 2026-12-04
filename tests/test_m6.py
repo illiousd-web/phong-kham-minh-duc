@@ -69,3 +69,23 @@ def test_allergy_matching_by_component_case_and_accents():
     assert allergy_matches('Amoxicillin',{'ingredient':'AMOXICILLIN + Acid clavulanic'})==['amoxicillin']
     assert allergy_matches('Ámoxicillin',{'name':'Thuốc AMOXICILLIN 500 mg'})==['amoxicillin']
     assert not allergy_matches('Amoxicillin',{'ingredient':'Pseudoamoxicillin'})
+
+
+def test_locked_list_saved_summary_one_sql_sqlite(monkeypatch):
+    import sqlite3
+
+    from tests.m6_cases import check_locked_list
+    from tests.test_workflows import prepare_visit
+
+    clients, ids = context()
+    _, visit = prepare_visit()
+    statements = []
+    connect = sqlite3.connect
+
+    def traced(*args, **kwargs):
+        connection = connect(*args, **kwargs)
+        connection.set_trace_callback(statements.append)
+        return connection
+
+    monkeypatch.setattr(sqlite3, 'connect', traced)
+    check_locked_list(clients, ids, db, visit, statements)
