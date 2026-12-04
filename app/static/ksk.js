@@ -1,5 +1,55 @@
 'use strict';
-/* global SCREENS, menus, api, auth, authHeader, notify, render, esc, money, stockTable, stockCell, bindStockTables, stockDownload, showDay, stickyOffset, KskBilling, connectedFetch, readConnected, showSaveError, openSharedDialog */
+/* global SCREENS, menus, api, auth, authHeader, notify, render, esc, empty, reportMoney, stockTable, stockCell, bindStockTables, stockDownload, showDay, stickyOffset, KskBilling, connectedFetch, readConnected, trackWrite, showSaveError, openSharedDialog, canLeave, runSaving, registerDraftSave, formDraft, cleanDraft, updateDraft */
+/* exported kskChip, kskTable, kskMemberStatus, kskRosterSearch, kskSearchFields, bindKskSearch */
+
+function kskChip(label,tone){
+ return `<span class="queue-chip queue-chip-${tone}">${esc(label)}</span>`;
+}
+
+function kskTable(key,columns,rows,message){
+ return rows.length?stockTable(key,columns,rows):empty(message);
+}
+
+function kskMemberStatus(person,visitId){
+ if(person.delivered)return kskChip('Đã trả kết quả','done');
+ if(person.signed)return kskChip('Đã ký kết luận','done');
+ if(person.absent)return kskChip('Vắng','neutral');
+ if(person.admitted||visitId)return kskChip('Đã tiếp nhận'+(visitId?' #'+visitId:''),'info');
+ return kskChip('Chờ tiếp nhận','warn');
+}
+
+function kskRosterSearch(query=''){
+ return `<label class="field ksk-search">Tìm người khám
+  <input type="search" data-ksk-search placeholder="Tên, mã người khám hoặc mã nhân viên" value="${esc(query)}"></label>
+  <div data-ksk-no-match hidden>${empty('Không tìm thấy người khám. Kiểm tra tên hoặc mã đã nhập.')}</div>`;
+}
+
+function kskSearchFields(person){
+ return esc([person.full_name,person.patient_code,person.employee_code].filter(Boolean).join('\n'));
+}
+
+function bindKskSearch(root,onSearch){
+ const search=root.querySelector('[data-ksk-search]');
+ if(!search)return;
+ const rows=[...root.querySelectorAll('[data-ksk-find]')];
+ if(!rows.length)return;
+ const frame=rows[0].closest('.s2b-table-wrap');
+ const noMatch=root.querySelector('[data-ksk-no-match]');
+ const normalize=value=>{
+  return value.toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+ };
+ const keywords=rows.map(item=>normalize(item.dataset.kskFind));
+ function apply(){
+  onSearch?.(search.value);
+  const query=normalize(search.value.trim());
+  rows.forEach((item,index)=>{item.hidden=!keywords[index].includes(query);});
+  const found=rows.some(item=>!item.hidden);
+  frame.hidden=!found;
+  noMatch.hidden=found;
+ }
+ search.addEventListener('input',apply);
+ apply();
+}
 
 {
  const statusNames={draft:'Nháp',active:'Đang thực hiện',done:'Đã xong',liquidated:'Đã thanh lý'};
@@ -13,8 +63,10 @@
    `<option value="${esc(id)}" ${String(id)===String(value)?'selected':''}>${esc(title)}</option>`).join('')}</select></label>`;
  const notes=(label,name,value='',limit=1000)=>
   `<label class="field full"><span>${esc(label)}</span><textarea name="${name}" maxlength="${limit}">${esc(value)}</textarea></label>`;
- const button=(label,action,id='',enabled=true)=>
-  `<button class="${action.startsWith('admit-')||action==='confirm-import'?'btn':'ghost'}" type="button" data-ksk-action="${action}" data-id="${esc(id)}" ${enabled?'':'disabled'}>${esc(label)}</button>`;
+ const button=(label,action,id='',enabled=true)=>{
+  const style=action==='admit-selected'?'btn':action==='remove-member'?'btn-danger':'ghost';
+  return `<button class="${style}" type="button" data-ksk-action="${action}" data-id="${esc(id)}" ${enabled?'':'disabled'}>${esc(label)}</button>`;
+ };
  const submit=(label)=>
   `<button class="btn" type="submit">${esc(label)}</button>`;
  const row=(cells)=>
@@ -95,15 +147,17 @@
  }
 
  function overview(data){
-  const contracts=stockTable('ksk-contracts',
+  const contracts=kskTable('ksk-contracts',
    [['Số hợp đồng',168],['Doanh nghiệp',225],['Hiệu lực từ',130,'c'],['Hiệu lực đến',130,'c'],['Trạng thái',156,'c'],['',116]],
    data.contracts.map(x=>row([
     stockCell(x.number),stockCell(x.company_name),stockCell(showDay(x.valid_from),'c'),
-    stockCell(showDay(x.valid_to),'c'),stockCell(statusNames[x.status],'c'),`<td>${button('Mở hợp đồng','contract',x.id)}</td>`
-   ])));
-  const companies=stockTable('ksk-companies',
+    stockCell(showDay(x.valid_to),'c'),`<td class="c">${kskChip(statusNames[x.status],{draft:'warn',active:'info',done:'done',liquidated:'neutral'}[x.status])}</td>`,
+    `<td>${button('Mở hợp đồng','contract',x.id)}</td>`
+   ])),'Chưa có hợp đồng. Thêm doanh nghiệp rồi lập hợp đồng khám đoàn.');
+  const companies=kskTable('ksk-companies',
    [['Doanh nghiệp',225],['Mã số thuế',150],['Địa chỉ',225],['Người liên hệ',170],['Điện thoại',132]],
-   data.companies.map(x=>row([stockCell(x.name),stockCell(x.tax_code),stockCell(x.address),stockCell(x.contact),stockCell(x.phone)])));
+   data.companies.map(x=>row([stockCell(x.name),stockCell(x.tax_code),stockCell(x.address),stockCell(x.contact),stockCell(x.phone)])),
+   'Chưa có doanh nghiệp. Thêm doanh nghiệp ở bên dưới.');
   return `<section class="card"><h2>Hợp đồng</h2>${contracts}
    ${data.companies.length?contractForm(data.companies):'<p>Thêm doanh nghiệp trước khi lập hợp đồng.</p>'}</section>
    <section class="card"><h2>Doanh nghiệp</h2>${companies}${companyForm()}
@@ -116,17 +170,19 @@
     service.max_age===null?'':'đến '+service.max_age+' tuổi',service.active?'':'đã ngừng dùng'].filter(Boolean);
    return service.name+(conditions.length?' ('+conditions.join(', ')+')':'');
   }).join('; ');
-  return stockTable('ksk-packages',[['Gói khám',180],['Đơn giá',146,'r'],['Dịch vụ và điều kiện',380]],
-   contract.packages.map(pkg=>row([stockCell(pkg.name),stockCell(money(pkg.price),'r'),stockCell(detail(pkg))])))+
+  return kskTable('ksk-packages',[['Gói khám',180],['Đơn giá',146,'r'],['Dịch vụ và điều kiện',380]],
+   contract.packages.map(pkg=>row([stockCell(pkg.name),`<td class="r">${reportMoney(pkg.price)}</td>`,stockCell(detail(pkg))])),
+   'Chưa có gói khám cho hợp đồng này.')+
    (contract.status==='draft'?packageForm(services)+contract.packages.map(pkg=>packageForm(services,pkg)).join(''):'');
  }
 
  function groupList(contract,doctors){
   const editable=!contract.billing_closed&&['draft','active'].includes(contract.status);
-  return stockTable('ksk-groups',
-   [['Ngày khám',130,'c'],['Địa điểm',208],['Bác sĩ trưởng đoàn',190],['Danh sách',110,'r'],['Đã tiếp nhận',135,'r'],['',120]],
+  return kskTable('ksk-groups',
+   [['Ngày khám',130,'c'],['Địa điểm',208],['Bác sĩ trưởng đoàn',190],['Danh sách',110,'r'],['Đã tiếp nhận',135,'r'],['Thao tác',138]],
    contract.groups.map(x=>row([stockCell(showDay(x.exam_date),'c'),stockCell(x.location),stockCell(x.doctor_name),
-    stockCell(x.members,'r'),stockCell(x.admitted,'r'),`<td>${button('Mở danh sách','group',x.id)}</td>`])))+
+    stockCell(x.members,'r'),stockCell(x.admitted,'r'),`<td>${button('Mở danh sách','group',x.id)}</td>`])),
+   'Chưa có đoàn khám cho hợp đồng này.')+
    (editable?groupForm(doctors):'');
  }
 
@@ -135,10 +191,11 @@
   const next=transitions[contract.status];
   return `<div class="multi-actions">${button('Về hợp đồng','back-contracts')}</div>
    <section class="card"><h2>Hợp đồng ${esc(contract.number)}</h2>
-   <p>${esc(company?.name)} · ${esc(statusNames[contract.status])}</p>
+   <p class="ksk-context">${esc(company?.name)} · ${esc(statusNames[contract.status])}
+    ${auth.user.roles.includes('manager')?KskBilling.status(contract.billing_closed):''}</p>
    <p>Hiệu lực ${esc(showDay(contract.valid_from))} – ${esc(showDay(contract.valid_to))} ·
     Dự kiến ${esc(contract.expected_people)} người</p>
-   <p>Công nợ hợp đồng <strong>${money(contract.debt)}</strong></p>
+   <p>Công nợ hợp đồng <strong>${reportMoney(contract.debt)}</strong></p>
    ${contract.payment_terms?`<p>Điều khoản thanh toán ${esc(contract.payment_terms)}</p>`:''}
    ${contract.status==='draft'?contractForm(data.companies,contract):''}
    ${next?button('Chuyển sang '+statusNames[next],'status',next):''}
@@ -156,24 +213,31 @@
   return fields.map(x=>x.label+' ở hồ sơ: '+(x.profile||'(trống)')).join(' · ');
  }
 
- function rosterTable(group,editable){
-  return stockTable('ksk-members',[
-   ['Họ tên',215],['Ngày sinh',128,'c'],['Giới',92,'c'],['Số giấy tờ',144],['Điện thoại',140],
-   ['Mã nhân viên',128],['Bộ phận',172],['Gói',160],['Trạng thái',160,'c'],['Đối chiếu hồ sơ',315],['',110]
+ function rosterTable(group,editable,progress){
+  const byMember=new Map(progress.members.map(person=>[person.id,person]));
+  return kskTable('ksk-members',[
+   ['Họ tên',166],['Mã người khám',136],['Ngày sinh',128,'c'],['Giới',92,'c'],['Số giấy tờ',144],['Điện thoại',140],
+   ['Mã nhân viên',128],['Bộ phận',172],['Gói',160],['Trạng thái',178,'c'],['Đối chiếu hồ sơ',315],['Thao tác',110]
   ],group.members.map(x=>{
    const checkbox=x.visit_id||x.absent||!editable||group.contract_status!=='active'?'':`<input type="checkbox" data-ksk-member="${x.id}"
     aria-label="Chọn ${esc(x.full_name)}">`;
-   return row([
+   const current=byMember.get(x.id)||x;
+   const status=kskMemberStatus(current,x.visit_id);
+   const admission=x.visit_id&&(current.signed||current.delivered)?`<div class="ksk-visit-note">Lượt #${esc(x.visit_id)}</div>`:'';
+   const cells=[
     `<td title="${esc(x.full_name)}"><label class="ksk-person">${checkbox}<span>${esc(x.full_name)}</span></label></td>`,
-    stockCell(showDay(x.date_of_birth),'c'),stockCell(x.sex,'c'),stockCell(x.document_number),stockCell(x.phone),
+    stockCell(x.patient_code),stockCell(showDay(x.date_of_birth),'c'),stockCell(x.sex,'c'),stockCell(x.document_number),stockCell(x.phone),
     stockCell(x.employee_code),stockCell(x.department),stockCell(x.package_name),
-    stockCell(x.visit_id?'Đã tiếp nhận #'+x.visit_id:x.absent?'Vắng':'Chờ tiếp nhận','c'),stockCell(differences(x.differences)),
-    `<td>${editable&&!x.visit_id&&!x.absent?button('Bỏ người','remove-member',x.id):''}</td>`
-   ]);
-  }));
+    `<td class="c">${status}${admission}</td>`,stockCell(differences(x.differences)),
+    `<td><button type="button" class="ghost" data-mau03-member="${x.id}" data-group-id="${group.id}"
+      data-patient-code="${esc(x.patient_code)}">Mở Mẫu 03</button>
+      ${editable&&!x.visit_id&&!x.absent?button('Bỏ người','remove-member',x.id):''}</td>`
+   ];
+   return `<tr data-ksk-find="${kskSearchFields(x)}">${cells.join('')}</tr>`;
+  }),'Chưa có người khám. Thêm từng người hoặc tải tệp lên nếu hợp đồng còn cho phép.');
  }
 
- function groupView(data,contract,group){
+ function groupView(data,contract,group,progress){
   const editable=!contract.billing_closed&&['draft','active'].includes(contract.status);
   const admitted=group.members.filter(x=>x.visit_id).length;
   const canAdmit=editable&&contract.status==='active'&&group.members.some(x=>!x.visit_id&&!x.absent);
@@ -182,7 +246,8 @@
    <button type="button" class="btn" data-mau03-group="${group.id}">Hồ sơ Mẫu 03</button>
    <button type="button" class="ghost" data-k3a-group="${group.id}" data-k3a-contract="${contract.id}">Tiến độ đoàn</button></div>
    <section class="card"><h2>Đoàn ngày ${esc(showDay(group.exam_date))}</h2>
-   <p>Hợp đồng ${esc(contract.number)} · ${esc(group.location)}</p>
+   <p class="ksk-context">Hợp đồng ${esc(contract.number)} · ${esc(group.location)}
+    ${auth.user.roles.includes('manager')?KskBilling.status(contract.billing_closed):''}</p>
    ${doctor?`<p>Bác sĩ trưởng đoàn ${esc(doctor.full_name)}</p>`:''}
    ${group.notes?`<p>${esc(group.notes)}</p>`:''}
    ${editable&&!admitted?groupForm(data.doctors,group):''}</section>
@@ -198,7 +263,7 @@
    ${contract.status==='draft'?'<p>Chuyển hợp đồng sang Đang thực hiện để tiếp nhận.</p>':''}
    ${canAdmit?`<div class="multi-actions">${button('Tiếp nhận đã chọn','admit-selected','',false)}
      ${button('Tiếp nhận cả đoàn','admit-all')}</div>`:''}
-   ${rosterTable(group,editable)}
+   ${group.members.length?kskRosterSearch():''}${rosterTable(group,editable,progress)}
    ${editable&&contract.packages.length?memberForm(contract.packages):''}</section>`;
  }
 
@@ -206,18 +271,66 @@
   const target=root.querySelector('[data-ksk-preview]');
   const columns=[['Dòng',96,'r'],['Trạng thái',115,'c'],['Họ tên',205],['CCCD/định danh',145],
    ['Gói',160],['Lý do và đối chiếu',380]];
-  const rows=response.rows.map(x=>{
+  const heading=document.createElement('h3');
+  heading.textContent='Kết quả xem trước';
+  const summary=document.createElement('p');
+  summary.textContent=Object.entries(response.counts).map(([label,n])=>`${n} ${label}`).join(' · ');
+  const frame=document.createElement('div');
+  frame.className='s2b-table-wrap';
+  frame.tabIndex=0;
+  frame.setAttribute('aria-label','Bảng cuộn ngang và dọc');
+  const table=document.createElement('table');
+  table.className='s2b-table table';
+  table.dataset.stockTable='ksk-preview';
+  const widths=document.createElement('colgroup');
+  table.append(widths);
+  const header=table.createTHead().insertRow();
+  for(const [label,width,align=''] of columns){
+   const col=document.createElement('col');
+   col.dataset.stockWidth=width;
+   widths.append(col);
+   const th=document.createElement('th');
+   th.scope='col';
+   th.className=align;
+   th.title=label;
+   th.textContent=label;
+   const grip=document.createElement('span');
+   grip.className='s2b-grip';
+   grip.tabIndex=0;
+   grip.setAttribute('role','separator');
+   grip.setAttribute('aria-orientation','vertical');
+   grip.setAttribute('aria-label','Đổi độ rộng cột '+label);
+   th.append(grip);
+   header.append(th);
+  }
+  const body=table.createTBody();
+  frame.append(table);
+  for(const x of response.rows){
    const details=[...x.reasons];
    if(Object.keys(x.differences).length){
     details.push(differences(x.differences));
    }
-   return row([stockCell(x.row,'r'),stockCell(x.status,'c'),stockCell(x.data.full_name),
-    stockCell(x.data.document_number),stockCell(x.data.package_name),stockCell(details.join(' · '))]);
-  });
-  target.innerHTML=`<h3>Kết quả xem trước</h3>
-   <p>${Object.entries(response.counts).map(([label,n])=>`${n} ${esc(label)}`).join(' · ')}</p>
-   ${stockTable('ksk-preview',columns,rows)}
-   <div class="multi-actions">${response.can_confirm?button('Xác nhận nhập','confirm-import'):''}</div>`;
+   const cells=[x.row,x.status,x.data.full_name,x.data.document_number,x.data.package_name,details.join(' · ')];
+   const previewRow=body.insertRow();
+   cells.forEach((value,index)=>{
+    const cell=previewRow.insertCell();
+    cell.className=columns[index][2]||'';
+    cell.textContent=value??'';
+    cell.title=cell.textContent;
+   });
+  }
+  const hint=document.createElement('p');
+  hint.className='hint';
+  hint.textContent='Tên dài có dấu …; rê chuột để xem đủ. Kéo vạch tiêu đề để nới cột; bảng hẹp thì vuốt ngang.';
+  target.replaceChildren(heading,summary,frame,hint);
+  if(response.can_confirm){
+   const confirm=document.createElement('button');
+   confirm.type='button';
+   confirm.className='btn';
+   confirm.dataset.kskAction='confirm-import';
+   confirm.textContent='Xác nhận nhập';
+   target.append(confirm);
+  }
   bindStockTables(target);
  }
 
@@ -228,16 +341,16 @@
    headers['X-Preview-Id']=previewId;
   }
   const action=previewId?'confirm':'preview';
-  const response=await connectedFetch(`/api/ksk/groups/${groupId}/import/${action}`,{method:'POST',headers,body:file});
-  if(response.status===401){
-   // Delegate handling of an expired session to the common API client.
-   await api('/ksk');
-  }
-  const data=await readConnected(response,'POST');
-  if(!response.ok){
-   throw new Error(data.detail);
-  }
-  return data;
+  return trackWrite(previewId?'POST':'GET',async()=>{
+   const response=await connectedFetch(`/api/ksk/groups/${groupId}/import/${action}`,{method:'POST',headers,body:file});
+   if(response.status===401){
+    // Delegate handling of an expired session to the common API client.
+    await api('/ksk');
+   }
+   const data=await readConnected(response,'POST');
+   if(!response.ok)throw Object.assign(new Error(data.detail),{status:response.status});
+   return data;
+  });
  }
 
  function formBody(formElement){
@@ -282,21 +395,17 @@
     return;
    }
    busy=true;
-   control.disabled=true;
    const area=control.closest('form')||control;
    if(area.nextElementSibling?.matches('.ui6-error'))area.nextElementSibling.remove();
    try{
     await task();
    }catch(error){
     if(sameScreen()){
-     if(error.network)showSaveError(control,error,()=>run(control,task));
+     if(!area.nextElementSibling?.matches('.ui6-error'))showSaveError(control,error,()=>run(control,task));
      notify(error.message,true);
     }
    }finally{
     busy=false;
-    if(control.isConnected){
-     control.disabled=false;
-    }
    }
   }
 
@@ -325,12 +434,25 @@
   });
   const paths={company:'/ksk/companies',contract:'/ksk/contracts',package:contractPath+'/packages',
    group:contractPath+'/groups',member:groupPath+'/members'};
+  async function saveForm(current){
+   const id=current.dataset.id,kind=current.dataset.kskForm;
+   const body=formBody(current),submitted=JSON.stringify(formDraft(current));
+   if(kind==='package'&&!body.services.length)throw new Error('Cần ít nhất một dịch vụ trong gói.');
+   const result=await api(paths[kind]+(id?'/'+id:''),{method:id?'PUT':'POST',body});
+   cleanDraft(current,submitted);
+   if(kind==='contract'&&!id&&sameScreen())selection.contract=result.id;
+   return true;
+  }
+  for(const current of root.querySelectorAll('[data-ksk-form]:not([data-ksk-form="preview"])')){
+   registerDraftSave(current,()=>saveForm(current));
+  }
   root.addEventListener('submit',event=>{
    const current=event.target;
    if(current.hasAttribute('data-ksk-billing-form')){
     event.preventDefault();
-    void run(event.submitter,async ()=>{
-     const message=await KskBilling.submit(current,billingPath,event.submitter);
+    const trigger=event.submitter||current.querySelector('button[type="submit"]');
+    void run(trigger,async ()=>{
+     const message=await KskBilling.submit(current,billingPath,trigger);
      if(message)await refresh(message);
     });
     return;
@@ -340,28 +462,21 @@
     return;
    }
    event.preventDefault();
-   void run(current.querySelector('button[type="submit"]'),async ()=>{
+   const trigger=event.submitter||current.querySelector('button[type="submit"]');
+   void run(trigger,async ()=>{
     if(kind==='preview'){
-     const input=current.elements.file;
-     const uploaded=input.files[0];
-     const response=await sendExcel(group.id,uploaded,null);
-     if(sameScreen()&&input.files[0]===uploaded){
-      file=uploaded;
-      preview=response.preview_id;
-      renderPreview(root,response);
-     }
+     await runSaving(current,trigger,async()=>{
+      const input=current.elements.file,uploaded=input.files[0];
+      const response=await sendExcel(group.id,uploaded,null);
+      if(sameScreen()&&input.files[0]===uploaded){
+       file=uploaded;
+       preview=response.preview_id;
+       renderPreview(root,response);
+      }
+     },()=>current.requestSubmit(trigger),'Đang kiểm tra…');
      return;
     }
-    const id=current.dataset.id;
-    const body=formBody(current);
-    if(kind==='package'&&!body.services.length){
-     throw new Error('Cần ít nhất một dịch vụ trong gói.');
-    }
-    const result=await api(paths[kind]+(id?'/'+id:''),{method:id?'PUT':'POST',body});
-    if(kind==='contract'&&!id&&sameScreen()){
-     selection.contract=result.id;
-    }
-    await refresh('Đã lưu.');
+    if(await runSaving(current,trigger,()=>saveForm(current),()=>current.requestSubmit(trigger)))await refresh('Đã lưu.');
    });
   });
 
@@ -374,11 +489,15 @@
    const id=control.dataset.id;
    void run(control,async ()=>{
     if(action==='add-rule'){
-     control.closest('form').querySelector('[data-ksk-rules]').insertAdjacentHTML('beforeend',ruleField(data.services));
+     const current=control.closest('form');
+     current.querySelector('[data-ksk-rules]').insertAdjacentHTML('beforeend',ruleField(data.services));
+     updateDraft(current);
      return;
     }
     if(action==='remove-rule'){
+     const current=control.closest('form');
      control.closest('.ksk-rule').remove();
+     updateDraft(current);
      return;
     }
     if(action==='template'){
@@ -390,11 +509,14 @@
      return;
     }
     if(action==='billing'||action==='billing-back'){
+     if(!await canLeave(root))return;
      selection.billing=action==='billing';
     }else if(action==='contract'||action==='back-contracts'){
+     if(!await canLeave(root))return;
      selection.contract=action==='contract'?Number(id):null;
      selection.group=null;
     }else if(action==='group'||action==='back-groups'){
+     if(!await canLeave(root))return;
      selection.group=action==='group'?Number(id):null;
     }else if(action==='status'){
      const label='Chuyển sang '+statusNames[id];
@@ -438,16 +560,18 @@
    Object.assign(selection,{user:auth,contract:null,group:null,billing:false});
   }
   const data=await api('/ksk');
-  const [contract,group]=await Promise.all([
+  const [contract,group,progress]=await Promise.all([
    selection.contract?api('/ksk/contracts/'+selection.contract):null,
-   selection.group?api('/ksk/groups/'+selection.group):null
+   selection.group?api('/ksk/groups/'+selection.group):null,
+   selection.group?api('/ksk/k3a/groups/'+selection.group+'/progress?stage=total'):null
   ]);
   const billing=selection.billing&&contract?await api('/ksk-billing/contracts/'+contract.id):null;
-  const content=billing?KskBilling.view(billing):group?groupView(data,contract,group):
+  const content=billing?KskBilling.view(billing,contract):group?groupView(data,contract,group,progress):
    contract?contractView(data,contract):overview(data);
   return {html:`<div class="ksk-screen">${content}</div>`,after(){
    const root=document.querySelector('.ksk-screen');
    bindStockTables(root);
+   bindKskSearch(root);
    bind(root,data,contract,group);
    root.style.scrollMarginTop=stickyOffset()+'px';
   }};

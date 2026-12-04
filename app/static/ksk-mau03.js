@@ -1,9 +1,9 @@
 'use strict';
-/* global $, LABEL, SCREENS, active:writable, api, auth, card, esc, notify, render, role, showDay, stickyOffset, stockDownload, confirmDiscardChanges, formDraft, canLeave, registerDraftSave, rememberDrafts, cleanDraft, isDirty, dirtyForms, narrowClinicalNote, applyNarrowClinicalView, progressStep, doctorAllergy */
+/* global $, LABEL, SCREENS, active:writable, api, auth, card, empty, esc, notify, render, role, showDay, stickyOffset, stockDownload, confirmDiscardChanges, formDraft, canLeave, registerDraftSave, rememberDrafts, cleanDraft, isDirty, dirtyForms, narrowClinicalNote, applyNarrowClinicalView, progressStep, doctorAllergy, runSaving */
 {
  const prefix='/ksk/mau-03';
  const progressLabels={total:'Số người',records:'Có hồ sơ',physical:'Có I',clinical:'Có II',ancillary:'Có III',conclusion:'Có IV',signed:'Đã ký kết luận'};
- const state={user:null,group:null,groupData:null,record:null,patient:null};
+ const state={user:null,group:null,groupData:null,record:null,patient:null,visitAllergy:null,prefill:false,entryError:'',back:null};
  Object.assign(LABEL,{
   ksk_m03:'Hồ sơ Mẫu 03',ksk_m03_settings:'Ký hiệu GKSK',ksk_m03_created:'Tạo hồ sơ Mẫu 03',
   ksk_m03_saved:'Sửa hồ sơ Mẫu 03',ksk_m03_signed:'Ký Mẫu 03',ksk_m03_unlocked:'Mở khóa Mẫu 03',
@@ -77,11 +77,12 @@
  function groupView(groups,data){
   const groupOptions=choices(state.group,[['','— Chọn đoàn —'],...groups.map(g=>[g.id,g.company+' · '+showDay(g.exam_date)+' · '+g.location])]);
   const controls=`<div class="mau03-fields"><label for="mau03-group">Đoàn khám<select id="mau03-group" ${groups.length?'':'disabled'}>${groupOptions}</select></label>
-   ${data?`<form data-mau03-form="scan"><label>Mã người khám<input name="code" placeholder="Quét mã hoặc gõ mã" required maxlength="100" autocomplete="off" autocapitalize="characters" value="${esc(state.patient?.code)}"></label>
+   ${data?`<form data-mau03-form="scan"><label>Mã người khám<input name="code" placeholder="Quét mã hoặc gõ mã" required maxlength="100" autocomplete="off" autocapitalize="characters" data-ksk-search value="${esc(state.patient?.code)}"></label>
    <button class="btn">Mở hồ sơ</button></form>`:''}</div>`;
   const info=data?`<p>${esc(data.company)} · ${esc(showDay(data.exam_date))} · ${esc(data.location)}</p>${progress(data.progress)}
    <button type="button" class="ghost" data-k3a-group="${state.group}">Tiến độ đoàn</button>`:'';
-  return card(controls+info,'Hồ sơ Mẫu 03')+(data?assignment(data):'');
+  const error=state.entryError?`<p class="ui6-error" role="alert" data-mau03-entry-error>${esc(state.entryError)}</p>`:'';
+  return card(controls+info+error+(groups.length?'':empty('Chưa có đoàn khám được phân công.')),'Hồ sơ Mẫu 03')+(data?assignment(data):'');
  }
 
  function historyFields(fields,values,enabled,female){
@@ -159,12 +160,11 @@
   const clinical=form.clinical.filter(([key])=>record.fields[key]).map(([key,label],i)=>
    (i===0?'<h3 class="mau03-internal">1. Nội khoa</h3>':'')+section(key,label)).join('');
   const unlock=record.can_unlock?button('Mở khóa để sửa','unlock-open'):'';
-  const allergy=record.patient_code===state.patient?.code?doctorAllergy(state.patient.allergyState,state.patient.allergyText):'';
   return `<div class="mau03-record-layout" data-clinical-view><p class="r3-narrow-note">${narrowClinicalNote}</p>
    <aside class="doctor-patient r3-profile mau03-identity"><h1 class="doctor-name" title="${esc(title)}">${esc(title)}</h1>
    <ul class="r3-progress" aria-label="Tiến độ lượt khám, chỉ đọc">${recordProgress(record,form)}</ul>
    <p>Số: ${esc(record.number)} · Mã người khám ${esc(record.patient_code)} · Ngày khám ${esc(showDay(record.exam_date))}</p>
-   ${allergy}
+   <div data-mau03-allergy></div>
    ${record.locked_at?'<p class="status" role="status">Đã ký kết luận và khóa hồ sơ</p>':''}
    <div class="mau03-actions">${button('In PDF Mẫu 03','pdf', '', 'btn')}${button('Mẫu 03 để ghi tay','paper')}${unlock}${button('Quét mã tiếp','next')}</div>
    <p data-mau03-print-status role="status"></p></aside>
@@ -178,8 +178,44 @@
    ${anchor('conclusion',form.headings[3],section('conclusion'))}</div></div>`;
  }
 
+ function replaceMarkup(target,markup){
+  const range=document.createRange();
+  range.selectNodeContents(target);
+  target.replaceChildren(range.createContextualFragment(markup));
+ }
+
+ function paintAllergy(root){
+  const target=root.querySelector('[data-mau03-allergy]');
+  const {record,visitAllergy}=state;
+  if(record.allergy_state){
+   showAllergy(target,record);
+   return;
+  }
+  const warning=document.createElement('p');
+  warning.className='ui6-error';
+  warning.setAttribute('role','alert');
+  warning.textContent='Chưa xác định được tình trạng dị ứng — kiểm tra hồ sơ';
+  target.append(warning);
+  if(visitAllergy?.memberId===record.member_id&&(record.visit_id==null||record.visit_id===visitAllergy.visitId)){
+   const source=document.createElement('div');
+   const label=document.createElement('p');
+   label.textContent='Thông tin từ lượt khám #'+visitAllergy.visitId+' vừa mở';
+   target.append(label,source);
+   showAllergy(source,visitAllergy);
+  }
+ }
+
+ function showAllergy(target,{allergy_state,allergy_text}){
+  replaceMarkup(target,doctorAllergy(allergy_state,''));
+  if(allergy_state==='co'&&allergy_text){
+   target.querySelector('.queue-chip > span').append(' '+allergy_text);
+   target.querySelector('.queue-allergy-detail').title=allergy_text;
+  }
+ }
+
  function paint(root,focus){
-  root.querySelector('[data-mau03-record]').innerHTML=state.record?recordView():'';
+  replaceMarkup(root.querySelector('[data-mau03-record]'),state.record?recordView():'');
+  if(state.record)paintAllergy(root);
   for(const form of root.querySelectorAll('[data-mau03-form="section"]:not([data-no-draft])')){
    registerDraftSave(form,()=>save(root,form,new FormData(form),true));
   }
@@ -195,8 +231,8 @@
  function refreshStates(root,form){
   for(const f of root.querySelectorAll('[data-mau03-form="section"]')){
    const key=f.dataset.key;
-   f.querySelector('[data-mau03-state]').innerHTML=sectionStatus(key);
-   f.querySelector('[data-mau03-controls]').innerHTML=sectionControls(key);
+   replaceMarkup(f.querySelector('[data-mau03-state]'),sectionStatus(key));
+   replaceMarkup(f.querySelector('[data-mau03-controls]'),sectionControls(key));
   }
   form.querySelector('button[type="submit"]')?.focus({preventScroll:true});
  }
@@ -204,7 +240,7 @@
  function refreshProgress(root){
   const progress=state.record.progress;
   state.groupData.progress=progress;
-  root.querySelector('.mau03-identity .r3-progress').innerHTML=recordProgress(state.record,state.groupData.form);
+  replaceMarkup(root.querySelector('.mau03-identity .r3-progress'),recordProgress(state.record,state.groupData.form));
   for(const element of root.querySelectorAll('[data-mau03-progress]')){
    element.textContent=String(progress[element.dataset.mau03Progress]);
   }
@@ -220,11 +256,11 @@
 
  function modal(root,action,key,label){
   const dialog=root.querySelector('dialog');
-  dialog.innerHTML=`<form data-mau03-form="${action}" data-key="${esc(key)}" class="mau03-fields">
+  replaceMarkup(dialog,`<form data-mau03-form="${action}" data-key="${esc(key)}" class="mau03-fields">
    <h2 class="wide">${esc(label)}</h2>
    ${action==='sign'?'<label class="wide">Mật khẩu xác nhận<input type="password" name="password" required maxlength="250" autocomplete="current-password"></label>':
     '<label class="wide">Lý do mở khóa<textarea name="reason" required minlength="3" maxlength="300"></textarea></label>'}
-   <div class="wide mau03-actions"><button class="btn">${action==='sign'?'Xác nhận ký':'Mở khóa hồ sơ'}</button>${button('Hủy','close')}</div></form>`;
+   <div class="wide mau03-actions"><button class="btn">${action==='sign'?'Xác nhận ký':'Mở khóa hồ sơ'}</button>${button('Hủy','close')}</div></form>`);
   dialog.showModal();
  }
 
@@ -250,9 +286,9 @@
    if(key==='admin')root.querySelector('#mau03-admin-age').textContent=state.record.fields.admin.age;
    if(key==='physical')root.querySelector('#mau03-physical-bmi').textContent=state.record.fields.physical.bmi??'';
    if(key==='periodic'){
-    const replacement=document.createElement('template');
-    replacement.innerHTML=section(key,state.groupData.form.ancillary_titles[key]);
-    const replacementForm=replacement.content.firstElementChild;
+    const range=document.createRange();
+    range.selectNode(form);
+    const replacementForm=range.createContextualFragment(section(key,state.groupData.form.ancillary_titles[key])).firstElementChild;
     form.replaceWith(replacementForm);
     form=replacementForm;
     if(!form.hasAttribute('data-no-draft'))registerDraftSave(form,()=>save(root,form,new FormData(form),true));
@@ -262,25 +298,99 @@
   }
   notify('Đã lưu Mẫu 03');
   refreshProgress(root);
+  return true;
  }
 
- async function submit(root,form){
+ async function saveAssignment(form){
+  const values=new FormData(form),submitted=JSON.stringify(formDraft(form));
+  await api(path()+'/assignment',{method:'PUT',body:{document_number:values.get('document_number'),
+   document_date:values.get('document_date'),conclusion_doctor:Number(values.get('conclusion_doctor')),
+   examiners:values.getAll('examiners').map(Number)}});
+  cleanDraft(form,submitted);
+  notify('Đã lưu phân công');
+  return true;
+ }
+
+ function memberScanCode(id){
+  return `KSK-${id}`.padEnd(81,':');
+ }
+
+ async function groupMembers(group){
+  const progress=await api(`/ksk/k3a/groups/${group}/progress?stage=total`);
+  return progress.members;
+ }
+
+ function chooseMember(root,members){
+  const dialog=document.createElement('dialog');
+  const title='Có '+members.length+' người cùng mã trong đoàn — chọn đúng người';
+  dialog.setAttribute('aria-label',title);
+  replaceMarkup(dialog,`<h2>${title}</h2><form method="dialog" class="mau03-fields" data-no-draft>
+   <label>Người khám<select name="member" required autofocus>${choices('',[
+    ['','— Chọn người khám —'],...members.map(member=>[member.id,
+     [member.full_name,member.employee_code,'#'+member.id].filter(Boolean).join(' · ')])
+   ])}</select></label>
+   <div class="multi-actions"><button type="submit" class="btn">Mở hồ sơ</button>
+   <button type="submit" class="ghost" value="cancel" formnovalidate>Hủy</button></div></form>`);
+  const select=dialog.querySelector('select');
+  root.append(dialog);
+  return new Promise(resolve=>{
+   dialog.addEventListener('close',()=>{
+    dialog.remove();
+    resolve(dialog.returnValue==='cancel'?null:members.find(member=>String(member.id)===select.value));
+   },{once:true});
+   dialog.addEventListener('cancel',()=>{dialog.returnValue='cancel';});
+   dialog.showModal();
+  });
+ }
+
+ async function openRecord(root,form,code,entry){
+  const group=state.group, url=path()+'/open';
+  let members=entry?.members;
+  let memberId=entry?.memberId;
+  let scanCode=entry?.code||code;
+  const explicit=/^KSK-([1-9][0-9]{0,18}):+$/.exec(code.toUpperCase());
+  if(!entry&&explicit&&code.length===81){
+   memberId=Number(explicit[1]);
+  }else if(!entry){
+   const key=code.toUpperCase();
+   members=(await groupMembers(group)).filter(member=>
+    member.patient_code?.toUpperCase()===key||member.employee_code?.toUpperCase()===key);
+  }
+  if(!root.isConnected||group!==state.group)return null;
+  if(members?.length>1){
+   const member=await chooseMember(root,members);
+   if(!member)return null;
+   memberId=member.id;
+   scanCode=memberScanCode(memberId);
+  }else if(members?.length===1){
+   memberId=members[0].id;
+   scanCode=memberScanCode(memberId);
+  }
+  if(!root.isConnected||group!==state.group)return null;
+  const record=await api(url,{method:'POST',body:{code:scanCode}});
+  if(memberId==null)throw new Error('Không tìm thấy mã người khám trong danh sách đoàn.');
+  if(record.member_id!==memberId)throw new Error('Hồ sơ trả về không khớp thành viên đã chọn.');
+  if(!root.isConnected||group!==state.group)return null;
+  state.visitAllergy=entry?.visitAllergy?{...entry.visitAllergy,memberId}:null;
+  state.record=record;
+  state.prefill=false;
+  state.entryError='';
+  root.querySelector('[data-mau03-entry-error]')?.remove();
+  if(form.elements.code.value.trim()===code)form.elements.code.value='';
+  paint(root,state.record.editable.admin?'#mau03-admin-name':'.mau03-identity button');
+  root.querySelector('.mau03-identity').scrollIntoView({block:'start'});
+  refreshProgress(root);
+  return true;
+ }
+
+ async function submit(root,form,entry){
   const values=new FormData(form), kind=form.dataset.mau03Form;
   if(kind==='scan'){
-   if(!await canLeave(root))return;
-   state.record=await api(path()+'/open',{method:'POST',body:{code:values.get('code')}});
-   form.elements.code.value='';
-   paint(root,state.record.editable.admin?'#mau03-admin-name':'.mau03-identity button');
-   root.querySelector('.mau03-identity').scrollIntoView({block:'start'});
-   refreshProgress(root);
+   return openRecord(root,form,values.get('code').trim(),entry);
   }else if(kind==='assignment'){
-   await api(path()+'/assignment',{method:'PUT',body:{document_number:values.get('document_number'),
-    document_date:values.get('document_date'),conclusion_doctor:Number(values.get('conclusion_doctor')),
-    examiners:values.getAll('examiners').map(Number)}});
-   notify('Đã lưu phân công');
-   await render();
+   return saveAssignment(form);
   }else if(kind==='section'){
-   await save(root,form,values);
+   return save(root,form,values);
   }else if(kind==='sign'){
    const key=form.dataset.key;
    const body={password:values.get('password'),content_hash:state.record.states[key].content_hash};
@@ -323,7 +433,8 @@
   }else if(action==='unlock-open'){
    modal(root,'unlock','','Mở khóa hồ sơ Mẫu 03');
   }else if(action==='close'){
-   control.closest('dialog').close();
+   const dialog=control.closest('dialog');
+   if(await canLeave(dialog,{refresh:false}))dialog.close();
   }else if(action==='pdf'||action==='paper'){
    const number=state.record.number.split('/')[0];
    const paper=action==='paper';
@@ -332,7 +443,7 @@
   }
  }
 
- function bind(root){
+ function bind(root,prefill){
   let busy=false;
   async function run(work){
    if(busy)return;
@@ -341,15 +452,21 @@
   }
   root.addEventListener('change',async e=>{
    if(e.target.id!=='mau03-group')return;
+   const next=e.target.value?Number(e.target.value):null;
+   if(next===state.group)return;
    if(!await canLeave(root)){
     e.target.value=state.group??'';
     return;
    }
-   state.group=e.target.value?Number(e.target.value):null;
+   state.group=next;
    state.record=null;
+   state.visitAllergy=null;
+   state.prefill=false;
+   state.entryError='';
    render();
   });
   root.addEventListener('input',e=>{
+   if(e.target.name==='code'&&e.target.form?.dataset.mau03Form==='scan')prefill=null;
    const form=e.target.closest('[data-mau03-form="section"]');
    if(!form)return;
    if(form.dataset.key==='physical'){
@@ -363,20 +480,74 @@
    if(!form)return;
    e.preventDefault();
    e.stopPropagation();
-   run(()=>submit(root,form));
+   const trigger=e.submitter||form.querySelector('button:not([type]),button[type="submit"]');
+   const scan=form.dataset.mau03Form==='scan';
+   void run(async()=>{
+    try{
+     if(scan){
+      if(!await canLeave(root))return;
+      form.elements.code.readOnly=true;
+     }
+     const saved=await runSaving(form,trigger,()=>submit(root,form,scan?prefill:null),()=>form.requestSubmit(trigger));
+     if(saved&&scan)prefill=null;
+     if(saved&&form.dataset.mau03Form==='assignment')await render();
+    }finally{
+     if(scan)form.elements.code.readOnly=false;
+    }
+   });
   });
   root.addEventListener('click',e=>{
    const control=e.target.closest('[data-mau03]');
    if(control)run(()=>click(root,control));
   });
   root.querySelector('[name=code]')?.focus({preventScroll:true});
+  const assignmentForm=root.querySelector('[data-mau03-form="assignment"]');
+  if(assignmentForm)registerDraftSave(assignmentForm,()=>saveAssignment(assignmentForm));
+ }
+
+ async function prefilledMember(group,patient,{admittedOnly=false}={}){
+  const roster=await groupMembers(group);
+  const code=patient.code.toUpperCase();
+  const matches=roster.filter(person=>person.patient_code?.toUpperCase()===code);
+  if(!matches.length||(admittedOnly&&!matches.some(person=>person.admitted)))return null;
+  if(matches.length>1)return {group,members:matches};
+  const [member]=matches;
+  // The API also matches employee codes, so qualify the patient code if they overlap.
+  const collision=roster.some(person=>person.id!==member.id&&person.employee_code?.toUpperCase()===code);
+  return {group,memberId:member.id,code:collision?memberScanCode(member.id):patient.code,
+   visitAllergy:patient.visitId&&patient.allergy_state?patient:null};
+ }
+
+ async function locateGroup(groups,patient){
+  let match=null;
+  for(const group of groups){
+   const candidate=await prefilledMember(group.id,patient,{admittedOnly:true});
+   if(!candidate)continue;
+   if(match)return {error:'Mã người khám có trong nhiều đoàn. Hãy chọn đúng đoàn khám.'};
+   match=candidate;
+  }
+  return match||{error:'Không tìm thấy mã người khám trong các đoàn được phân công.'};
  }
 
  SCREENS['ksk-mau03']=async()=>{
+  const account=auth;
   const groups=await api(prefix+'/groups');
+  if(account!==auth||active!=='ksk-mau03')return '';
   if(!groups.some(g=>g.id===state.group)){
+   if(state.prefill&&state.group)state.entryError='Không tìm thấy đoàn đã chọn hoặc bạn không có quyền xem đoàn này.';
    state.group=null;
    state.record=null;
+  }
+  let entry=null;
+  if(state.prefill&&!state.entryError){
+   const patient=state.patient;
+   const group=state.group;
+   const result=patient.memberId?{group,memberId:patient.memberId,code:memberScanCode(patient.memberId)}:
+    group?await prefilledMember(group,patient):await locateGroup(groups,patient);
+   if(account!==auth||active!=='ksk-mau03'||state.patient!==patient)return '';
+   state.group=result?.group??group;
+   state.entryError=result?.error??(result?'':'Không tìm thấy mã người khám trong đoàn đã chọn.');
+   if(!state.entryError)entry=result;
   }
   state.groupData=state.group?await api(path()):null;
   if(state.record)state.record=await api(recordPath());
@@ -385,7 +556,12 @@
    '<div data-mau03-record></div><dialog aria-label="Xác nhận thao tác Mẫu 03"></dialog>':''}</div>`,after(){
    const root=$('mau03-entry');
    if(state.groupData)paint(root);
-   bind(root);
+   bind(root,entry);
+   if(entry&&state.groupData){
+    state.prefill=false;
+    const scan=root.querySelector('[data-mau03-form="scan"]');
+    scan.requestSubmit();
+   }
   }};
  };
 
@@ -405,22 +581,28 @@
  };
 
  document.addEventListener('click',async e=>{
-  const go=e.target.closest('[data-mau03-group]');
+  const go=e.target.closest('[data-mau03-group],[data-mau03-member]');
   const back=e.target.closest('[data-mau03="back"]');
   if(!go&&!back)return;
   const root=$('mau03-entry');
-  if(!await canLeave(root||$('workspace')))return;
+  if(!await canLeave(root||$('workspace'))||!e.target.isConnected)return;
   if(state.user!==auth){
-   Object.assign(state,{user:auth,group:null,groupData:null,record:null,patient:null});
+   Object.assign(state,{user:auth,group:null,groupData:null,record:null,patient:null,visitAllergy:null,prefill:false,entryError:'',back:null});
   }
   if(go){
-   state.group=go.dataset.mau03Group?Number(go.dataset.mau03Group):null;
+   state.group=Number(go.dataset.groupId||go.dataset.mau03Group)||null;
    state.record=null;
+   state.visitAllergy=null;
+   state.prefill=false;
+   state.entryError='';
+   if(active!=='ksk-mau03')state.back=active;
    state.patient=go.dataset.patientCode?{
-    code:go.dataset.patientCode,allergyState:go.dataset.allergyState,allergyText:go.dataset.allergyText
+    code:go.dataset.patientCode,memberId:Number(go.dataset.mau03Member)||null,visitId:Number(go.dataset.visitId)||null,
+    allergy_state:go.dataset.allergyState,allergy_text:go.dataset.allergyText
    }:null;
+   state.prefill=Boolean(state.patient);
   }
-  const next=go?'ksk-mau03':role()==='doctor'?'doctor':'ksk';
+  const next=go?'ksk-mau03':state.back||(role()==='doctor'?'doctor':'ksk');
   if(active!==next||go){
    active=next;
    render();
@@ -432,15 +614,10 @@
   if(!form)return;
   e.preventDefault();
   const btn=form.querySelector('button');
-  if(btn.disabled)return;
-  btn.disabled=true;
-  try{
+  void runSaving(form,btn,async()=>{
    await api(prefix+'/settings',{method:'PUT',body:{symbol:new FormData(form).get('symbol')}});
+   cleanDraft(form);
    notify('Đã lưu ký hiệu GKSK');
-  }catch(error){
-   notify(error.message,true);
-  }finally{
-   btn.disabled=false;
-  }
+  },()=>form.requestSubmit(btn));
  });
 }
