@@ -165,7 +165,7 @@ function dirtyForms(root) {
 let sharedDialog=null;
 /* exported openSharedDialog, confirmDiscardChanges, connectedFetch, readConnected, showSaveError, savingButton, stockDownload, runSaving */
 function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSave=false,run,reasonLength=0,
- reasonLabel='Lý do bắt buộc',reasonMax,trigger=document.activeElement,returnOnReload=false}) {
+ reasonLabel='Lý do bắt buộc',reasonMax,lockEmptyReason=false,trigger=document.activeElement,returnOnReload=false}) {
  if(sharedDialog)return Promise.resolve(false);
  sharedDialog=document.createElement('dialog');
  sharedDialog.id='ui6-dialog';
@@ -180,6 +180,11 @@ function openSharedDialog({title,message,confirmLabel,cancelLabel='Hủy',useSav
  const cancel=sharedDialog.querySelector('[data-ui6-cancel]');
  const confirm=sharedDialog.querySelector('[data-ui6-accept]');
  const reason=sharedDialog.querySelector('textarea');
+ if(reason&&lockEmptyReason){
+  const update=()=>{confirm.disabled=reason.value.trim().length<reasonLength;};
+  reason.addEventListener('input',update);
+  update();
+ }
  return new Promise(resolve=>{
   let reloadRequired=false;
   const finish=result=>{
@@ -258,8 +263,9 @@ async function canLeave(root,{refresh=true}={}) {
  });
  if(answer==='discard')return true;
  if(!answer)return false;
- if(dirty.some(form=>financialForms.has(form.dataset.form)||!form.matches('[data-form]')&&!draftSavers.has(form))){
-  if(dirty.length===1&&!financialForms.has(dirty[0].dataset.form))dirty[0].requestSubmit();
+ const financial=form=>financialForms.has(form.dataset.form)||form.matches('[data-ksk-billing-form]');
+ if(dirty.some(form=>financial(form)||!form.matches('[data-form]')&&!draftSavers.has(form))){
+  if(dirty.length===1&&!financial(dirty[0]))dirty[0].requestSubmit();
   else dirty[0].querySelector('button[type=submit],button:not([type])')?.focus();
   return false;
  }
@@ -358,7 +364,7 @@ function reauthenticate() {
   void runSaving(form,button,async()=>{
    const next=await api('/login',{method:'POST',body:{username:fields.get('username'),password:fields.get('password')}});
    if(next.user.id!==auth.user.id)throw new Error('Hãy đăng nhập bằng tài khoản đang mở màn hình này.');
-   auth={token:next.access_token,user:next.user};
+   Object.assign(auth,{token:next.access_token,user:next.user});
    if(next.access_token)sessionStorage.setItem('md_token',next.access_token);
    dialog.remove();
    if(origin?.isConnected)origin.focus();
@@ -544,7 +550,7 @@ function renderState(kind='empty',message='Chưa có dữ liệu') {
 function empty(text) {
  return renderState('empty',text);
 }
-const PATIENT_SEARCH='#search-patients,#doctor_query,[data-r5-search],[data-r3-rx-search],#vs_q,#cashier-search';
+const PATIENT_SEARCH='#search-patients,#doctor_query,[data-r5-search],[data-r3-rx-search],#vs_q,#cashier-search,[data-ksk-search]';
 const QUEUE_PAGES=new Set(['reception','doctor','nurse','lab','m5-queue','pharmacy','cashier']);
 const QUEUE_STATUS={
  waiting:['warn','Chờ khám'],in_progress:['working','Đang khám'],
@@ -694,7 +700,8 @@ async function render(){
  const page=active,epoch=++renderEpoch,workspace=$('workspace');
  const isQueue=QUEUE_PAGES.has(page);
  const management=managementPages.has(page)||page==='s2e-reports';
- const listState=isQueue||management||page==='stock'||page==='m6-list';
+ const ksk=page==='ksk'||page==='ksk-k3a'||page==='ksk-mau03';
+ const listState=isQueue||management||page==='stock'||page==='m6-list'||ksk;
  workspace.setAttribute('aria-busy','true');
  workspace.dataset.page=page;
  workspace.innerHTML=listState?
@@ -715,7 +722,7 @@ async function render(){
   if(epoch!==renderEpoch||!auth)return;
   const uncertain=page==='cashier'&&cashierUncertain.has(sel.cashVisit)?
    '<p class="ui6-error" role="alert">Chưa rõ đã thu chưa — kiểm tra lại.</p>':'';
-  workspace.innerHTML=uncertain+(listState?queueLoadError(e,page==='stock'?'danh sách kho':page==='m6-list'?'danh sách đơn thuốc':management?'dữ liệu màn hình':undefined):renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message));
+  workspace.innerHTML=uncertain+(listState?queueLoadError(e,page==='stock'?'danh sách kho':page==='m6-list'?'danh sách đơn thuốc':ksk?'dữ liệu khám sức khỏe đoàn':management?'dữ liệu màn hình':undefined):renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message));
   presentQueue(page);
  }finally{
   clearTimeout(timer);
@@ -863,10 +870,13 @@ async function doctorScreen(){
  const done=!OPEN(v);
  // The admission revision identifies KSK visits in the existing visit read model.
  if(history.some(r=>r.kind==='create'&&r.reason==='Tiếp nhận khám sức khỏe đoàn')){
+  const allergyText=v.patient_allergies||'';
+  const normalized=allergyText.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const allergyState=queueVisit?.allergy_state||(normalized==='khong di ung'?'khong':normalized?'co':'chua_khai_thac');
   return doctorRecord({v,queueVisit,head,review,steps:doctorProgress(v,queueVisit),parts:[
    ['exam','Khám',`<p>Lượt khám sức khỏe đoàn dùng hồ sơ Mẫu 03, phần I–IV.</p>
     <button type="button" class="ghost" data-mau03-group data-patient-code="${esc(v.patient_code)}"
-     data-allergy-state="${esc(queueVisit?.allergy_state)}" data-allergy-text="${esc(v.patient_allergies)}">Mở hồ sơ Mẫu 03</button>`]],
+     data-allergy-state="${esc(allergyState)}" data-allergy-text="${esc(allergyText)}">Mở hồ sơ Mẫu 03</button>`]],
    after:()=>{}});
  }
  const [ords,rxs,cls,meds,care,nurses,assigned,addenda,payment]=await Promise.all([
@@ -1010,10 +1020,13 @@ function stockMoneyAllowed() {
 function stockMoney(value) {
  return value===null?'chưa có giá':moneyFormat.format(typeof value==='string'?BigInt(value):value)+' đ';
 }
-function reportMoney(value,missing='CHƯA CÓ GIÁ') {
- if(value==null)return esc(missing);
+function reportMoneyText(value,missing='CHƯA CÓ GIÁ') {
+ if(value==null)return missing;
  if(Number(value)===0)return '0';
- const display=esc(moneyFormat.format(typeof value==='string'?BigInt(value):value).replace(/^-/,'−'))+' đ';
+ return moneyFormat.format(typeof value==='string'?BigInt(value):value).replace(/^-/,'−')+' đ';
+}
+function reportMoney(value,missing='CHƯA CÓ GIÁ') {
+ const display=esc(reportMoneyText(value,missing));
  return Number(value)<0?`<span class="report-negative">${display}</span>`:display;
 }
 function reportStats(items) {

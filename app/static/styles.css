@@ -729,12 +729,20 @@ table.table.s2b-table td[data-label]::before{display:none!important}
 .ksk-screen button{min-width:88px;white-space:normal}
 .ksk-screen .multi-actions{flex-wrap:wrap}
 .ksk-screen .field :is(input,select,textarea){border-color:var(--input-line);min-height:44px}
+.ksk-context{display:flex;align-items:center;flex-wrap:wrap;gap:8px;overflow-wrap:anywhere}
+.ksk-search{max-width:420px;margin-bottom:12px;min-width:0}
+.ksk-search input{width:100%;min-height:44px;border-color:var(--input-line)}
+.ksk-screen [hidden],#k3a-screen [hidden]{display:none!important}
 .ksk-editor{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--canvas)}
 .ksk-editor summary{padding:12px 0;font-weight:700;cursor:pointer}
 .ksk-form{min-width:0;padding-bottom:12px;align-items:start}
 .ksk-billing-actions,[data-ksk-billing-form="close"]{margin:0 0 12px}
 .ksk-billing-input{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ksk-billing-input>.full{grid-column:1/-1}
+.ksk-billing-warning{padding:8px 12px;color:var(--warn);background:var(--warn-soft);border-radius:var(--r-12)}
+.ksk-void-note,.ksk-visit-note{display:block;color:var(--muted);font-size:13px}
+.ksk-screen .s2b-table .ksk-receipt-details{white-space:normal;overflow-wrap:anywhere}
+.ksk-screen .s2b-table-wrap,#k3a-screen .s2b-table-wrap{padding-inline:12px}
 .ksk-form>button,.ksk-rule>button,.ksk-upload>button{justify-self:start}
 .ksk-rule{min-width:0;margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:8px}
 .ksk-upload{display:grid;gap:12px;margin:12px 0}
@@ -745,8 +753,9 @@ table.table.s2b-table td[data-label]::before{display:none!important}
 .ksk-person span{overflow:hidden;text-overflow:ellipsis}
 .ksk-screen .s2b-table th,.ksk-screen .s2b-table td{font-size:14px}
 .ksk-screen .s2b-table th{font-size:13px}
+.ksk-screen .s2b-table .r,#k3a-screen .s2b-table .r{font-size:15px}
 @media(max-width:600px){
- .ksk-form,.ksk-rule{grid-template-columns:minmax(0,1fr)}
+ .ksk-form,.ksk-rule,.ksk-billing-input{grid-template-columns:minmax(0,1fr)}
  .ksk-screen button{padding-left:10px;padding-right:10px}
  body[data-screen="ksk"] .navbutton{min-width:88px;min-height:44px}
 }
@@ -951,6 +960,7 @@ textarea {
 
 .tab[aria-selected=true],
 .doctor-tabs button[aria-current=true],
+#k3a-screen [data-k3a=tab][aria-pressed=true],
 .k3a-counts button[aria-pressed=true] {
   background: var(--ink);
   border-color: var(--ink);
