@@ -13,7 +13,7 @@ from .test_tls_chrome_compat import https_server as https_server  # pytest disco
 from .browser_helpers import settle, pick, no_horizontal_scroll, show_queue_list
 
 
-def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server, clients):
+def test_m0_five_sections_keyboard_allergies_and_responsive(https_server, clients):
     reception = clients['reception']
     pid = reception.post('/api/patients', json={'full_name': 'Đặng Thị M0 giao diện giả lập', 'sex': 'Nữ',
         'date_of_birth': '1990-01-01', 'phone': '0900000109'}).json()['id']
@@ -101,26 +101,36 @@ def test_m0_six_sections_keyboard_allergies_and_responsive_evidence(https_server
                 assert warning.evaluate('el=>el.scrollHeight>el.clientHeight')
                 assert warning.bounding_box()['height'] < 180
                 no_horizontal_scroll(page)
+                page.set_viewport_size({'width': width, 'height': 900})
                 page.locator('[data-action="edit-allergies"]').click()
                 page.locator('[name="allergy_text"]').fill('Thuốc A: phát ban')
                 with page.expect_response(lambda r: '/allergies' in r.url and r.request.method == 'PUT'):
                     page.locator('[data-form="allergies"] button.btn').click()
                 settle(page)
                 page.set_viewport_size({'width': width, 'height': 900})
+            if width <= 480:
+                expect(page.locator('[data-form="clinical"] [name="diagnosis"]')).not_to_be_editable()
+                expect(page.locator('.r3-exam-dock')).to_be_hidden()
+                page.set_viewport_size({'width': 900, 'height': 900})
             page.locator('[data-form="clinical"] [name="diagnosis"]').fill('Chẩn đoán giả lập M0')
             with page.expect_response(lambda r: '/clinical' in r.url and r.request.method == 'PUT') as saved:
                 page.locator('[data-form="clinical"] button.btn').press('Space')
             assert saved.value.status == 200; settle(page)
-            for target in ('exam', 'orders', 'rx', 'results', 'history', 'payment'):
+            # KH_Kham.html shows five tabs and payment only as a read-only status.
+            expect(page.locator('.doctor-tabs button')).to_have_count(5)
+            strip = page.locator('.r3-progress')
+            if vid == visits[0]:
+                expect(strip).to_contain_text('Chờ thu')
+                expect(strip).not_to_contain_text('200')
+                expect(strip).not_to_contain_text('800')
+            else:
+                expect(strip).not_to_contain_text('Thu tiền')
+            expect(strip.locator('button')).to_have_count(0)
+            for target in ('exam', 'orders', 'results', 'rx', 'history'):
                 page.locator(f'[data-action="doctor-tab"][data-target="{target}"]').click()
                 expect(page.locator(f'#doctor-{target}')).to_be_visible()
-                if target == 'rx': expect(page.locator('#doctor-rx .allergy-warning')).to_contain_text('Thuốc A: phát ban')
-                if target == 'payment':
-                    expect(page.locator('#doctor-payment-status')).to_contain_text('Còn nợ' if vid==visits[0] else 'Chưa phát sinh thu')
-                    if vid==visits[0]:
-                        expect(page.locator('#doctor-payment-status')).to_contain_text('Đã thu: 200 đ')
-                        expect(page.locator('#doctor-payment-status')).to_contain_text('Còn lại: 800 đ')
-                    assert not page.locator('#doctor-payment button').count()
+                if target == 'rx':
+                    expect(page.locator('#doctor-rx .allergy-warning')).to_contain_text('Thuốc A: phát ban')
                 no_horizontal_scroll(page)
             page.locator('[data-action="doctor-tab"][data-target="exam"]').click()
             if width in (1366, 390):

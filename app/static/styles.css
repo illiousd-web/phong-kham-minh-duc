@@ -1350,7 +1350,7 @@ button[data-saving] .ui6-saving-text {
 }
 
 .r3-profile .queue-allergy-none {
-  color: var(--card);
+  color: var(--ink);
 }
 
 .queue-allergy-detail .queue-chip {
@@ -1581,4 +1581,169 @@ body[data-screen=cashier] #toast {
 }
 @media print {
   .cashier-dock, .cashier-fields, .cashier-writes, .cashier-mobile { display: none; }
+}
+
+/* UI-3 — Phiếu khám và đơn thuốc */
+.doctor-tabs,
+.r3-layout .doctor-tabs {
+  gap: var(--s-2);
+}
+.r3-layout .doctor-tabs {
+  flex-wrap: wrap;
+  overflow: visible;
+  border-radius: var(--r-12);
+}
+.r3-layout .doctor-tabs button {
+  min-width: 88px;
+  padding-inline: 12px;
+}
+.r3-profile {
+  display: block;
+  min-height: 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+}
+.r3-profile h1 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 28px;
+  font-weight: 900;
+  white-space: normal;
+  margin: 4px 0 12px;
+}
+.r3-profile .patient-actions {
+  margin-bottom: 0;
+}
+.r3-progress {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.r3-profile .allergy-warning {
+  max-height: 7em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 3px;
+}
+.r3-exam-form .vitals input {
+  background: var(--card);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.r3-exam-form .vitals label {
+  font-size: 13px;
+}
+.r3-section[hidden],
+.r3-narrow-note {
+  display: none;
+}
+.r3-order-dock {
+  z-index: 30;
+  justify-content: center;
+}
+.r3-layout[data-r3-tab] .r3-section {
+  padding-bottom: 98px;
+}
+.r3-rx-form {
+  padding-bottom: 0;
+}
+.r3-rx-form:not([data-dirty]) .r3-lock-primary:not(:disabled) {
+  background: var(--primary);
+  color: var(--card);
+  border-color: var(--primary);
+}
+.r3-rx-form:not([data-dirty]) .r3-rx-secondary:not(:disabled) {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.r3-rx-dock [data-m6=cancel] {
+  margin-inline-start: 16px;
+}
+.r3-rx-advice {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media screen and (max-width: 900px) {
+  .r3-exam-dock,
+  .r3-order-dock,
+  .r3-rx-dock {
+    flex-wrap: wrap;
+  }
+  .r3-profile .allergy-warning {
+    max-height: 6em;
+  }
+  .r3-profile .patient-actions button {
+    white-space: normal;
+  }
+}
+@media screen and (max-width: 480px) {
+  /* Keep the patient card visible until it moves into the mobile profile slot. */
+  body[data-queue-open] .r3-layout .doctor-waiting:not(:has(> .r3-desktop-profile > .r3-profile)) {
+    display: none;
+  }
+  [data-clinical-view] .r3-narrow-note {
+    display: block;
+    margin-block: 12px;
+  }
+  .r3-layout[data-r3-tab] :is(.r3-exam-dock,.r3-order-dock,.r3-rx-dock),
+  [data-clinical-view] [data-narrow-write],
+  .r3-locked [data-narrow-write] {
+    display: none;
+  }
+  [data-clinical-view] .r3-exam-form,
+  .r3-layout[data-r3-tab] .r3-section {
+    padding-bottom: 16px;
+  }
+  .r3-layout .doctor-tabs {
+    margin-inline: 0;
+  }
+  .r3-layout .doctor-tabs button {
+    flex: 1 1 88px;
+  }
+  .r3-section,
+  .r3-locked,
+  .r3-profile {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .r3-rx-form .m6-row>.m6-field-name,
+  .r3-rx-form .m6-row>.m6-field-strength {
+    grid-column: 1/-1;
+  }
+}
+
+.mau03-record-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 4fr) minmax(0, 8fr);
+  gap: 16px;
+  align-items: start;
+}
+.mau03-record-sections {
+  min-width: 0;
+}
+.mau03-record-layout .r3-narrow-note {
+  grid-column: 1/-1;
+}
+@media screen and (max-width: 900px) {
+  .mau03-record-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media screen and (min-width: 901px) {
+  :is(#doctor-orders,#doctor-results,#doctor-rx,.r3-locked) .tablebox {
+    max-height: 420px;
+  }
+  :is(#doctor-orders,#doctor-results,#doctor-rx,.r3-locked) .tablebox thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card);
+  }
 }

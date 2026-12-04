@@ -25,7 +25,11 @@ def test_d0_source_preview_and_diagnosis_search(https_server,clients,width):
         def login(role):
             page.goto(origin);page.locator('[name=username]').fill('test_'+role);page.locator('[name=password]').fill(PASSWORDS[role]);page.locator('[data-form=login] button').click();page.locator('.account-trigger').wait_for();settle(page)
         login('doctor');pick(page,'visit',vid);settle(page)
-        form=page.locator('[data-d0=diagnosis]');form.locator('[data-d0-search]').fill('benh giao dien gia lap '+suffix)
+        form=page.locator('[data-d0=diagnosis]')
+        if width <= 480:
+            expect(form.locator('[data-d0-search]')).not_to_be_editable()
+            page.set_viewport_size({'width': 900, 'height': 900})
+        form.locator('[data-d0-search]').fill('benh giao dien gia lap '+suffix)
         form.locator('[data-d0-code]').click();expect(form.locator('[name=primary]')).to_have_value(rows[0]['code'])
         form.locator('button',has_text='Lưu mã chẩn đoán').click();settle(page);expect(page.locator('[data-d0=diagnosis]')).to_contain_text('Đã mã hóa');no_horizontal_scroll(page)
         page.locator('.account-trigger').click();page.locator('#logout').click();page.locator('[data-form=login]').wait_for();login('admin')
@@ -74,6 +78,8 @@ def test_link_editor_filter_modes_and_single_lab_code(https_server,clients,width
         f.locator('[data-d0-link-search=tech_catalog]').fill(name_b);f.locator('[data-d0-link-pick="'+code_b+'"]').click();expect(f.locator('[name=codes]')).to_have_value(code_b)
         f.locator('[name=mode]').select_option('replace');expect(f.locator('[name=codes]')).to_have_value(code_a)
         f.locator('[data-d0-link-filter]').select_option('unlinked');expect(f.locator('[name=id]')).to_have_value(str(sid_new));expect(f.locator('[name=codes]')).to_have_value('');expect(f).to_have_attribute('data-hydrated-for',str(sid_new))
+        expect(f.locator('.ui6-draft')).to_have_count(0)
+        assert page.evaluate("window.dispatchEvent(new Event('beforeunload', {cancelable:true}))")
         with page.expect_response(lambda r:r.request.method=='PUT' and '/standards/services/'+str(sid_new) in r.url) as saved:f.locator('button',has_text='Gắn các mục đã chọn').click()
         assert saved.value.status==200 and saved.value.request.post_data_json['codes']==[];settle(page)
         with db() as c:

@@ -73,12 +73,15 @@ def test_administrative_practitioner_and_refund_ui(https_server, clients, reques
         for width in (1366,390):
             page.set_viewport_size({'width':width,'height':900})
             expect(page.locator('.doctor-patient')).to_contain_text('tháng')
-            page.locator('[data-action=doctor-tab][data-target=payment]').click()
-            expect(page.locator('#doctor-payment-status')).to_contain_text('Cần hoàn: 50.000 đồng')
-            expect(page.locator('#doctor-payment-status')).to_contain_text('Phải thu: 100.000 đ')
-            expect(page.locator('#doctor-payment-status')).to_contain_text('Đã thu: 150.000 đ')
-            page.locator('[data-action=doctor-tab][data-target=exam]').click()
+            strip = page.locator('.r3-progress')
+            expect(strip).to_contain_text('Đã thu')
+            for amount in ('50.000', '100.000', '150.000'):
+                expect(strip).not_to_contain_text(amount)
             form=page.locator('[data-form=child-details]')
+            if width <= 480:
+                expect(form.locator('[name=weight_kg]')).not_to_be_editable()
+                no_horizontal_scroll(page)
+                page.set_viewport_size({'width': 900, 'height': 900})
             form.locator('[name=weight_kg]').fill('12.5');form.locator('[name=escort_name]').fill('Người giả lập')
             form.locator('[name=escort_relationship]').fill('Mẹ');form.locator('[name=escort_phone]').fill('0900000000')
             with page.expect_response(lambda res:'/child-details' in res.url and res.request.method=='PUT') as saved:form.locator('button').click()
@@ -107,6 +110,7 @@ def test_administrative_practitioner_and_refund_ui(https_server, clients, reques
         oid=clients['doctor'].post('/api/orders',json={'visit_id':vid,'category':'lab','service_id':sid,'request_key':secrets.token_hex(16)}).json()['id']
         assert clients['technician'].put(f'/api/orders/{oid}/result',json={'version':0,'result_text':'Kết luận: giả lập'}).status_code==200
         logout();login('doctor');pick(page,'visit',vid)
+        page.set_viewport_size({'width': 900, 'height': 900})
         page.locator('[data-action=doctor-tab][data-target=orders]').click()
         page.locator(f'[data-action=approve][data-id="{oid}"]').click();settle(page)
         expect(page.locator(f'[data-scope-warning="{oid}"]')).to_contain_text('chưa khai phạm vi Xét nghiệm')

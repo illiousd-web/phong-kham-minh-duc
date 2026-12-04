@@ -15,8 +15,9 @@ const browserGlobals = Object.fromEntries([
 const sharedGlobals = {
     "app/static/app.js": ["M5", "M6", "createImageBitmap"],
     "app/static/m5.js": [
-        "LABEL", "M6", "SCREENS", "api", "auth", "authHeader", "cap", "card",
-        "esc", "empty", "r2Mark", "labelTables", "menus", "notify", "parseDay", "render",
+        "LABEL", "M6", "SCREENS", "api", "applyNarrowClinicalView", "auth", "authHeader",
+        "cap", "card", "clinicalWrites", "esc", "empty", "r2Mark", "labelTables",
+        "menus", "narrowClinical", "notify", "parseDay", "render",
         "scopeWarnings", "sel", "showDay", "t",
     ],
     "app/static/m6.js": [

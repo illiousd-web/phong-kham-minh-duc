@@ -49,6 +49,13 @@ def test_imaging_entry_buttons_files_paste_sign_and_print(https_server,clients,w
         page.locator('[data-action=doctor-tab][data-target=orders]').click() if page.locator('[data-action=doctor-tab][data-target=orders]').count() else None
         page.locator(f'[data-s2d-order="{oid}"]').click()
         dialog=page.locator('.s2d-dialog').first
+        if width <= 480:
+            expect(dialog).to_contain_text('Chưa có phiếu hình ảnh để xem.')
+            expect(dialog.locator('[data-s2d-create]')).to_have_count(0)
+            dialog.locator('[data-s2d-close]').click()
+            settle(page)
+            page.set_viewport_size({'width': 900, 'height': 900})
+            page.locator(f'[data-s2d-order="{oid}"]').click()
         expect(dialog.locator('[data-s2d-template]')).to_have_value('S2D-002') # Female variant suggested, still selectable.
         dialog.locator('[data-s2d-template]').select_option('S2D-001')
         dialog.locator('[data-s2d-create]').click()

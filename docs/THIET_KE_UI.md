@@ -116,7 +116,7 @@ Kích thước chính 1366×768. Ở 390px các màn xếp thành một cột.
 - Hộp xác nhận thu ghi đủ: người bệnh, số tiền, hình thức. Sau khi thu hiện số phiếu, giờ thu và người thu. Ô "Trả lại" nền --warn-soft, chữ --ink.
 - Lượt KSK: dòng gói hiện 0 ₫ màu chữ phụ, kèm ghi chú --info-soft "Tiền gói do doanh nghiệp chuyển khoản; Quản lý ghi nhận ở màn quyết toán". Không có khoản phát sinh thì không hiện nút "Xác nhận đã thu", thay bằng dòng chữ "Lượt này không có khoản thu tại quầy".
 - Trạng thái lượt phải hiện bằng chữ, đúng như dữ liệu đang có: Chưa thu, Thu một phần, Đã thu, Đã hủy. Phải thu / Đã thu / Còn phải thu luôn hiện đủ ba dòng. Các lần thu trước của lượt liệt kê ngay dưới bảng khoản thu (giờ, số tiền, hình thức, người thu).
-- Đang có đề nghị giảm phí, hoàn tiền hoặc điều chỉnh giá chờ duyệt thì hiện chip "Chờ duyệt" và khóa nút thu như logic hiện tại. Giao diện không tự quyết nghiệp vụ.
+- Có đề nghị chờ duyệt: hiện chip ‘Chờ duyệt’, vẫn cho thu; duyệt xong thừa tiền thì hoàn lại (chủ dự án chốt 04/12/2026).
 - Nút xác nhận thu dính đáy vùng chi tiết, luôn thấy mà không phải cuộn.
 - Hình thức: chỉ có Tiền mặt / Chuyển khoản (`app/labels.py` METHOD; `PaymentInput.method` chỉ nhận `cash` hoặc `transfer`). Không vẽ nút "Thẻ".
 - 390px: khối "Cần thu" 40px, nút xác nhận dính đáy ghi kèm số tiền.
@@ -165,6 +165,7 @@ Kích thước chính 1366×768. Ở 390px các màn xếp thành một cột.
 ## 7b2. Dữ liệu chưa lưu
 - Ô đang có thay đổi chưa lưu thì đầu vùng nhập hiện chip "Chưa lưu" màu --warn.
 - **Rời màn trong phần mềm** (chuyển màn, chuyển người bệnh, đăng xuất) khi còn thay đổi chưa lưu: hộp của phần mềm với 3 nút **Lưu**, **Bỏ thay đổi**, **Ở lại**. Bấm Lưu mà lưu thất bại thì hộp đóng, **ở lại màn**, hiện lỗi theo 7a. Không bao giờ rời màn khi chưa lưu được.
+- UI-3 đã xử lý phần còn lại của #90: trình sửa phiếu hình ảnh và hồ sơ Mẫu 03 khi quét mã tiếp dùng `canLeave`.
 - **Đóng tab, tải lại trang hoặc tắt trình duyệt:** chỉ dùng `beforeunload`, tức hộp **mặc định của trình duyệt** ("Rời khỏi trang?"), không tùy chỉnh được. Dữ liệu chưa lưu mà người dùng vẫn đóng thì **mất**: đây là giới hạn đã chấp nhận, vì không lưu dữ liệu người bệnh vào máy trạm. Chip "Chưa lưu" là cách nhắc người dùng lưu sớm.
 - **Phiên hết hạn khi đang nhập:** nội dung chỉ nằm trên màn đang mở, trong bộ nhớ của trang, không ghi ra đâu cả. Hộp đăng nhập lại hiện **đè lên màn**, không chuyển trang. Đăng nhập xong thì hộp đóng, nội dung vẫn còn, người dùng bấm Lưu; lưu bị xung đột thì xử lý theo 7a. Nếu tải lại trang, đóng trình duyệt hay máy mất điện thì nội dung chưa lưu **mất**, cùng giới hạn như trên. Không lưu dữ liệu người bệnh vào localStorage hay sessionStorage.
 

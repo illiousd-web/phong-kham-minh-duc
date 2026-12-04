@@ -76,7 +76,7 @@ def test_c3_manual_price_browser(https_server, clients, visit, width, ordering_r
         if expected_major:
             assert browser.version.split('.')[0] == expected_major
         contexts = {role: browser.new_context(accept_downloads=True,
-            viewport={'width': max(width, 481) if role == 'cashier' else width, 'height': 1000})
+            viewport={'width': max(width, 481) if role in ('cashier', 'doctor') else width, 'height': 1000})
             for role in (ordering_role, 'cashier', 'manager')}
         pages = {role: context.new_page() for role, context in contexts.items()}
         for role, page in pages.items():
@@ -87,6 +87,8 @@ def test_c3_manual_price_browser(https_server, clients, visit, width, ordering_r
             page.locator('[data-form="login"] button').click(); page.locator('.account-trigger').wait_for(); settle(page)
         clinician = go(pages[ordering_role], ordering_role)
         pick(clinician, 'visit' if ordering_role == 'doctor' else 'nurse-visit', visit)
+        if ordering_role == 'doctor':
+            clinician.locator('.doctor-tabs [data-target=orders]').click()
         clinician.locator('[data-form="order"] [name="service_id"]').select_option(str(sid))
         submitted = submit(clinician, 'order', 'CHƯA CÓ GIÁ')
         assert submitted.json()['charge_amount'] is None

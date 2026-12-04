@@ -1,9 +1,9 @@
 'use strict';
-/* global $, LABEL, SCREENS, active:writable, api, auth, card, esc, notify, render, role, showDay, stickyOffset, stockDownload, confirmDiscardChanges */
+/* global $, LABEL, SCREENS, active:writable, api, auth, card, esc, notify, render, role, showDay, stickyOffset, stockDownload, confirmDiscardChanges, formDraft, canLeave, registerDraftSave, rememberDrafts, cleanDraft, isDirty, dirtyForms, narrowClinicalNote, applyNarrowClinicalView, progressStep, doctorAllergy */
 {
  const prefix='/ksk/mau-03';
  const progressLabels={total:'Số người',records:'Có hồ sơ',physical:'Có I',clinical:'Có II',ancillary:'Có III',conclusion:'Có IV',signed:'Đã ký kết luận'};
- const state={user:null,group:null,groupData:null,record:null};
+ const state={user:null,group:null,groupData:null,record:null,patient:null};
  Object.assign(LABEL,{
   ksk_m03:'Hồ sơ Mẫu 03',ksk_m03_settings:'Ký hiệu GKSK',ksk_m03_created:'Tạo hồ sơ Mẫu 03',
   ksk_m03_saved:'Sửa hồ sơ Mẫu 03',ksk_m03_signed:'Ký Mẫu 03',ksk_m03_unlocked:'Mở khóa Mẫu 03',
@@ -77,7 +77,7 @@
  function groupView(groups,data){
   const groupOptions=choices(state.group,[['','— Chọn đoàn —'],...groups.map(g=>[g.id,g.company+' · '+showDay(g.exam_date)+' · '+g.location])]);
   const controls=`<div class="mau03-fields"><label for="mau03-group">Đoàn khám<select id="mau03-group" ${groups.length?'':'disabled'}>${groupOptions}</select></label>
-   ${data?`<form data-mau03-form="scan"><label>Mã người khám<input name="code" placeholder="Quét mã hoặc gõ mã" required maxlength="100" autocomplete="off" autocapitalize="characters"></label>
+   ${data?`<form data-mau03-form="scan"><label>Mã người khám<input name="code" placeholder="Quét mã hoặc gõ mã" required maxlength="100" autocomplete="off" autocapitalize="characters" value="${esc(state.patient?.code)}"></label>
    <button class="btn">Mở hồ sơ</button></form>`:''}</div>`;
   const info=data?`<p>${esc(data.company)} · ${esc(showDay(data.exam_date))} · ${esc(data.location)}</p>${progress(data.progress)}
    <button type="button" class="ghost" data-k3a-group="${state.group}">Tiến độ đoàn</button>`:'';
@@ -130,10 +130,24 @@
    fields=form.sections[key].map(f=>input(f,values[f.key],key,!enabled)).join('');
   }
   const compact=form.sections[key].length===2?' mau03-compact':'';
-  return `<form data-mau03-form="section" data-key="${key}" class="mau03-section${compact}">
+  return `<form data-mau03-form="section" ${enabled?'':'data-no-draft'} data-key="${key}" class="mau03-section${compact}">
    ${title?`<h3>${esc(title)}</h3>`:''}<div class="mau03-fields">${fields}</div>
    <div class="mau03-actions" data-mau03-controls>${sectionControls(key)}</div>
    <div class="mau03-state" data-mau03-state>${sectionStatus(key)}</div></form>`;
+ }
+
+ function recordProgress(record,form){
+  const clinical=form.clinical.map(([key])=>key);
+  return [['Hành chính','Lễ tân',['admin']],['Tiền sử','Bác sĩ',['history']],['I. Thể lực','Điều dưỡng / Bác sĩ',['physical']],
+   ['II. Lâm sàng','Bác sĩ',clinical],['III. Cận lâm sàng','Kỹ thuật viên / Bác sĩ',[record.ancillary]],
+   ['IV. Kết luận','Bác sĩ',['conclusion']]].map(([label,staff,keys])=>{
+   const states=keys.map(key=>record.states[key]).filter(Boolean);
+   const signed=states.length&&states.every(info=>info.signed_at);
+   const entered=states.some(info=>info.entered_at);
+   const [tone,status]=signed?['done',keys[0]==='conclusion'?'Đã ký kết luận':'Đã ký']:
+    entered?['info','Đã lưu']:['warn','Chờ'];
+   return progressStep(label,staff,`<span class="queue-chip queue-chip-${tone}">${status}</span>`);
+  }).join('');
  }
 
  function recordView(){
@@ -145,23 +159,32 @@
   const clinical=form.clinical.filter(([key])=>record.fields[key]).map(([key,label],i)=>
    (i===0?'<h3 class="mau03-internal">1. Nội khoa</h3>':'')+section(key,label)).join('');
   const unlock=record.can_unlock?button('Mở khóa để sửa','unlock-open'):'';
-  return `<section class="card mau03-identity"><h2>${esc(title)}</h2>
+  const allergy=record.patient_code===state.patient?.code?doctorAllergy(state.patient.allergyState,state.patient.allergyText):'';
+  return `<div class="mau03-record-layout" data-clinical-view><p class="r3-narrow-note">${narrowClinicalNote}</p>
+   <aside class="doctor-patient r3-profile mau03-identity"><h1 class="doctor-name" title="${esc(title)}">${esc(title)}</h1>
+   <ul class="r3-progress" aria-label="Tiến độ lượt khám, chỉ đọc">${recordProgress(record,form)}</ul>
    <p>Số: ${esc(record.number)} · Mã người khám ${esc(record.patient_code)} · Ngày khám ${esc(showDay(record.exam_date))}</p>
+   ${allergy}
    ${record.locked_at?'<p class="status" role="status">Đã ký kết luận và khóa hồ sơ</p>':''}
    <div class="mau03-actions">${button('In PDF Mẫu 03','pdf', '', 'btn')}${button('Mẫu 03 để ghi tay','paper')}${unlock}${button('Quét mã tiếp','next')}</div>
-   <p data-mau03-print-status role="status"></p></section>
-   <nav class="mau03-jump" aria-label="Các phần của Mẫu 03">${jump.map(([key,label])=>
+   <p data-mau03-print-status role="status"></p></aside>
+   <div class="mau03-record-sections"><nav class="mau03-jump" aria-label="Các phần của Mẫu 03">${jump.map(([key,label])=>
     button(label,'jump',`data-key="${key}"`)).join('')}</nav>
    ${anchor('admin','Hành chính',section('admin'))}
    ${anchor('history',form.history_title,section('history'))}
    ${anchor('physical',form.headings[0],section('physical'))}
    ${anchor('clinical',form.headings[1],clinical)}
    ${anchor('ancillary',form.headings[2],section(record.ancillary,form.ancillary_titles[record.ancillary]))}
-   ${anchor('conclusion',form.headings[3],section('conclusion'))}`;
+   ${anchor('conclusion',form.headings[3],section('conclusion'))}</div></div>`;
  }
 
  function paint(root,focus){
   root.querySelector('[data-mau03-record]').innerHTML=state.record?recordView():'';
+  for(const form of root.querySelectorAll('[data-mau03-form="section"]:not([data-no-draft])')){
+   registerDraftSave(form,()=>save(root,form,new FormData(form),true));
+  }
+  rememberDrafts(root);
+  applyNarrowClinicalView(root);
   const offset=stickyOffset()+document.querySelector('.trial-strip').getBoundingClientRect().height;
   root.querySelectorAll('.mau03-part, .mau03-identity, [data-mau03-form=scan]').forEach(p=>{
    p.style.scrollMarginTop=offset+'px';
@@ -181,13 +204,14 @@
  function refreshProgress(root){
   const progress=state.record.progress;
   state.groupData.progress=progress;
+  root.querySelector('.mau03-identity .r3-progress').innerHTML=recordProgress(state.record,state.groupData.form);
   for(const element of root.querySelectorAll('[data-mau03-progress]')){
    element.textContent=String(progress[element.dataset.mau03Progress]);
   }
  }
 
  function dirty(root,except){
-  return [...root.querySelectorAll('[data-mau03-dirty]')].some(f=>f!==except);
+  return dirtyForms(root).some(f=>f!==except);
  }
 
  function confirmDiscard(root,except){
@@ -204,18 +228,25 @@
   dialog.showModal();
  }
 
- async function save(root,form,values){
+ async function save(root,form,values,leaving=false){
   const key=form.dataset.key;
   const old=state.record;
   const fields=Object.fromEntries(values);
   const switches=key==='admin'&&(fields.sex!==old.fields.admin.sex||fields.reason!==old.fields.admin.reason);
-  if(switches&&!await confirmDiscard(root,form))return;
+  if(switches&&dirty(root,form)){
+   if(leaving){
+    notify('Lưu các mục khác trước khi đổi giới tính hoặc lý do khám.',true);
+    return false;
+   }
+   if(!await confirmDiscard(root,form))return false;
+  }
+  const submitted=JSON.stringify(formDraft(form));
   state.record=await api(`${recordPath()}/sections/${key}`,{method:'PUT',body:{revision:old.revision,fields}});
-  delete form.dataset.mau03Dirty;
+  cleanDraft(form,submitted);
   if(switches){
    paint(root,'[data-mau03-form="section"][data-key="admin"] button[type="submit"]');
   }else{
-   if(key==='admin')root.querySelector('.mau03-identity h2').textContent=state.record.fields.admin.name;
+   if(key==='admin')root.querySelector('.mau03-identity h1').textContent=state.record.fields.admin.name;
    if(key==='admin')root.querySelector('#mau03-admin-age').textContent=state.record.fields.admin.age;
    if(key==='physical')root.querySelector('#mau03-physical-bmi').textContent=state.record.fields.physical.bmi??'';
    if(key==='periodic'){
@@ -224,6 +255,8 @@
     const replacementForm=replacement.content.firstElementChild;
     form.replaceWith(replacementForm);
     form=replacementForm;
+    if(!form.hasAttribute('data-no-draft'))registerDraftSave(form,()=>save(root,form,new FormData(form),true));
+    rememberDrafts(root);
    }
    refreshStates(root,form);
   }
@@ -234,9 +267,9 @@
  async function submit(root,form){
   const values=new FormData(form), kind=form.dataset.mau03Form;
   if(kind==='scan'){
-   if(!await confirmDiscard(root))return;
+   if(!await canLeave(root))return;
    state.record=await api(path()+'/open',{method:'POST',body:{code:values.get('code')}});
-   form.reset();
+   form.elements.code.value='';
    paint(root,state.record.editable.admin?'#mau03-admin-name':'.mau03-identity button');
    root.querySelector('.mau03-identity').scrollIntoView({block:'start'});
    refreshProgress(root);
@@ -278,7 +311,7 @@
    target.scrollIntoView({block:'start'});
    target.querySelector('input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button')?.focus({preventScroll:true});
   }else if(action==='sign-open'){
-   if(control.closest('form').hasAttribute('data-mau03-dirty')||(key==='conclusion'&&dirty(root))){
+   if(isDirty(control.closest('form'))||(key==='conclusion'&&dirty(root))){
     notify('Cần lưu các ô đã sửa trước khi ký',true);
     return;
    }
@@ -308,7 +341,7 @@
   }
   root.addEventListener('change',async e=>{
    if(e.target.id!=='mau03-group')return;
-   if(!await confirmDiscard(root)){
+   if(!await canLeave(root)){
     e.target.value=state.group??'';
     return;
    }
@@ -319,7 +352,6 @@
   root.addEventListener('input',e=>{
    const form=e.target.closest('[data-mau03-form="section"]');
    if(!form)return;
-   form.dataset.mau03Dirty='1';
    if(form.dataset.key==='physical'){
     const height=Number(form.elements.height.value.replace(',','.'))/100;
     const weight=Number(form.elements.weight.value.replace(',','.'));
@@ -377,13 +409,16 @@
   const back=e.target.closest('[data-mau03="back"]');
   if(!go&&!back)return;
   const root=$('mau03-entry');
-  if(root&&!await confirmDiscard(root))return;
+  if(!await canLeave(root||$('workspace')))return;
   if(state.user!==auth){
-   Object.assign(state,{user:auth,group:null,groupData:null,record:null});
+   Object.assign(state,{user:auth,group:null,groupData:null,record:null,patient:null});
   }
   if(go){
    state.group=go.dataset.mau03Group?Number(go.dataset.mau03Group):null;
    state.record=null;
+   state.patient=go.dataset.patientCode?{
+    code:go.dataset.patientCode,allergyState:go.dataset.allergyState,allergyText:go.dataset.allergyText
+   }:null;
   }
   const next=go?'ksk-mau03':role()==='doctor'?'doctor':'ksk';
   if(active!==next||go){
