@@ -1,5 +1,6 @@
 'use strict';
 /* global S2ESettlement */
+/* exported bindManagementTables */
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const moneyFormat=new Intl.NumberFormat('vi-VN');
@@ -97,11 +98,11 @@ function showSaveError(anchor,error,retry) {
  area.after(box);
 }
 
-async function runSaving(owner,button,operation,retry) {
+async function runSaving(owner,button,operation,retry,busyLabel) {
  if(saves.has(owner))return false;
  saves.add(owner);
  const hadFocus=document.activeElement===button;
- const release=savingButton(button,owner===sharedDialog?'Đang xử lý…':undefined);
+ const release=savingButton(button,busyLabel||(owner===sharedDialog?'Đang xử lý…':undefined));
  const errorArea=owner===sharedDialog?button:owner;
  if(errorArea?.nextElementSibling?.matches('.ui6-error'))errorArea.nextElementSibling.remove();
  try{
@@ -692,7 +693,8 @@ async function render(){
  viewInit();
  const page=active,epoch=++renderEpoch,workspace=$('workspace');
  const isQueue=QUEUE_PAGES.has(page);
- const listState=isQueue||page==='stock'||page==='m6-list';
+ const management=managementPages.has(page)||page==='s2e-reports';
+ const listState=isQueue||management||page==='stock'||page==='m6-list';
  workspace.setAttribute('aria-busy','true');
  workspace.dataset.page=page;
  workspace.innerHTML=listState?
@@ -703,7 +705,7 @@ async function render(){
  try{
   if(!uiLoaded)await loadUi();
   const out=await SCREENS[page]();if(epoch!==renderEpoch||!auth)return;
-  const html=typeof out==='string'?out:out.html;workspace.classList.remove('r6-screen','r6-report','r6-visits','r6-audit');workspace.innerHTML=html;r6Present(page);labelTables(workspace);if(out&&out.after)out.after();
+  const html=typeof out==='string'?out:out.html;workspace.classList.remove('r6-screen','r6-report','r6-visits','r6-audit');workspace.innerHTML=html;r6Present(page);labelTables(workspace);if(managementPages.has(page))bindManagementTables(workspace,page+'-'+(page==='manager'?sel.mgrTab:page==='admin'?sel.adminTab:''));if(out&&out.after)out.after();
   presentQueue(page);
   const search=document.querySelector(PATIENT_SEARCH);
   workspace.insertAdjacentHTML('afterbegin',`<p class="ui6-keys">${search?'F2: Tìm người bệnh. ':''}Tab: Chuyển mục. Space: Bấm nút. Enter: Lưu trong ô một dòng (không áp cho thu tiền, hủy, chốt, hoàn tiền). Esc: Đóng hộp thoại hoặc menu.</p>`);
@@ -713,7 +715,7 @@ async function render(){
   if(epoch!==renderEpoch||!auth)return;
   const uncertain=page==='cashier'&&cashierUncertain.has(sel.cashVisit)?
    '<p class="ui6-error" role="alert">Chưa rõ đã thu chưa — kiểm tra lại.</p>':'';
-  workspace.innerHTML=uncertain+(listState?queueLoadError(e,page==='stock'?'danh sách kho':page==='m6-list'?'danh sách đơn thuốc':undefined):renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message));
+  workspace.innerHTML=uncertain+(listState?queueLoadError(e,page==='stock'?'danh sách kho':page==='m6-list'?'danh sách đơn thuốc':management?'dữ liệu màn hình':undefined):renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message));
   presentQueue(page);
  }finally{
   clearTimeout(timer);
@@ -808,9 +810,19 @@ async function receptionScreen(){
 
 // Bảng giá dịch vụ chỉ đọc, để lễ tân báo giá cho người bệnh.
 async function pricesScreen(){const list=await api('/services');
- const groups=[...new Set(list.map(x=>x.category||'Chưa phân nhóm'))];
- return {html:`<div class="r2-top"><section class="r2-hero">${r2Mark}<h1>Bảng giá</h1><p>Chỉ xem. Giá do quản lý cập nhật trong menu Quản lý › Danh mục.</p><input id="price-filter" placeholder="Gõ tên hoặc mã dịch vụ để lọc" aria-label="Lọc bảng giá"></section>${r2Stats([['services','Dịch vụ',list.length],['fixed','Giá cố định',list.filter(x=>!x.price_at_collection).length],['collection','Giá khi thu',list.filter(x=>x.price_at_collection).length]])}</div>`+card(``+t(list.map(x=>`<tr data-search="${esc(((x.code||'')+' '+x.name).toLowerCase())}" data-group="${esc(x.category||'Chưa phân nhóm')}"><td>${esc(x.code||'')}</td><td><b>${esc(x.name)}</b></td><td class="price">${servicePrice(x)}</td></tr>`),['Mã','Dịch vụ','Giá']),'Dịch vụ đang áp dụng'),after(){document.querySelectorAll('[data-r2-group]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-r2-group]').forEach(x=>x.setAttribute('aria-pressed',x===b));r2FilterPrices()})}}}
-function r2FilterPrices(){const q=$('price-filter')?.value.trim().toLowerCase()||'',group=document.querySelector('[data-r2-group][aria-pressed=true]')?.dataset.r2Group||'';document.querySelectorAll('tr[data-search]').forEach(tr=>tr.classList.toggle('hidden',(!!q&&!tr.dataset.search.includes(q))||(!!group&&tr.dataset.group!==group)))}
+ return {html:`<div><section class="management-heading"><h1>Bảng giá</h1><p>Chỉ xem. Giá do quản lý cập nhật trong menu Quản lý › Danh mục.</p><input id="price-filter" placeholder="Gõ tên hoặc mã dịch vụ để lọc" aria-label="Lọc bảng giá"></section>${r2Stats([['services','Dịch vụ',list.length],['fixed','Giá cố định',list.filter(x=>!x.price_at_collection).length],['collection','Giá khi thu',list.filter(x=>x.price_at_collection).length]])}</div>`+card(t(list.map(x=>`<tr data-search="${esc(((x.code||'')+' '+x.name).toLowerCase())}" data-group="${esc(x.category||'Chưa phân nhóm')}"><td>${esc(x.code||'')}</td><td><b>${esc(x.name)}</b></td><td class="price">${servicePrice(x)}</td></tr>`),['Mã','Dịch vụ','Giá'])+'<p data-price-empty role="status" hidden>Không tìm thấy dịch vụ phù hợp. Kiểm tra tên hoặc mã đã nhập.</p>','Dịch vụ đang áp dụng'),after(){document.querySelectorAll('[data-r2-group]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-r2-group]').forEach(x=>x.setAttribute('aria-pressed',x===b));r2FilterPrices()})}}}
+function r2FilterPrices(){
+ const q=$('price-filter')?.value.trim().toLowerCase()||'';
+ const group=document.querySelector('[data-r2-group][aria-pressed=true]')?.dataset.r2Group||'';
+ let matches=0;
+ document.querySelectorAll('tr[data-search]').forEach(tr=>{
+  const visible=tr.dataset.search.includes(q)&&(!group||tr.dataset.group===group);
+  tr.classList.toggle('hidden',!visible);
+  if(visible)matches++;
+ });
+ const emptyNotice=document.querySelector('[data-price-empty]');
+ if(emptyNotice)emptyNotice.hidden=matches>0;
+}
 function allergyEditor(p){return `<form class="fields" data-form="allergies">${hidden('patient_id',p.id)}${selectField('Khai thác dị ứng thuốc','allergy_state',[['unknown','Chưa khai thác'],['none','Không dị ứng'],['known','Có dị ứng (ghi tên thuốc)']])}<div class="field"><label for="allergy_text">Thuốc / phản ứng đã biết</label><textarea id="allergy_text" name="allergy_text" maxlength="2000">${esc(p.allergies==='Không dị ứng'?'':p.allergies||'')}</textarea></div><div class="wide"><button class="btn">Lưu dị ứng thuốc</button></div></form>`}
 function setAllergyState(p){const input=document.querySelector('[data-form="allergies"] [name="allergy_state"]');if(input)input.value=p.allergies==='Không dị ứng'?'none':p.allergies?'known':'unknown'}
 function showM0Dialog(content,trigger=document.activeElement) {
@@ -998,32 +1010,72 @@ function stockMoneyAllowed() {
 function stockMoney(value) {
  return value===null?'chưa có giá':moneyFormat.format(typeof value==='string'?BigInt(value):value)+' đ';
 }
-function stockSummaryMoney(value) {
- if(value===null)return 'chưa có giá';
- const n=BigInt(value),absolute=n<0n?-n:n;
- for(const [scale,label] of [[1000000000000000n,'triệu tỷ'],[1000000000000n,'nghìn tỷ'],[1000000000n,'tỷ'],[1000000n,'triệu']]){
-  if(absolute<scale)continue;
-  const rounded=(absolute*10n+scale/2n)/scale;
-  return (n<0n?'-':'')+moneyFormat.format(rounded/10n)+(rounded%10n?','+String(rounded%10n):'')+' '+label+' đ';
- }
- return stockMoney(value);
+function reportMoney(value,missing='CHƯA CÓ GIÁ') {
+ if(value==null)return esc(missing);
+ if(Number(value)===0)return '0';
+ const display=esc(moneyFormat.format(typeof value==='string'?BigInt(value):value).replace(/^-/,'−'))+' đ';
+ return Number(value)<0?`<span class="report-negative">${display}</span>`:display;
+}
+function reportStats(items) {
+ return `<div class="cards report-stats">${items.map(([label,value])=>`<div class="stat"><span>${esc(label)}</span><b>${value}</b></div>`).join('')}</div>`;
+}
+function bindManagementTables(root,key) {
+ root.querySelectorAll('.tablebox > .table').forEach((table,index)=>{
+  const headings=[...table.tHead.rows[0].cells];
+  if(table.querySelector('colgroup'))return;
+  const columns=document.createElement('colgroup');
+  headings.forEach((heading,i)=>{
+   const label=heading.textContent.trim();
+   const cells=[...table.tBodies[0].rows].map(row=>row.cells[i]).filter(cell=>cell?.colSpan===1);
+   const number=/^(Số tiền|Giá|Phải thu|Đã thu|Chênh lệch|Tồn$|Dòng$|Số tham chiếu)/.test(label);
+   const centered=/^(Trạng thái|Hiệu lực|Hạn dùng|Thời gian|Ngày)/.test(label);
+   const align=number?'r':centered?'c':'';
+   const controls=cells.some(cell=>cell.querySelector('button, details, a'));
+   if(align)heading.classList.add(align);
+   heading.scope='col';
+   heading.title=label;
+   const col=document.createElement('col');
+   const width=controls?164:number||centered?144:/^(Mã|ID|Dòng)/.test(label)?110:200;
+   col.dataset.stockWidth=String(Math.max(width,Math.min(250,label.length*8+32)));
+   columns.append(col);
+   for(const cell of cells){
+    if(align)cell.classList.add(align);
+    if(!controls)cell.title=cell.textContent.trim();
+    if(!number&&(controls||cell.querySelector('div, p')))cell.classList.add('management-cell-wrap');
+   }
+   heading.insertAdjacentHTML('beforeend',`<span class="s2b-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Đổi độ rộng cột ${esc(label)}"></span>`);
+  });
+  table.prepend(columns);
+  table.classList.add('s2b-table');
+  table.dataset.stockTable=key+'-'+index;
+  const box=table.parentElement;
+  box.className='s2b-table-wrap management-table-wrap';
+  box.tabIndex=0;
+  box.setAttribute('aria-label','Bảng cuộn ngang và dọc');
+  const emptyState=table.querySelector('.r4-state-empty h3');
+  if(emptyState?.textContent==='Chưa có dữ liệu')emptyState.textContent='Chưa có dữ liệu. Kiểm tra kỳ báo cáo hoặc bộ lọc đang chọn.';
+ });
+ bindStockTables(root);
 }
 function stockCell(value,kind='') {
  return `<td class="${kind}" title="${esc(value)}">${esc(value)}</td>`;
 }
-function stockTable(key,columns,rows,{emptyLabel='Chưa có dữ liệu',showHint=true,stockLayout=false}={}) {
+function stockTable(key,columns,rows,{emptyLabel='Chưa có dữ liệu',showHint=true,stockLayout=false,stockLotLayout=false}={}) {
  const colgroup=columns.map(([,width])=>`<col data-stock-width="${width}">`).join('');
  const headings=columns.map(([title,,kind=''])=>{
   return `<th class="${kind}" scope="col" title="${esc(title)}">${esc(title)}<span class="s2b-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Đổi độ rộng cột ${esc(title)}"></span></th>`;
  }).join('');
- const body=rows.length?rows.join(''):`<tr><td colspan="${columns.length}">${esc(emptyLabel)}</td></tr>`;
+ const body=rows.length?rows.join(''):`<tr><td colspan="${columns.length}"><div class="hint" role="status">${esc(emptyLabel)}</div></td></tr>`;
  const hint=showHint?`<p class="hint">Tên dài có dấu …; rê chuột để xem đủ. Kéo vạch tiêu đề để nới cột; bảng hẹp thì vuốt ngang.</p>`:'';
- return `<div class="s2b-table-wrap${stockLayout?' stock-table-wrap':''}" tabindex="0" aria-label="Bảng cuộn ngang và dọc">
+ const viewport=`<div class="s2b-table-wrap${stockLayout?' stock-table-wrap':''}" tabindex="0" aria-label="Bảng cuộn ngang và dọc">
   <table class="s2b-table table" data-stock-table="${key}"><colgroup>${colgroup}</colgroup><thead><tr>${headings}</tr></thead>
-  <tbody>${body}</tbody></table></div>${hint}`;
+  <tbody>${body}</tbody></table></div>`;
+ return (stockLotLayout?`<div class="stock-table-wrap stock-lot-frame">${viewport}</div>`:viewport)+hint;
 }
 function bindStockTables(root) {
  root.querySelectorAll('[data-stock-table]').forEach(table=>{
+  if(table.dataset.columnsBound)return;
+  table.dataset.columnsBound='1';
   const cols=[...table.querySelectorAll('col')],headers=[...table.querySelectorAll('th')];
   const key='minhduc.stock.columns.v1.'+table.dataset.stockTable;
   const minimum=cols.map((col,index)=>{
@@ -1081,12 +1133,12 @@ function stockStatus(row,today) {
 function stockLotRows(lots,financial) {
  const groups=new Map();
  for(const lot of lots){
-  if(!groups.has(lot.name))groups.set(lot.name,[]);
-  groups.get(lot.name).push(lot);
+  if(!groups.has(lot.medicine_id))groups.set(lot.medicine_id,[]);
+  groups.get(lot.medicine_id).push(lot);
  }
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
  return [...groups.values()].flatMap(group=>group.map((row,index)=>{
-  return `<tr data-stock-lot="${row.id}"${index===0?' class="stock-group-start"':''}>`+
+  return `<tr data-stock-lot="${row.id}" data-medicine-id="${row.medicine_id}"${index===0?' class="stock-group-start"':''}>`+
    stockCell(row.name)+stockCell(row.lot_number)+stockCell(showDay(row.expiry_date),'c')+
    stockCell(row.quantity+' '+row.base_unit,'r')+(financial?stockCell(stockMoney(row.unit_cost),'r'):'')+
    stockCell(stockMoney(row.sale_price),'r')+(financial?stockCell(stockMoney(row.inventory_value),'r'):'')+
@@ -1104,12 +1156,12 @@ async function stockPanel(stockList,meds) {
  columns.push(['Trạng thái',170,'c']);
  const rows=stockLotRows(visibleRows,financial);
  const cards=[];
- if(financial)cards.push(['Giá trị tồn kho',stockSummaryMoney(summary.inventory_value),summary.unknown_cost_lots?summary.unknown_cost_lots+' lô chưa có giá':'theo giá nhập',stockMoney(summary.inventory_value)]);
+ if(financial)cards.push(['Giá trị tồn kho',summary.inventory_value==null?'chưa có giá':reportMoney(summary.inventory_value),summary.unknown_cost_lots?summary.unknown_cost_lots+' lô chưa có giá':'theo giá nhập',stockMoney(summary.inventory_value)]);
  cards.push(['Lô sắp hết hạn',summary.expiring_lots,'trong 60 ngày'],['Dưới tồn tối thiểu',summary.below_minimum,'mặt hàng']);
- if(financial)cards.push(['Lãi gộp tháng '+new Intl.DateTimeFormat('vi-VN',{month:'numeric',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),stockSummaryMoney(summary.gross_profit),'doanh thu thuốc − giá vốn',stockMoney(summary.gross_profit)]);
- const statsHtml=`<div class="s2b-stats">${cards.map(([label,value,hint,full=value])=>`<div><span>${label}</span><b title="${esc(full)}">${esc(value)}</b><i>${esc(hint)}</i></div>`).join('')}</div>`;
+ if(financial)cards.push(['Lãi gộp tháng '+new Intl.DateTimeFormat('vi-VN',{month:'numeric',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),summary.gross_profit==null?'chưa có giá':reportMoney(summary.gross_profit),'doanh thu thuốc − giá vốn',stockMoney(summary.gross_profit)]);
+ const statsHtml=`<div class="s2b-stats">${cards.map(([label,value,hint,full=value])=>`<div><span>${label}</span><b title="${esc(full)}">${value}</b><i>${esc(hint)}</i></div>`).join('')}</div>`;
  const inventory=card(stockTable('lots-'+financial,columns,rows,{
-  stockLayout:true,emptyLabel:stockState.filter?'Không có lô phù hợp. Bấm Bỏ lọc để xem tất cả.':'Chưa có lô thuốc trong kho. Xem phiếu nhập kho hoặc thêm lô khi có quyền.'
+  stockLotLayout:true,emptyLabel:stockState.filter?'Không có lô phù hợp. Bấm Bỏ lọc để xem tất cả.':'Chưa có lô thuốc trong kho. Xem phiếu nhập kho hoặc thêm lô khi có quyền.'
  })+`<div class="multi-actions">${btn('Lọc: sắp hết hạn','s2b-filter','data-value="expiring"')}${btn('Lọc: dưới tồn tối thiểu','s2b-filter','data-value="below_minimum"')}${stockState.filter?btn('Bỏ lọc','s2b-filter','data-value=""'):''}${btn('Xuất Excel','s2b-export-stock')}</div>`,'Tồn kho theo lô · có giá nhập, giá bán');
  const plain=meds.filter(m=>!m.controlled),options=plain.map(m=>[m.id,m.name]);
  const printButtons=(kind,list)=>list.length?`<div class="s2b-documents"><label>Phiếu đã lưu (không sửa)<select data-s2b-document="${kind}">${list.map(row=>`<option value="${row.id}" ${stockState[kind==='receipts'?'receipt':'issue']===row.id?'selected':''}>${esc(row.document_no)} · ${showDay(row.created_at)}</option>`).join('')}</select></label>${btn(kind==='receipts'?'In phiếu nhập kho':'In phiếu xuất kho','s2b-print-document',`data-kind="${kind}"`)}</div>`:'<p class="hint">Lưu phiếu để in.</p>';
@@ -1120,8 +1172,16 @@ async function stockPanel(stockList,meds) {
  if(financial)reportCols.push(['Giá vốn bán',190,'r'],['Xuất nội bộ',190,'r'],['Trả NCC',190,'r'],['Hủy hết hạn',190,'r']);
  reportCols.push(['Trả lại (giảm doanh thu)',240,'r'],['Doanh thu thuần',190,'r']);
  if(financial)reportCols.push(['Lãi gộp',190,'r']);
- const reportRows=report.rows.map(row=>'<tr>'+stockCell(row.name)+['opening','received','issued','closing'].map(key=>stockCell(row[key],'r')).join('')+(financial?['cogs_sold','cost_internal','cost_supplier_return','cost_expired'].map(key=>stockCell(stockMoney(row[key]),'r')).join(''):'')+stockCell(stockMoney(row.returns_revenue),'r')+stockCell(stockMoney(row.revenue),'r')+(financial?stockCell(stockMoney(row.gross_profit),'r'):'')+'</tr>');
- const reporting=`<section class="card s2b-form" id="r5-report"><h2>Báo cáo xuất nhập tồn · ${showDay(report.date_from)}–${showDay(report.date_to)}</h2><form data-form="s2b-period" class="fields">${selectField('Chọn kỳ','period',[['month','Tháng'],['quarter','Quý'],['range','Từ ngày–đến ngày']])}${field('Tháng (yyyy-mm)','month','month')}${selectField('Quý','quarter',[[1,'Quý I'],[2,'Quý II'],[3,'Quý III'],[4,'Quý IV']])}${field('Năm','year','number','yyyy')}${dateField('Từ ngày','date_from')}${dateField('Đến ngày','date_to')}<div class="wide"><button class="btn">Xem báo cáo</button></div></form>${stockTable('report-'+financial,reportCols,reportRows)}<div class="multi-actions">${btn('In báo cáo','s2b-report-export','data-format="pdf"')}${btn('Xuất Excel','s2b-report-export','data-format="xlsx"')}</div><p class="notice">Giá nhập, giá vốn, giá trị tồn và lãi chỉ dành cho Quản trị / Chủ kho thuốc. Lô chưa biết giá không được tính bằng 0.</p></section>`;
+ const reportMoneyFields=[
+  ...(financial?['cogs_sold','cost_internal','cost_supplier_return','cost_expired']:[]),
+  'returns_revenue','revenue',...(financial?['gross_profit']:[])
+ ];
+ const reportRows=report.rows.map(row=>{
+  const quantities=['opening','received','issued','closing'].map(key=>stockCell(row[key],'r'));
+  const amounts=reportMoneyFields.map(key=>`<td class="r">${reportMoney(row[key],'chưa có giá')}</td>`);
+  return '<tr>'+stockCell(row.name)+quantities.join('')+amounts.join('')+'</tr>';
+ });
+ const reporting=`<section class="card s2b-form" id="r5-report"><h2>Báo cáo xuất nhập tồn · ${showDay(report.date_from)}–${showDay(report.date_to)}</h2><form data-form="s2b-period" class="fields">${selectField('Chọn kỳ','period',[['month','Tháng'],['quarter','Quý'],['range','Từ ngày–đến ngày']])}${field('Tháng (yyyy-mm)','month','month')}${selectField('Quý','quarter',[[1,'Quý I'],[2,'Quý II'],[3,'Quý III'],[4,'Quý IV']])}${field('Năm','year','number','yyyy')}${dateField('Từ ngày','date_from')}${dateField('Đến ngày','date_to')}<div class="wide"><button class="btn">Xem báo cáo</button></div></form>${stockTable('report-'+financial,reportCols,reportRows,{stockLayout:true,emptyLabel:'Không có dữ liệu xuất nhập tồn. Chọn kỳ khác rồi bấm Xem báo cáo.'})}<div class="multi-actions">${btn('In báo cáo','s2b-report-export','data-format="pdf"')}${btn('Xuất Excel','s2b-report-export','data-format="xlsx"')}</div><p class="notice">Giá nhập, giá vốn, giá trị tồn và lãi chỉ dành cho Quản trị / Chủ kho thuốc. Lô chưa biết giá không được tính bằng 0.</p></section>`;
  const unknown=stockList.filter(l=>l.unit_cost===null);
  const legacy=financial&&unknown.length?`<section class="card s2b-form"><h2>Bổ sung giá lô cũ · chưa có giá</h2><form data-form="s2b-legacy-cost" class="fields">${selectField('Lô cũ','lot_id',unknown.map(l=>[l.id,l.name+' · '+l.lot_number]))}${field('Giá nhập / đơn vị cơ sở','unit_cost','number','',true)}${field('Căn cứ bổ sung giá','reason','text','',true)}<div class="wide"><button class="btn">Bổ sung giá và ghi nhật ký</button><p class="hint">Giá vốn của giao dịch đã lưu được giữ nguyên.</p></div></form></section>`:'';
  const minimum=financial?`<form data-form="s2b-minimum" class="fields">${selectField('Đặt tồn tối thiểu cho thuốc','medicine_id',meds.map(m=>[m.id,m.name]))}${field('Tồn tối thiểu (trống = không cảnh báo)','min_stock','number')}<div class="wide"><button class="ghost">Lưu tồn tối thiểu</button></div></form>`:'';
@@ -1431,24 +1491,21 @@ cashierReadOnly.addEventListener('change',()=>{
  if(!cashierReadOnly.matches&&active==='cashier'&&document.querySelector('.cashier-mobile-render'))void render();
 });
 
-// R6: presentation only; forms, permission gates and API requests stay with their screens.
-function r6Hero(title,description,tone='') {
- const labels={'Nhập bảng giá':'Tệp Excel theo mẫu','Cài đặt':'Áp dụng cho toàn phòng khám','Thuốc chưa rà soát':'Danh mục thuốc','Chỉ số xét nghiệm':'Danh mục chỉ số'};
- const label=labels[title]||new Date().toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});
- return `<section class="r2-hero r6-hero ${tone}">${r2Mark}<span class="r6-kicker">${esc(label)}</span><h1>${esc(title)}</h1><p>${esc(description)}</p></section>`;
+const managementPages=new Set(['manager','admin','price-management','prices','password','settings','m6-admin','m5-admin']);
+function managementHeading(title,description='') {
+ const box=document.createElement('div');
+ box.className='management-heading';
+ box.innerHTML=`<h1>${esc(title)}</h1>${description?`<p>${esc(description)}</p>`:''}`;
+ return box;
 }
 function r6Present(page) {
- const supported=['manager','admin','price-management','settings','m6-admin','m5-admin'];
- if(!supported.includes(page))return;
+ if(!managementPages.has(page))return;
  const root=$('workspace');root.classList.add('r6-screen');root.dataset.r6Page=page;
  root.querySelectorAll('.tabs').forEach(tabs=>tabs.classList.add('r4-tabs'));
  const group=(className,nodes)=>{
   const box=document.createElement('div');box.className=className;
   for(const node of nodes)if(node)box.append(node);
   return box;
- };
- const hero=(title,description,tone='')=>{
-  const box=document.createElement('div');box.innerHTML=r6Hero(title,description,tone);return box.firstElementChild;
  };
  if(page==='manager'&&sel.mgrTab==='approve'){
   const cards=[...root.querySelectorAll(':scope>.card')];
@@ -1480,11 +1537,11 @@ function r6Present(page) {
    if(c.querySelector('button')){c.classList.add('r6-approval-group');panel.append(c);populated=true;}
    else c.remove();
   }
-  if(!populated)panel.insertAdjacentHTML('beforeend',renderState('empty','Không có đề nghị chờ duyệt.'));
+  if(!populated)panel.insertAdjacentHTML('beforeend',renderState('empty','Không có đề nghị chờ duyệt. Chọn Lượt khám để tiếp tục tra cứu.'));
   root.append(panel);
   const n=root.querySelector('[data-tab=approve]')?.textContent.match(/\d+/)?.[0]||'0';
-  const top=group('r6-top',[hero('Quản lý','Duyệt các đề nghị trước khi thực hiện. Mỗi quyết định ghi nhật ký.','r2-ink')]);
-  const counts=document.createElement('div');counts.innerHTML=r2Stats([['pending','Cần duyệt',n],['revenue','Doanh thu hôm nay','—'],['visits','Lượt hôm nay',sel.managerToday]]);top.append(counts);root.prepend(top);
+  root.prepend(managementHeading('Quản lý','Duyệt các đề nghị trước khi thực hiện. Mỗi quyết định ghi nhật ký.'));
+  root.firstElementChild.insertAdjacentHTML('afterend',r2Stats([['pending','Cần duyệt',n],['revenue','Doanh thu hôm nay','—'],['visits','Lượt hôm nay',sel.managerToday]]));
  }
  if(page==='admin'&&sel.adminTab==='accounts'){
   const cards=[...root.querySelectorAll(':scope>.card')];
@@ -1505,15 +1562,20 @@ function r6Present(page) {
   const table=root.querySelector('table');
   if(table)for(const row of table.rows)if(row.cells.length>1)row.prepend(row.lastElementChild);
   const search=document.createElement('input');search.type='search';search.placeholder='Lọc nhật ký trên trang này';search.setAttribute('aria-label',search.placeholder);
-  search.oninput=()=>{for(const row of table.tBodies[0].rows)row.hidden=!r5SearchText(row.textContent).includes(r5SearchText(search.value));};
+  const noMatches=document.createElement('p');noMatches.setAttribute('role','status');noMatches.hidden=true;
+  noMatches.textContent='Không có sự kiện phù hợp. Đổi từ khóa hoặc xem trang khác.';
+  table.closest('.tablebox').after(noMatches);
+  search.oninput=()=>{
+   for(const row of table.tBodies[0].rows)row.hidden=!r5SearchText(row.textContent).includes(r5SearchText(search.value));
+   noMatches.hidden=[...table.tBodies[0].rows].some(row=>!row.hidden);
+  };
   root.querySelector('.card h2')?.after(search);
  }
  if(page==='price-management'||(page==='manager'&&sel.mgrTab==='import')){
-  const first=root.querySelector(':scope>.card');
-  if(first){const top=group('r6-top',[hero('Nhập bảng giá','Xem trước thay đổi trước khi áp dụng; giá cũ giữ lịch sử.'),first]);root.querySelector('.tabs')?.after(top);if(!top.isConnected)root.prepend(top);}
+  root.querySelector('.tabs')?.after(managementHeading('Nhập bảng giá','Xem trước thay đổi trước khi áp dụng.'));
  }
  if(page==='settings'){
-  const first=root.querySelector(':scope>.card');if(first)root.prepend(group('r6-top',[hero('Cài đặt','Bật/tắt chức năng phụ và thông tin in trên đơn thuốc.','r2-ink'),first]));
+  root.prepend(managementHeading('Cài đặt','Áp dụng cho toàn phòng khám.'));
  }
  if(page==='manager'&&sel.mgrTab==='visits'){
   root.classList.add('r6-visits');const cards=[...root.querySelectorAll(':scope>.card')];
@@ -1527,7 +1589,8 @@ function r6Present(page) {
  if(page==='m5-admin'){
   const cards=[...root.querySelectorAll(':scope>.card')];
   const list=document.createElement('div');list.innerHTML=t(M5.catalog.map(x=>`<tr><td><b>${esc(x.code)}</b></td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td>${x.references.length?'Đã đặt':'Chưa đặt'}</td></tr>`),['Mã','Chỉ số','Đơn vị','Tham chiếu']);
-  cards[0]?.append(list);root.append(group('r6-index-layout',[hero('Chỉ số xét nghiệm','Khung chỉ số gợi ý cần quản trị rà soát; không tự có khoảng tham chiếu.','r4-blue'),...cards]));
+  cards[0]?.append(list);root.prepend(managementHeading('Chỉ số xét nghiệm','Khung chỉ số gợi ý cần quản trị rà soát; không tự có khoảng tham chiếu.'));
+  root.append(group('r6-index-layout',cards));
  }
  if(page==='m6-admin'){
   const cards=[...root.querySelectorAll(':scope>.card')],review=cards.find(c=>c.querySelector('[data-m6-form=search]'));
@@ -1545,9 +1608,10 @@ function r6Present(page) {
    if(!entries.length)list.insertAdjacentHTML('beforeend',renderState('empty','Không còn thuốc chờ rà soát.'));
    list.append(...review.querySelectorAll('[data-m6=drugs-prev],[data-m6=drugs-next]'));
    const main=group('r6-drug-layout',[list,editors]);review.replaceWith(main);choose(0);
-   root.prepend(group('r6-top',[hero('Thuốc chưa rà soát','Rà soát danh mục để gợi ý đúng cho lần sau.'),group('r6-drug-count',[])]));
-   root.querySelector('.r6-drug-count').innerHTML=r2Stats([['unreviewed','Chưa rà soát (trang này)',entries.length],['reviewed','Đã rà soát','—'],['substances','Dược chất TT18',root.querySelectorAll('.s1-controlled>details').length]]);
-   root.querySelector('.r6-top').after(main);
+   const heading=managementHeading('Thuốc chưa rà soát','Rà soát danh mục để gợi ý đúng cho lần sau.');
+   root.prepend(heading);
+   heading.insertAdjacentHTML('afterend',r2Stats([['unreviewed','Chưa rà soát (trang này)',entries.length],['reviewed','Đã rà soát','—'],['substances','Dược chất TT18',root.querySelectorAll('.s1-controlled>details').length]]));
+   heading.nextElementSibling.after(main);
   }
  }
 }
@@ -1565,10 +1629,10 @@ async function pendingApprovals(){
  r.total=r.manualCount+r.adj.length+r.cancel.length+r.addenda.length+r.returns.length+r.receipts.length;return r}
 function decide(action,row,yes='Duyệt'){
  const attributes=`data-id="${row.id}" data-visit="${row.visit_id||''}" data-patient="${esc(row.patient_name||'')}"
-  data-review-kind="${esc(row.kind||'')}" data-amount="${row.amount??''}" data-order="${row.order_id||''}" data-dispensation="${row.dispensation_id||''}"
+  data-deduction="${esc(row.deduction_amount??'')}" data-review-kind="${esc(row.kind||'')}" data-amount="${row.amount??''}" data-order="${row.order_id||''}" data-dispensation="${row.dispensation_id||''}"
   data-lot="${esc(row.lot_number||'')}" data-quantity="${row.quantity??''}"
   data-old-price="${row.previous_amount??''}" data-new-price="${row.new_amount??''}"`;
- return `<div class="multi-actions">${btn(yes,action,attributes+' data-value="approve"','btn smallbtn')}${btn('Từ chối',action,attributes+' data-value="reject"')}</div>`;
+ return `<div class="multi-actions" data-review-pair>${btn(yes,action,attributes+' data-value="approve"','btn smallbtn')}${btn('Từ chối',action,attributes+' data-value="reject"')}</div>`;
 }
 function financialDecision(action,row,yes='Duyệt'){
  const reason=row.can_self_review
@@ -1605,7 +1669,7 @@ async function catalogSection(){
  return html}
 function priceManagementScreen(){return tabs('import',[['import','Nhập bảng giá']],'mgr')+priceImportSection()}
 function priceImportSection(){
- let html=stepCard(1,'Tải tệp bảng giá',`<p>Chỉ nhận .xlsx, tối đa 2 MB và 2.000 dòng. Nhóm: Khám, Xét nghiệm, Siêu âm, X-quang, Điện tim, Thủ thuật. Giá trống = giá nhập khi thu; giá 0 vẫn là 0. Không dùng công thức. Tệp tổng hợp chỉ nhập BANG_GIA; CAN_XEM_LAI là ghi chú.</p>${btn('Tải tệp mẫu','price-template','','ghost')}<form data-form="price-preview" class="fields"><div class="field full"><span>Tệp bảng giá (.xlsx)</span><label for="price-file" class="price-file-picker"><span class="ghost">Chọn tệp Excel</span><input id="price-file" name="price_file" type="file" accept=".xlsx" aria-label="Chọn tệp Excel"></label><span id="price-file-name" class="muted">${esc(priceFile?.name||'Chưa chọn tệp')}</span></div><div class="wide"><button class="btn">Xem trước</button></div></form>`);
+ let html=stepCard(1,'Tải tệp bảng giá',`<p>Chỉ nhận .xlsx, tối đa 2 MB và 2.000 dòng. Nhóm: Khám, Xét nghiệm, Siêu âm, X-quang, Điện tim, Thủ thuật. Giá trống = giá nhập khi thu; giá 0 vẫn là 0. Không dùng công thức. Tệp tổng hợp chỉ nhập BANG_GIA; CAN_XEM_LAI là ghi chú.</p>${btn('Tải tệp mẫu','price-template','','ghost')}<form data-form="price-preview" class="fields"><div class="field full"><span>Tệp bảng giá (.xlsx)</span><label for="price-file" class="price-file-picker"><span class="ghost">Chọn tệp Excel</span><input id="price-file" name="price_file" type="file" accept=".xlsx" aria-label="Chọn tệp Excel"></label><span id="price-file-name" class="muted">${esc(priceFile?.name||'Chưa chọn tệp')}</span></div><div class="wide"><button class="btn" type="submit">Xem trước</button></div></form>`);
  if(priceResult)html+=card(`<p role="status">Đã nhập ${priceResult.rows} dòng: ${priceResult.added} thêm mới, ${priceResult.changed} đổi giá, ${priceResult.unchanged} không đổi.</p>`,'Kết quả nhập bảng giá');
  if(!pricePreview)return html;
  const p=pricePreview;
@@ -1617,11 +1681,21 @@ function priceImportSection(){
 async function uploadPriceFile(confirm=false){
  const headers={...authHeader(),'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','X-File-Name':encodeURIComponent(priceFile.name)};
  if(confirm)headers['X-Preview-Id']=pricePreview.preview_id;
- const r=await fetch('/api/catalog/services/import/'+(confirm?'confirm':'preview'),{method:'POST',headers,body:priceFile});
- const result=await r.json();if(!r.ok)throw new Error(result.detail||'Không nhập được bảng giá');return result;
+ const r=await connectedFetch('/api/catalog/services/import/'+(confirm?'confirm':'preview'),{method:'POST',headers,body:priceFile});
+ const result=await readConnected(r,'POST','json',{});
+ if(!r.ok){
+  const message=r.status===403?'Tài khoản của bạn không có quyền làm việc này.':
+   r.status>=500?`Không xử lý được tệp bảng giá. Kiểm tra kết nối rồi thử lại (mã lỗi ${r.status}).`:
+   result.detail||'Không xử lý được tệp bảng giá. Kiểm tra tệp rồi thử lại.';
+  throw Object.assign(new Error(message),{status:r.status});
+ }
+ return result;
+}
+function reportTotals(items) {
+ return `<dl class="report-totals">${items.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
 }
 function manualReport(r){
- return card(`<form data-form="manual-report" class="fields">${dateField('Ngày báo cáo (giờ Việt Nam)','report_day',true,r.day)}<div class="wide"><button class="btn">Xem báo cáo ngày</button></div></form>`+stats([['Thu thường',money(r.payments.regular.total)+' · '+r.payments.regular.count+' phiếu'],['Thu tạm',money(r.payments.provisional.total)+' · '+r.payments.provisional.count+' phiếu'],['Ứng trước',money(r.payments.advance.total)+' · '+r.payments.advance.count+' phiếu']])+stats([['KSK chuyển khoản',money(r.ksk_transfer.total)+' · '+r.ksk_transfer.count+' phiếu']])+stats([['Nhập giá lần đầu',money(r.total_entered)],['Điều chỉnh tăng / giảm',money(r.adjustment_delta)],['Khoản chưa có giá trong ngày',r.unpriced.length]])+t(r.entries.map(x=>`<tr><td>${showDay(x.occurred_at)}</td><td>#${x.charge_id} · lượt #${x.visit_id}<div>${esc(x.patient_name)}</div></td><td>${esc(x.label)}<div>${esc(x.description)}</div></td><td>${x.previous_amount==null?money(x.amount):money(x.previous_amount)+' → '+money(x.amount)}</td><td>${esc(x.actor_name)}${x.reviewer_name?'<div>Duyệt: '+esc(x.reviewer_name)+'</div>':''}</td><td>${x.kind==='entry'?'Nhập lần đầu':'Sửa đã duyệt'}${x.void_reason?'<div>Đã hủy: '+esc(x.void_reason)+'</div>':''}</td></tr>`),['Thời gian','Khoản / người bệnh','Nội dung cụ thể','Số tiền','Người nhập / người duyệt','Nghiệp vụ'])+(r.unpriced.length?t(r.unpriced.map(x=>`<tr><td>#${x.charge_id} · lượt #${x.visit_id}</td><td>${esc(x.patient_name)}</td><td>${esc(x.label)}</td><td>CHƯA CÓ GIÁ</td></tr>`),['Khoản','Người bệnh','Dịch vụ','Trạng thái']):''),'Khoản giá nhập tay — '+r.day)
+ return card(`<form data-form="manual-report" class="fields">${dateField('Ngày báo cáo (giờ Việt Nam)','report_day',true,r.day)}<div class="wide"><button class="btn">Xem báo cáo ngày</button></div></form>`+reportStats([['Thu thường',reportMoney(r.payments.regular.total)+' · '+r.payments.regular.count+' phiếu'],['Thu tạm',reportMoney(r.payments.provisional.total)+' · '+r.payments.provisional.count+' phiếu'],['Ứng trước',reportMoney(r.payments.advance.total)+' · '+r.payments.advance.count+' phiếu'],['KSK chuyển khoản',reportMoney(r.ksk_transfer.total)+' · '+r.ksk_transfer.count+' phiếu']])+reportTotals([['Nhập giá lần đầu',reportMoney(r.total_entered)],['Điều chỉnh tăng / giảm',reportMoney(r.adjustment_delta)],['Khoản chưa có giá trong ngày',r.unpriced.length]])+t(r.entries.map(x=>`<tr><td>${showDay(x.occurred_at)}</td><td>#${x.charge_id} · lượt #${x.visit_id}<div>${esc(x.patient_name)}</div></td><td>${esc(x.label)}<div>${esc(x.description)}</div></td><td>${x.previous_amount==null?reportMoney(x.amount):reportMoney(x.previous_amount)+' → '+reportMoney(x.amount)}</td><td>${esc(x.actor_name)}${x.reviewer_name?'<div>Duyệt: '+esc(x.reviewer_name)+'</div>':''}</td><td>${x.kind==='entry'?'Nhập lần đầu':'Sửa đã duyệt'}${x.void_reason?'<div>Đã hủy: '+esc(x.void_reason)+'</div>':''}</td></tr>`),['Thời gian','Khoản / người bệnh','Nội dung cụ thể','Số tiền','Người nhập / người duyệt','Nghiệp vụ'])+(r.unpriced.length?t(r.unpriced.map(x=>`<tr><td>#${x.charge_id} · lượt #${x.visit_id}</td><td>${esc(x.patient_name)}</td><td>${esc(x.label)}</td><td>CHƯA CÓ GIÁ</td></tr>`),['Khoản','Người bệnh','Dịch vụ','Trạng thái']):''),'Khoản giá nhập tay — '+r.day)
 }
 // Quản lý → Lượt khám: tìm theo khoảng ngày (mặc định 7 ngày gần nhất, giờ Việt Nam), mã/tên/điện thoại,
 // trạng thái lượt, tình trạng tiền; 50 dòng một trang. Không dùng /api/dues (hàng chờ thu ngân chỉ có lượt còn việc).
@@ -1661,16 +1735,25 @@ function vietnamToday() {
  for(const part of parts)day[part.type]=part.value;
  return day.year+'-'+day.month+'-'+day.day;
 }
+function managerDueRows(dues) {
+ return dues.filter(row=>row.charged-row.paid!==0||row.unpriced_count>0).map(row=>{
+  const balance=row.unpriced_count?'CHƯA CÓ GIÁ':reportMoney(row.charged-row.paid);
+  return `<tr><td>#${row.visit_id}</td><td>${esc(row.patient_name)}</td><td>${reportMoney(row.charged)}</td><td>${reportMoney(row.paid)}</td><td>${balance}</td></tr>`;
+ });
+}
 async function managerScreen(){
  const today=vietnamToday();
- const [p,todayVisits]=await Promise.all([pendingApprovals(),sel.mgrTab==='approve'?api('/manager/visits?date_from='+today+'&date_to='+today):null]);
+ const [p,todayVisits]=await Promise.all([
+  pendingApprovals(),sel.mgrTab==='approve'?api('/manager/visits?date_from='+today+'&date_to='+today):null
+ ]);
  if(todayVisits)sel.managerToday=todayVisits.total;
  const head=tabs(sel.mgrTab,[['approve',`Cần duyệt (${p.total})`],['visits','Lượt khám'],['catalog','Danh mục'],['import','Nhập bảng giá'],['report','Báo cáo'],['financial','Kết thúc tài chính']],'mgr');
  if(sel.mgrTab==='import')return head+priceImportSection();
  if(sel.mgrTab==='catalog')return head+await catalogSection();
  if(sel.mgrTab==='report'){const [o,stockList,dues,manual]=await Promise.all([api('/overview'),api('/stock'),api('/dues'),api('/reports/manual-prices'+(manualReportDay?'?day='+encodeURIComponent(manualReportDay):''))]);
-  return head+manualReport(manual)+(o.unpriced_count?card(`<p>Còn ${o.unpriced_count} khoản CHƯA CÓ GIÁ. Tổng phải thu hiện chỉ gồm phần đã biết, chưa phải tổng cuối.</p>`):'')+stats([['Lượt khám',o.visits],[o.unpriced_count?'Phải thu đã biết':'Phải thu',money(o.charged)],['Đã thu',money(o.paid)],['Còn phải thu',money(o.outstanding)],['Phải hoàn',money(o.refund_due)],['Lô thuốc cần chú ý',o.stock_warning]])+
-   card('<p class="hint">Số liệu phục vụ kiểm thử, chưa dùng cho kế toán hoặc khai thuế.</p>'+t(dues.filter(d=>d.charged-d.paid!==0||d.unpriced_count>0).map(d=>`<tr><td>#${d.visit_id}</td><td>${esc(d.patient_name)}</td><td>${money(d.charged)}</td><td>${money(d.paid)}</td><td>${d.unpriced_count?'CHƯA CÓ GIÁ':money(d.charged-d.paid)}</td></tr>`),['Lượt','Bệnh nhân','Phải thu','Đã thu','Chênh lệch (âm là trả thừa)']),'Công nợ theo lượt')+
+  const dueRows=managerDueRows(dues);
+  return head+manualReport(manual)+(o.unpriced_count?card(`<p>Còn ${o.unpriced_count} khoản CHƯA CÓ GIÁ. Tổng phải thu hiện chỉ gồm phần đã biết, chưa phải tổng cuối.</p>`):'')+card(reportTotals([['Lượt khám',o.visits],[o.unpriced_count?'Phải thu đã biết':'Phải thu',reportMoney(o.charged)],['Đã thu',reportMoney(o.paid)],['Còn phải thu',reportMoney(o.outstanding)],['Phải hoàn',reportMoney(o.refund_due)],['Lô thuốc cần chú ý',o.stock_warning]]),'Tổng quan')+
+   card('<p class="hint">Số liệu phục vụ kiểm thử, chưa dùng cho kế toán hoặc khai thuế.</p>'+t(dueRows,['Lượt','Bệnh nhân','Phải thu','Đã thu','Chênh lệch (âm là trả thừa)']),'Công nợ theo lượt')+
    card(t(stockList.filter(x=>ui.controlled_drugs||!x.controlled).map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.lot_number)}</td><td>${showDay(x.expiry_date)}</td><td>${esc(x.quantity)} ${esc(x.base_unit)}</td><td>${x.quarantined?'<span class="status error">Cách ly</span>':'<span class="status">Bán được</span>'}</td></tr>`),['Thuốc','Số lô','Hạn dùng','Tồn','Trạng thái']),'Tồn kho')}
  if(sel.mgrTab==='visits')return managerVisitsTab(head);
  if(sel.mgrTab==='financial')return head+(await S2ESettlement.screen()).html;
@@ -1786,7 +1869,7 @@ async function settingsScreen(){await loadUi();
  const signatures=card(`<form data-form="user-signature" class="fields">${selectField('Tài khoản nhận chữ ký','signature_user_id',accounts.map(x=>[x.id,x.full_name+' · '+x.username]))}<div class="field"><label for="signature_file">Ảnh chữ ký PNG/JPG (tối đa 300 KB)</label><label for="signature_file" class="price-file-picker"><span class="ghost">Chọn ảnh PNG/JPG</span><input id="signature_file" name="signature_file" type="file" accept="image/png,image/jpeg" aria-label="Chọn ảnh PNG/JPG" required></label><span id="signature-file-name" class="muted">Chưa chọn ảnh</span></div><div class="wide"><button class="btn">Tải lên chữ ký</button><button type="button" class="ghost" data-action="view-user-signature">Xem chữ ký tài khoản đã chọn</button><p class="hint">Lưu trên máy chủ và có trong bản sao lưu. Chờ S2b: chưa chèn chữ ký vào phiếu in.</p></div><div class="wide" id="signature-preview"></div></form>`,'Ảnh chữ ký');
  const warn=ui.source&&ui.source!=='file'?`<div class="notice">${ui.source==='missing'?'Chưa có tệp cài đặt trên máy chủ':'Tệp cài đặt trên máy chủ bị hỏng'}: đang dùng giá trị mặc định. Kiểm tra rồi bấm Lưu cài đặt để ghi lại.</div>`:'';
  return warn+card(`<form data-form="ui-settings" class="settings">${selectField('Tỉnh / thành mặc định của phòng khám','default_province_code',[['','— Chưa đặt —'],...provinces.map(x=>[x.code,x.name])]).replace('value="'+esc(ui.default_province_code||'')+'"','value="'+esc(ui.default_province_code||'')+'" selected')}${SETTINGS.map(([k,label,hint])=>`<label class="switch"><input type="checkbox" name="${k}" ${ui[k]?'checked':''}><span><b>${esc(label)}</b><small>${esc(hint)}</small></span></label>`).join('')}<button class="btn">Lưu cài đặt</button><p class="hint">Cài đặt chặn phạm vi áp dụng tại API duyệt kết quả. Các công tắc chức năng khác điều khiển hiển thị; quyền trên máy chủ giữ nguyên.</p></form>`,'Chức năng phụ')+clinic+signatures}
-function passwordPage(){return `<div class="r2-top r2-password"><section class="r2-hero r2-ink">${r2Mark}<b>${esc(auth.user.name)}</b><h1>Đổi mật khẩu</h1><p>Mật khẩu riêng, ít nhất 12 ký tự. Không dùng chung với tài khoản khác.</p></section>`+card(`<form data-form="password" class="fields" novalidate><h2 class="wide">1 · Mật khẩu hiện tại</h2>${field('Mật khẩu hiện tại','current_password','password','',true)}<h2 class="wide">2 · Mật khẩu mới</h2>${field('Mật khẩu mới (ít nhất 12 ký tự)','new_password','password','',true)}${field('Nhập lại mật khẩu mới','confirm_password','password','',true)}<div class="wide r2-checks" aria-live="polite"><span data-r2-check="length">Đủ 12 ký tự</span><span data-r2-check="different">Khác mật khẩu cũ</span><span data-r2-check="match">Hai ô khớp</span></div><div class="wide"><button class="btn">Đổi mật khẩu và đăng xuất các phiên</button></div></form>`,'Đổi mật khẩu cá nhân')+'</div>'}
+function passwordPage(){return `<div class="r2-password"><section class="management-heading"><b>${esc(auth.user.name)}</b><h1>Đổi mật khẩu</h1><p>Mật khẩu riêng, ít nhất 12 ký tự. Không dùng chung với tài khoản khác.</p></section>`+card(`<form data-form="password" class="fields" novalidate><h2 class="wide">1 · Mật khẩu hiện tại</h2>${field('Mật khẩu hiện tại','current_password','password','',true)}<h2 class="wide">2 · Mật khẩu mới</h2>${field('Mật khẩu mới (ít nhất 12 ký tự)','new_password','password','',true)}${field('Nhập lại mật khẩu mới','confirm_password','password','',true)}<div class="wide r2-checks" aria-live="polite"><span data-r2-check="length">Đủ 12 ký tự</span><span data-r2-check="different">Khác mật khẩu cũ</span><span data-r2-check="match">Hai ô khớp</span></div><div class="wide"><button class="btn">Đổi mật khẩu và đăng xuất các phiên</button></div></form>`,'Đổi mật khẩu cá nhân')+'</div>'}
 
 
 // ---------- Biểu mẫu, sinh hiệu ----------
@@ -1908,7 +1991,7 @@ async function handleForm(form,trigger){const kind=form.dataset.form;const f=new
   if(!priceFile||!priceFile.name.toLowerCase().endsWith('.xlsx'))throw new Error('Chỉ nhận tệp .xlsx');
   if(priceFile.size>2*1024*1024)throw new Error('Tệp vượt giới hạn 2 MB');
   const selected=priceFile,preview=await uploadPriceFile();if(priceFile!==selected)return;
-  pricePreview=preview;await render();notify('Đã kiểm tra tệp; hãy xem từng dòng');return;
+  pricePreview=preview;await render();notify('Đã kiểm tra tệp; hãy xem từng dòng',false,6000);return;
  }
  if(kind==='manual-price'||kind==='manual-price-change'){await keyed(kind,'/charges/'+num('charge_id')+(kind==='manual-price'?'/manual-price':'/manual-price-requests'),{amount:num('amount'),description:value('description'),...(kind==='manual-price-change'?{reason:value('reason')}:{})});await render();notify(kind==='manual-price'?'Đã nhập giá khoản phải thu':'Đã gửi đề nghị sửa giá, chờ quản lý duyệt');return;}
  if((kind==='service'||kind==='service-update')&&value('price_at_collection')!=='1'&&!value('price'))throw new Error('Giá cố định không được để trống; nhập 0 nếu giá bằng 0 hoặc chọn Giá nhập khi thu');
@@ -2028,7 +2111,7 @@ async function navigateDoctorTab(target) {
  if(target==='history')await loadDoctorHistory(sel.visit);
 }
 async function reviewDecision(element,approve) {
- const {action,id,visit,patient,reviewKind,amount,order,oldPrice,newPrice,dispensation,lot,quantity}=element.dataset;
+ const {action,id,visit,patient,reviewKind,amount,order,oldPrice,newPrice,dispensation,lot,quantity,deduction}=element.dataset;
  const commands={
   'review-manual-price':['sửa giá nhập tay','/manual-price-requests/', 'Đã xử lý đề nghị sửa giá nhập tay',true],
   'review-adjustment':[reviewKind==='refund'?'hoàn tiền':'giảm phí','/adjustments/','Đã xử lý đề nghị',true],
@@ -2053,7 +2136,9 @@ async function reviewDecision(element,approve) {
   const price=charge?(charge.amount==null?'chưa có giá':money(charge.amount)):'chưa ghi phí';
   details.push(`Chỉ định #${order} · Khoản phí ${price}.`);
  }
- if(action==='review-return')details.push(`Phiếu cấp #${dispensation}. Số tiền giảm trừ được xác định khi duyệt.`);
+ if(action==='review-return'){
+  details.push(`Phiếu cấp #${dispensation}.`,deduction===''?'Chưa tính được số tiền':`Số tiền giảm trừ: ${money(deduction)}.`);
+ }
  if(action==='review-controlled-receipt')details.push(`Lô ${lot} · Số lượng ${quantity}.`);
  if(body.reason)details.push('Lý do tự duyệt: '+body.reason);
  const accepted=await openSharedDialog({
@@ -2185,6 +2270,11 @@ document.addEventListener('submit',async event=>{
  event.preventDefault();
  const button=event.submitter||form.querySelector('button[type=submit],button:not([type])');
  if(saves.has(form))return;
+ if(form.dataset.form==='price-preview'){
+  if(!await canLeave($('workspace'))||!form.isConnected)return;
+  await runSaving(form,button,()=>handleForm(form),()=>form.requestSubmit(button||undefined),'Đang xem trước…');
+  return;
+ }
  if(readForms.has(form.dataset.form)&&form.dataset.form!=='login'){
   if(saves.has(form)||!await canLeave($('workspace')))return;
   try{await handleForm(form)}catch(error){notify(error.message,true)}
@@ -2210,7 +2300,14 @@ document.addEventListener('click',async event=>{
   const action=button.dataset.action;
   if(leavesWorkspace.has(action)&&!await canLeave($('workspace')))return;
   if(writeActions.has(action)){
-   if(dialogActions.has(action))await handleClick(button);
+   const pair=button.closest('[data-review-pair]');
+   if(pair){
+    const other=[...pair.querySelectorAll('button')].find(candidate=>candidate!==button);
+    const release=savingButton(other);
+    try{await runSaving(pair,button,()=>handleClick(button),()=>button.click(),'Đang xử lý…');}
+    finally{release();}
+   }
+   else if(dialogActions.has(action))await handleClick(button);
    else await runSaving(button,button,()=>handleClick(button),()=>button.click());
   }else{
    await handleClick(button);

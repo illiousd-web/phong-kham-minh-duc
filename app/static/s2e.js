@@ -1,85 +1,71 @@
 'use strict';
-/* global SCREENS, menus, api, esc, money, t, card, stockDownload, stats, labelTables, notify, vietnamToday, showDay, dateField, parseDay, bindStockTables, auth */
+/* global SCREENS, menus, api, esc, reportMoney, reportStats, stockTable, card, stockDownload, notify, vietnamToday, showDay, dateField, parseDay, bindStockTables, auth */
 
 // The smoke harness also loads this asset manually after app.js.
 if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
+ const money=reportMoney;
+ function reportDetails(fields) {
+  return `<td class="report-details"><details><summary>Chi tiết</summary><dl>${fields.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl></details></td>`;
+ }
+
  const S2E={
   reports:[['revenue','Doanh thu'],['visits','Lượt khám'],['cashier','Sổ thu tiền'],['corrections','Sửa/hủy']],
   periods:new WeakMap(),
   rowLimit:500,
 
-  table(key,columns,rows){
-   const body=rows.map(row=>{
-    const cells=columns.map(([,field,format])=>{
-     const value=row[field];
-     const display=esc(value===null?'—':format==='money'?money(value):format==='date'?showDay(value):value);
-     const align=({money:'r',number:'r',date:'c',center:'c'})[format]||'';
-     return `<td class="${align}" title="${display}">${display}</td>`;
-    });
-    return `<tr>${cells.join('')}</tr>`;
-   });
-   const formats=columns.map(([, ,format])=>format||'text').join(' ');
-   return `<div data-s2e-table="${key}" data-formats="${formats}">${t(body,columns.map(([label])=>label))}</div>`;
+  formatCell(value,format){
+   if(format==='money'&&Number(value)<0)return money(value);
+   return esc(value===null?'—':format==='money'?money(value):format==='date'?showDay(value):value);
   },
 
-  bindTables(root){
-   for(const wrapper of root.querySelectorAll('[data-s2e-table]')){
-    const box=wrapper.firstElementChild;
-    const table=box.querySelector('table');
-    const colgroup=document.createElement('colgroup');
-    box.className='s2b-table-wrap';
-    box.tabIndex=0;
-    box.setAttribute('aria-label','Bảng cuộn ngang và dọc');
-    table.classList.add('s2b-table');
-    table.dataset.stockTable='s2e-'+wrapper.dataset.s2eTable;
-    const formats=wrapper.dataset.formats.split(' ');
-    table.querySelectorAll('th').forEach((header,index)=>{
-     const label=header.textContent;
-     const format=formats[index];
-     header.title=label;
-     if(format==='money'||format==='number')header.classList.add('r');
-     if(format==='date'||format==='center')header.classList.add('c');
-     const col=document.createElement('col');
-     const width=format==='date'?172:format==='text'?200:138;
-     col.dataset.stockWidth=String(Math.max(width,9*label.length+30));
-     colgroup.append(col);
-     const grip=document.createElement('span');
-     grip.className='s2b-grip';
-     grip.tabIndex=0;
-     grip.setAttribute('role','separator');
-     grip.setAttribute('aria-orientation','vertical');
-     grip.setAttribute('aria-label','Đổi độ rộng cột '+label);
-     header.append(grip);
+  table(key,columns,rows,{extra=[],total=null}={}){
+   const align={money:'r',number:'r',date:'c',center:'c'};
+   const renderRow=(row,isTotal=false)=>{
+    const cells=columns.map(([,field,format],index)=>{
+     const value=isTotal&&index===0?'Tổng kỳ':this.formatCell(row[field],format);
+     const title=format==='text'||!format?` title="${esc(row[field])}"`:'';
+     return `<td class="${align[format]||''}"${title} data-report-field="${field}">${value}</td>`;
     });
-    table.prepend(colgroup);
-   }
-   bindStockTables(root);
+    const detail=extra.length?reportDetails(extra.map(([label,field,format])=>[label,this.formatCell(row[field],format)])):'';
+    return `<tr${isTotal?' class="report-total"':''}>${cells.join('')}${detail}</tr>`;
+   };
+   const widths=columns.map(([label,,format])=>[label,Math.max(format==='date'?172:format==='money'?136:156,label.length*8+32),align[format]]);
+   if(extra.length)widths.push(['Chi tiết',225]);
+   const body=rows.map(row=>renderRow(row));
+   if(total)body.push(renderRow(total,true));
+   const empty=rows.length?'':'<p class="hint" role="status">Không có dòng dữ liệu trong kỳ. Chọn kỳ khác rồi bấm Xem.</p>';
+   return `<div data-s2e-table="${key}">${total?empty:''}${stockTable('s2e-'+key,widths,body,{
+    showHint:false,stockLayout:true,emptyLabel:'Không có dữ liệu trong kỳ. Chọn kỳ khác rồi bấm Xem.'
+   })}</div>`;
   },
 
   revenue(data){
    const columns=[
     ['Ngày','day','date'],['Thuốc','medicine','money'],['Cận lâm sàng','clinical','money'],
-    ['Thủ thuật','procedure','money'],['Khác','other','money'],['Giảm giá','discount','money'],
-    ['Doanh thu','revenue','money'],['Đã thu thuần (sau hoàn tiền)','paid','money'],['Hoàn tiền','refund','money'],
-    ['Chênh lệch trong ngày','outstanding','money'],['Khoản chưa có giá','unpriced_count','number']
+    ['Giảm giá','discount','money'],['Đã thu thuần (sau hoàn tiền)','paid','money'],
+    ['Chênh lệch trong ngày','outstanding','money'],['Doanh thu','revenue','money']
+   ];
+   const extra=[
+    ['Thủ thuật','procedure','money'],['Khác','other','money'],['Hoàn tiền','refund','money'],
+    ['Khoản chưa có giá','unpriced_count','number']
    ];
    if(Object.prototype.hasOwnProperty.call(data.totals,'ksk')){
-    columns.push(['Gói KSK doanh nghiệp','ksk','money']);
+    extra.push(['Gói KSK doanh nghiệp','ksk','money']);
    }
    if(Object.prototype.hasOwnProperty.call(data.totals,'ksk_transfer')){
-    columns.push(['KSK chuyển khoản','ksk_transfer','money']);
+    extra.push(['KSK chuyển khoản','ksk_transfer','money']);
    }
    const unpaid=[
     ['Mã NB','patient_code'],['Họ tên','patient_name'],['Ngày khám','visit_date','date'],
     ['Phải thu','charged','money'],['Đã thu thuần (sau hoàn tiền)','paid','money'],['Còn thiếu','known_due','money'],
     ['Khoản chưa có giá','unpriced_count','number'],['Ghi chú','note']
    ];
-   return stats([
+   return reportStats([
     ['Chưa thu – lượt khám trong kỳ',money(data.totals.known_due)],
     ['Chênh lệch thu – phát sinh trong kỳ',money(data.totals.outstanding)],
-    ['Miễn thu đã duyệt',money(data.totals.waived_amount)+' · '+data.totals.waived_visits+' lượt'],
-    ['Số lần duyệt miễn thu (kể cả đã mở lại)',data.totals.waiver_approval_count]
-   ])+'<h3>Theo ngày</h3>'+this.table('revenue',columns,[...data.rows,{...data.totals,day:'Tổng kỳ'}])+
+    ['Miễn thu đã duyệt',money(data.totals.waived_amount)+' · '+esc(data.totals.waived_visits)+' lượt'],
+    ['Số lần duyệt miễn thu (kể cả đã mở lại)',esc(data.totals.waiver_approval_count)]
+   ])+'<h3>Theo ngày</h3>'+this.table('revenue',columns,data.rows,{extra,total:data.totals})+
     '<h3>Lượt khám còn thiếu tiền</h3>'+this.limitedTable('unpaid',unpaid,data.unpaid_visits);
   },
 
@@ -99,12 +85,12 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
     ['Số tiền','amount','money'],['Phương thức','method_name'],['Người thu','cashier_name']
    ];
    const totals=[['Số lần','count','number'],['Tổng tiền','amount','money']];
-   const transfers=data.ksk_rows?'<h3>KSK chuyển khoản</h3><p>'+esc(money(data.ksk_transfer))+'</p>'+
+   const transfers=data.ksk_rows?'<h3>KSK chuyển khoản</h3><p>'+money(data.ksk_transfer)+'</p>'+
     this.limitedTable('ksk-transfers',[
      ['Thời gian ghi nhận','collected_at','date'],['Số hợp đồng','contract_number'],['Doanh nghiệp','company_name'],
      ['Mã giao dịch','transaction_code'],['Số tiền','amount','money'],['Người ghi nhận','recorded_by']
     ],data.ksk_rows):'';
-   return `<p>Tổng tiền thu: <b>${esc(money(data.total))}</b></p>`+this.limitedTable('cashier',entries,data.rows)+
+   return reportStats([['Tổng tiền thu',this.formatCell(data.total,'money')]])+this.limitedTable('cashier',entries,data.rows)+
     '<h3>Tổng theo người thu tại quầy</h3>'+this.table('cashier-person',[['Người thu','cashier_name'],...totals],data.by_cashier)+
     '<h3>Tổng theo phương thức tại quầy</h3>'+this.table('cashier-method',[['Phương thức','method_name'],...totals],data.by_method)+transfers;
   },
@@ -126,7 +112,7 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
   },
 
   filter(period){
-   return `<div class="s2b-form">${card(`<form class="fields" data-s2e-form>
+   return `<div class="s2b-form">${card(`<form class="fields" data-s2e-form data-no-draft>
     <label class="field">Chọn kỳ<select name="period">
      <option value="month">Tháng</option>
      <option value="range" ${period.date_from?'selected':''}>Từ ngày – đến ngày</option>
@@ -154,7 +140,9 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
     const warning=data.warning?`<p class="notice error" role="alert">${esc(data.warning).replace(/\r?\n/g,'<br>')}</p>`:'';
     return card(warning+`<p class="hint">${esc(data.note)}</p>`+download+this[kind](data),title);
    }catch(error){
-    return card(`<p class="notice error" role="alert">${esc(error.message)}</p>`,title);
+    const message=esc(error.message);
+    const retry=error.status===403?'':'<button type="button" class="ghost" data-s2e-retry>Thử lại</button>';
+    return card(`<div class="ui6-error" role="alert"><span>${message}${error.status?`<small>Mã lỗi: ${esc(error.status)}</small>`:''}</span>${retry}</div>`,title);
    }
   },
 
@@ -170,11 +158,14 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
     submit.disabled=true;
     for(const tab of tabs){
      tab.disabled=true;
-     tab.className=tab===selected?'btn':'ghost';
+     tab.className='ghost';
      tab.setAttribute('aria-pressed',String(tab===selected));
     }
     result.setAttribute('aria-busy','true');
-    result.textContent='Đang tải báo cáo…';
+    result.replaceChildren();
+    result.insertAdjacentHTML('afterbegin','<div class="r4-state r4-state-loading"><div class="r4-skeleton" aria-hidden="true"><i></i><i></i><i></i></div><p role="status"></p></div>');
+    const loadingText=result.querySelector('[role=status]');
+    const timer=setTimeout(()=>{loadingText.textContent='Đang tải…';},3000);
     const kind=selected.dataset.s2eTab;
     const query=new URLSearchParams(period).toString();
     const filenamePeriod=period.month||period.date_from+'_'+period.date_to;
@@ -183,8 +174,8 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
      if(!root.isConnected||auth!==session)return;
      result.replaceChildren();
      result.insertAdjacentHTML('afterbegin',html);
-     labelTables(result);
-     this.bindTables(result);
+     bindStockTables(result);
+     result.querySelector('[data-s2e-retry]')?.addEventListener('click',load);
      const download=result.querySelector('[data-s2e-export]');
      download?.addEventListener('click',async ()=>{
       download.disabled=true;
@@ -197,6 +188,7 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
       }
      });
     }finally{
+     clearTimeout(timer);
      loading=false;
      result.setAttribute('aria-busy','false');
      submit.disabled=false;
@@ -242,13 +234,15 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
    const session=auth;
    const period=this.periods.get(session)||{month:vietnamToday().slice(0,7)};
    const tabs=this.reports.map(([kind,title],index)=>
-    `<button type="button" class="${index===0?'btn':'ghost'}" data-s2e-tab="${kind}" aria-pressed="${index===0}" disabled>${esc(title)}</button>`
+    `<button type="button" class="ghost" data-s2e-tab="${kind}" aria-pressed="${index===0}" disabled>${esc(title)}</button>`
    ).join('');
    return {
-    html:`<div class="s2b-standalone" data-s2e-screen>
-     ${this.filter(period)}
+    html:`<div class="s2b-standalone management-reports" data-s2e-screen>
      <div class="tabs" role="group" aria-label="Loại báo cáo">${tabs}</div>
-     <div data-s2e-result aria-busy="true">Đang tải báo cáo…</div>
+     <div class="r6-report-layout">
+      ${this.filter(period)}
+      <div data-s2e-result aria-busy="true"></div>
+     </div>
     </div>`,
     after(){
      S2E.bindControls(document.querySelector('[data-s2e-screen]'),session,period)
