@@ -1,6 +1,7 @@
 """Real HTTPS structured laboratory entry, review, doctor view and reception print."""
 import base64,hashlib,os,secrets
 from pathlib import Path
+from urllib.parse import urlsplit
 import pytest
 import re
 from cryptography import x509
@@ -37,7 +38,9 @@ def test_m5_numeric_entry_review_snapshot_and_group_print(https_server,clients,r
         if os.getenv('MINHDUC_EXPECT_CHROMIUM_MAJOR'):assert browser.version.split('.')[0]==os.environ['MINHDUC_EXPECT_CHROMIUM_MAJOR']
         page=browser.new_page(viewport={'width':width,'height':900});page.on('pageerror',lambda e:errors.append(str(e)))
         def login(role):
-            page.goto(origin);page.locator('[name=username]').fill('test_'+role);page.locator('[name=password]').fill(PASSWORDS[role]);page.locator('[data-form=login] button').click();page.locator('.account-trigger').wait_for();settle(page)
+            response=page.goto(origin)
+            assert "script-src 'self'" in response.headers['content-security-policy']
+            page.locator('[name=username]').fill('test_'+role);page.locator('[name=password]').fill(PASSWORDS[role]);page.locator('[data-form=login] button').click();page.locator('.account-trigger').wait_for();settle(page)
         def logout():
             # Wait for revocation and the completed UI transition before navigating.
             with page.expect_response(lambda x:x.url.endswith('/api/logout') and x.request.method=='POST') as response:
@@ -77,7 +80,37 @@ def test_m5_numeric_entry_review_snapshot_and_group_print(https_server,clients,r
         logout();login('doctor');pick(page,'visit',vid)
         expect(page.locator('#doctor-results')).to_contain_text('Đang làm')
         expect(page.locator('#doctor-results')).not_to_contain_text('21,5')
-        page.locator(f'[data-m5=review][data-id="{rid}"]:visible').first.click();expect(page.locator('dialog')).to_contain_text('21,5')
+        review_selector=f'[data-m5=review][data-id="{rid}"]'
+        review=page.locator(f'#doctor-results {review_selector}')
+        if width==390:
+            review_requests=[]
+            review_paths={f'/api/lab/reports/{rid}/{action}' for action in ('review','approve')}
+            page.on('request',lambda req:review_requests.append(req) if urlsplit(req.url).path in review_paths else None)
+            queue_review=page.locator(f'.r3-waiting {review_selector}')
+            expect(queue_review).to_have_count(1)
+            expect(queue_review).to_be_disabled()
+            expect(queue_review).to_be_hidden()
+            queue_review.dispatch_event('click')
+            blocked=(
+                ('results',review),
+                ('orders',page.locator(f'#doctor-orders {review_selector}')),
+            )
+            for tab,button in blocked:
+                page.locator(f'[data-action=doctor-tab][data-target={tab}]').click()
+                expect(button).to_have_count(1)
+                expect(button).to_be_disabled()
+                expect(button).to_be_hidden()
+                button.dispatch_event('click')
+                expect(page.locator('dialog.m5-dialog')).to_have_count(0)
+            view=page.locator(f'#doctor-orders [data-m5=view][data-id="{rid}"]')
+            view.click()
+            expect(page.locator('dialog.m5-dialog')).to_contain_text('chưa có kết quả đã duyệt')
+            expect(page.locator('dialog [data-m5=approve]')).to_have_count(0)
+            page.locator('dialog [data-m5=close]').click()
+            assert len(review_requests)==0
+            page.locator('[data-action=doctor-tab][data-target=results]').click()
+            page.set_viewport_size({'width':1366,'height':900})
+        review.click();expect(page.locator('dialog')).to_contain_text('21,5')
         with page.expect_response(lambda x:x.url.endswith('/approve')) as response:page.locator('dialog [data-m5=approve]').click()
         assert response.value.status==200;settle(page)
         expect(page.locator('#doctor-results .m5-abnormal')).to_contain_text('21,5')
@@ -105,6 +138,7 @@ def test_m5_numeric_entry_review_snapshot_and_group_print(https_server,clients,r
         expect(page.locator('#doctor-results')).to_contain_text('Có kết quả điều chỉnh sau khi đóng lượt')
         expect(page.locator('#doctor-results .m5-abnormal')).to_contain_text('22,6')
         assert d.get(f'/api/visits/{vid}').json()['status']=='completed'
+        page.set_viewport_size({'width':width,'height':900})
         next_vid=r.post('/api/visits',json={'patient_id':p,'doctor_id':IDS['doctor'],'service_id':SERVICE}).json()['id']
         go(page,'doctor');pick(page,'visit',next_vid)
         page.locator('[data-action=doctor-tab][data-target=history]').click()

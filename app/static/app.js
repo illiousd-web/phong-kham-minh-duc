@@ -2385,6 +2385,7 @@ const clinicalWrites=[
  '[data-action="authorize-order"]','[data-action="approve"]','[data-action="cancel-order"]',
  '[data-action="cancel-task"]','[data-action="cancel-rx"]','[data-action="add-rx-row"]',
  '[data-d0-code]','[data-d0-secondary]','[data-s2c-sign]',
+ '[data-m5="review"]','[data-m5="approve"]','[data-m5="adjust"]','[data-m5="submit"]',
  '[data-m6="add"]','[data-m6="remove"]','[data-m6="replace"]','[data-m6="cancel"]',
  '[data-mau03="unlock-open"]','[data-mau03="sign-open"]',
  'form button[type="submit"]','form button:not([type]):not([data-m6]):not([data-m6-download])'
@@ -2410,7 +2411,7 @@ function applyNarrowClinicalView(root) {
  }
 }
 
-narrowClinical.addEventListener('change',()=>applyNarrowClinicalView($('workspace')));
+narrowClinical.addEventListener('change',()=>applyNarrowClinicalView(document));
 document.addEventListener('submit',event=>{
  if(narrowClinical.matches&&event.target.closest('[data-clinical-view]')){
   event.preventDefault();
