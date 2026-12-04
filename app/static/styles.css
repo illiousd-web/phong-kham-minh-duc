@@ -1624,9 +1624,9 @@ body[data-screen=cashier] #toast {
   gap: 8px;
   font-size: 14px;
 }
-.r3-profile .queue-allergy-detail {
+.r3-profile .allergy-warning {
   max-height: 7em;
-  overflow: auto;
+  overflow-y: auto;
   overflow-wrap: anywhere;
   padding: 3px;
 }
@@ -1675,12 +1675,18 @@ body[data-screen=cashier] #toast {
   .r3-rx-dock {
     flex-wrap: wrap;
   }
+  .r3-profile .allergy-warning {
+    max-height: 6em;
+  }
   .r3-profile .patient-actions button {
     white-space: normal;
   }
 }
 @media screen and (max-width: 480px) {
-  body[data-queue-open] .r3-layout .doctor-waiting { display: none; }
+  /* Keep the patient card visible until it moves into the mobile profile slot. */
+  body[data-queue-open] .r3-layout .doctor-waiting:not(:has(> .r3-desktop-profile > .r3-profile)) {
+    display: none;
+  }
   [data-clinical-view] .r3-narrow-note {
     display: block;
     margin-block: 12px;
