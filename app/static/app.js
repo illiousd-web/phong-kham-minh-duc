@@ -1060,16 +1060,17 @@ function bindManagementTables(root,key) {
 function stockCell(value,kind='') {
  return `<td class="${kind}" title="${esc(value)}">${esc(value)}</td>`;
 }
-function stockTable(key,columns,rows,{emptyLabel='Chưa có dữ liệu',showHint=true,stockLayout=false}={}) {
+function stockTable(key,columns,rows,{emptyLabel='Chưa có dữ liệu',showHint=true,stockLayout=false,stockLotLayout=false}={}) {
  const colgroup=columns.map(([,width])=>`<col data-stock-width="${width}">`).join('');
  const headings=columns.map(([title,,kind=''])=>{
   return `<th class="${kind}" scope="col" title="${esc(title)}">${esc(title)}<span class="s2b-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Đổi độ rộng cột ${esc(title)}"></span></th>`;
  }).join('');
  const body=rows.length?rows.join(''):`<tr><td colspan="${columns.length}"><div class="hint" role="status">${esc(emptyLabel)}</div></td></tr>`;
  const hint=showHint?`<p class="hint">Tên dài có dấu …; rê chuột để xem đủ. Kéo vạch tiêu đề để nới cột; bảng hẹp thì vuốt ngang.</p>`:'';
- return `<div class="s2b-table-wrap${stockLayout?' stock-table-wrap':''}" tabindex="0" aria-label="Bảng cuộn ngang và dọc">
+ const viewport=`<div class="s2b-table-wrap${stockLayout?' stock-table-wrap':''}" tabindex="0" aria-label="Bảng cuộn ngang và dọc">
   <table class="s2b-table table" data-stock-table="${key}"><colgroup>${colgroup}</colgroup><thead><tr>${headings}</tr></thead>
-  <tbody>${body}</tbody></table></div>${hint}`;
+  <tbody>${body}</tbody></table></div>`;
+ return (stockLotLayout?`<div class="stock-table-wrap stock-lot-frame">${viewport}</div>`:viewport)+hint;
 }
 function bindStockTables(root) {
  root.querySelectorAll('[data-stock-table]').forEach(table=>{
@@ -1160,7 +1161,7 @@ async function stockPanel(stockList,meds) {
  if(financial)cards.push(['Lãi gộp tháng '+new Intl.DateTimeFormat('vi-VN',{month:'numeric',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),summary.gross_profit==null?'chưa có giá':reportMoney(summary.gross_profit),'doanh thu thuốc − giá vốn',stockMoney(summary.gross_profit)]);
  const statsHtml=`<div class="s2b-stats">${cards.map(([label,value,hint,full=value])=>`<div><span>${label}</span><b title="${esc(full)}">${value}</b><i>${esc(hint)}</i></div>`).join('')}</div>`;
  const inventory=card(stockTable('lots-'+financial,columns,rows,{
-  stockLayout:true,emptyLabel:stockState.filter?'Không có lô phù hợp. Bấm Bỏ lọc để xem tất cả.':'Chưa có lô thuốc trong kho. Xem phiếu nhập kho hoặc thêm lô khi có quyền.'
+  stockLotLayout:true,emptyLabel:stockState.filter?'Không có lô phù hợp. Bấm Bỏ lọc để xem tất cả.':'Chưa có lô thuốc trong kho. Xem phiếu nhập kho hoặc thêm lô khi có quyền.'
  })+`<div class="multi-actions">${btn('Lọc: sắp hết hạn','s2b-filter','data-value="expiring"')}${btn('Lọc: dưới tồn tối thiểu','s2b-filter','data-value="below_minimum"')}${stockState.filter?btn('Bỏ lọc','s2b-filter','data-value=""'):''}${btn('Xuất Excel','s2b-export-stock')}</div>`,'Tồn kho theo lô · có giá nhập, giá bán');
  const plain=meds.filter(m=>!m.controlled),options=plain.map(m=>[m.id,m.name]);
  const printButtons=(kind,list)=>list.length?`<div class="s2b-documents"><label>Phiếu đã lưu (không sửa)<select data-s2b-document="${kind}">${list.map(row=>`<option value="${row.id}" ${stockState[kind==='receipts'?'receipt':'issue']===row.id?'selected':''}>${esc(row.document_no)} · ${showDay(row.created_at)}</option>`).join('')}</select></label>${btn(kind==='receipts'?'In phiếu nhập kho':'In phiếu xuất kho','s2b-print-document',`data-kind="${kind}"`)}</div>`:'<p class="hint">Lưu phiếu để in.</p>';

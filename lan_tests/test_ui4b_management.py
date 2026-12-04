@@ -332,6 +332,7 @@ def test_same_name_stock_groups_and_management_layout(open_page, site):
     page = go(open_page('admin'), 'stock')
     table = page.locator('[data-stock-table=lots-true]')
     assert_table(table)
+    expect(page.locator('.stock-lot-frame')).to_have_css('padding', '12px')
     for medicine in medicines:
         rows = table.locator(f'tr[data-medicine-id="{medicine}"]')
         seeded = rows.filter(has=page.locator('td[title^="UI4B-"]'))
