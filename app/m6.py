@@ -497,8 +497,48 @@ def install_m6(app, db, principal, require, audit, visit_access, now):
         if visit_id is not None: where.append('visit_id=?'); args.append(visit_id)
         clause = ' WHERE '+' AND '.join(where) if where else ''
         with db() as c:
-            count = c.execute('SELECT COUNT(*) FROM clinical_prescriptions'+clause, args).fetchone()[0]
-            rows = [dict(r) for r in c.execute('SELECT id,visit_id,doctor_id,status,version,local_code,replaces_id,created_at,locked_at FROM clinical_prescriptions'+clause+' ORDER BY id DESC LIMIT ? OFFSET ?', (*args, limit, offset))]
+            result = c.execute(
+                """WITH eligible AS (
+                    SELECT id FROM clinical_prescriptions""" + clause + """
+                ), page AS (
+                    SELECT id FROM eligible ORDER BY id DESC LIMIT ? OFFSET ?
+                )
+                SELECT rx.id, rx.visit_id, rx.doctor_id, rx.status, rx.version, rx.local_code,
+                       rx.replaces_id, rx.created_at, rx.locked_at, rx.snapshot,
+                       patients.full_name AS patient_name, totals.total
+                FROM (SELECT COUNT(*) AS total FROM eligible) totals
+                LEFT JOIN page ON 1=1
+                LEFT JOIN clinical_prescriptions rx ON rx.id=page.id
+                LEFT JOIN visits ON visits.id=rx.visit_id
+                LEFT JOIN patients ON patients.id=visits.patient_id
+                ORDER BY page.id DESC""", (*args, limit, offset)
+            ).fetchall()
+        count = result[0]['total']
+        rows = []
+        for record in result:
+            row = dict(record)
+            if row['id'] is None:
+                continue
+            saved = row.pop('snapshot')
+            row.pop('total')
+            if row['locked_at']:
+                snapshot = json.loads(saved or '{}')
+                items = snapshot.get('items', [])
+                row.update(
+                    patient_name=snapshot.get('patient', {}).get('full_name', row['patient_name']),
+                    visit_code=f"#{row['visit_id']}",
+                    medication_summary=[
+                        {'name': ' '.join(filter(None, (item.get('display_name') or item['name'], item.get('strength')))),
+                         'quantity': item['quantity'], 'unit': item['unit']}
+                        for item in items[:3]
+                    ],
+                    medication_more=max(0, len(items)-3),
+                    # Dispensing records refer to the separate stock prescription.
+                    dispensation_status=None,
+                )
+            else:
+                row.pop('patient_name')
+            rows.append(row)
         return {'items': rows, 'total': count, 'limit': limit, 'offset': offset}
 
     @app.get('/api/clinical-prescriptions/{rid}')

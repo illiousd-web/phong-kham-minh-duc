@@ -4,7 +4,21 @@ const M5={
  afterCloseLabel:'Có kết quả điều chỉnh sau khi đóng lượt',importPreviews:new WeakMap(),
  roundedPreview(value,decimals){const m=String(value).trim().replace(',','.').match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);if(!m||!(m[2]||m[3]))return null;const e=Number(m[4]||0);if(!Number.isInteger(e)||Math.abs(e)>50)return null;const scale=(m[3]||'').length-e;if(scale<=decimals)return null;let n=BigInt((m[2]||'0')+(m[3]||''));const divisor=10n**BigInt(scale-decimals);n=(n+divisor/2n)/divisor;const digits=String(n).padStart(decimals+1,'0');return (m[1]==='-'&&n!==0n?'-':'')+(decimals?digits.slice(0,-decimals)+','+digits.slice(-decimals):digits)},
  roundingHint(row){const hint=row.querySelector('.m5-rounding');if(!hint)return;const value=this.roundedPreview(row.querySelector('[name=value]').value,Number(row.dataset.decimals));hint.textContent=value===null?'':'Sẽ làm tròn thành '+value},
- async reviewQueue(){if(this.reviewUser!==auth.user.id){this.reviewUser=auth.user.id;this.reviewOffset=0}const q=await api('/lab/queue?status=pending_review&limit=30&offset='+this.reviewOffset);return `<div data-clinical-view>`+card(`<p>Chờ duyệt: <b data-count="lab_pending_review">${q.total}</b></p>`+t(q.items.map(x=>`<tr><td>${esc(x.patient_name)} · ${esc(x.name)}${x.visit_status==='completed'&&x.replaces_id?'<p>Điều chỉnh sau đóng lượt</p>':''}</td><td><button data-m5="review" data-id="${x.report_id}">Duyệt phiếu #${x.report_id}</button></td></tr>`),['Phiếu','Duyệt'])+`<button data-m5="review-prev" ${this.reviewOffset?'':'disabled'}>Trang trước</button><button data-m5="review-next" ${this.reviewOffset+30<q.total?'':'disabled'}>Trang sau</button>`,'Chờ duyệt xét nghiệm')+'</div>'},
+ async reviewQueue(){
+  if(this.reviewUser!==auth.user.id){
+   this.reviewUser=auth.user.id;
+   this.reviewOffset=0;
+  }
+  const q=await api('/lab/queue?status=pending_review&limit=30&offset='+this.reviewOffset);
+  const rows=q.items.map(x=>({
+   id:x.report_id,number:x.order_id,name:x.patient_name,sub:x.name,status:'pending_review',
+   note:`Duyệt phiếu #${x.report_id}${x.visit_status==='completed'&&x.replaces_id?' · Điều chỉnh sau đóng lượt':''}`
+  }));
+  const pager=`<div class="toolbar-actions"><button data-m5="review-prev" ${this.reviewOffset?'':'disabled'}>Trang trước</button>
+   <button data-m5="review-next" ${this.reviewOffset+30<q.total?'':'disabled'}>Trang sau</button></div>`;
+  return `<div data-clinical-view>`+card('<p>Chờ duyệt: <b data-count="lab_pending_review">'+q.total+'</b></p>'+
+   r4Queue(rows,'m5-review',null)+pager,'Chờ duyệt xét nghiệm')+'</div>';
+ },
  selected:null,status:'',offset:0,review:false,testId:null,serviceId:null,catalog:[],groups:{hematology:'Huyết học',biochemistry:'Sinh hóa',urine:'Nước tiểu',other:'Khác'},stages:{waiting_sample:'Chờ lấy mẫu',working:'Đang làm',pending_review:'Chờ duyệt',approved:'Đã duyệt'},
  input(label,name,value='',numeric=false){return `<label class="field">${esc(label)}<input name="${name}" value="${esc(value??'')}" ${numeric?'inputmode="decimal"':''}></label>`},
  select(label,name,values,value){return `<label class="field">${esc(label)}<select name="${name}">${values.map(([v,l])=>`<option value="${esc(v)}" ${String(value)===String(v)?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`},
@@ -37,9 +51,9 @@ const M5={
   const list=`<section class="card r4-m5-list" data-queue-list><div class="r4-tabs">${filters}</div>
    <p>${result.total} chỉ định</p>${r4Queue(rows,'lab-report',this.selected)}
    <div class="toolbar-actions"><button data-m5="prev" ${this.offset?'':'disabled'}>Trang trước</button><button data-m5="next" ${this.offset+30<result.total?'':'disabled'}>Trang sau</button></div></section>`;
-  const detail=this.selected?`<div class="r4-m5-editor" data-queue-detail="${this.selected}">${queueBack}${await this.editor(this.selected)}</div>`:'';
+  const detail=this.selected?`<div class="r4-m5-editor" data-clinical-view data-queue-detail="${this.selected}">${queueBack}<p class="r3-narrow-note">Màn hẹp chỉ để xem. Mở trên máy tính để nhập kết quả xét nghiệm.</p>${await this.editor(this.selected)}</div>`:'';
   return `<div class="r4-m5-top" data-queue-list><section class="r2-hero r4-blue"><h1>Phiếu xét nghiệm</h1>
-   <p>Nhập kết quả theo từng chỉ số; bác sĩ duyệt trước khi trả.</p></section>${summary}</div><div class="r4-layout">${list}${detail}</div>`;
+   <p>Nhập kết quả theo từng chỉ số; bác sĩ duyệt trước khi trả.</p><p class="stock-narrow-note">Màn hẹp chỉ để xem. Mở trên máy tính để lập phiếu xét nghiệm.</p></section>${summary}</div><div class="r4-layout">${list}${detail}</div>`;
  },
  async open(button){
   this.review=false;
@@ -128,7 +142,9 @@ document.addEventListener('click',async event=>{const b=event.target.closest('[d
   if(!await openSharedDialog({
    title:'Lập phiếu điều chỉnh #'+id+'?',message:'Ghi lý do điều chỉnh kết quả xét nghiệm.',
    confirmLabel:'Lập phiếu điều chỉnh',reasonLength:8,trigger:b,
-   run:async reason=>{M5.selected=(await M6.request('/lab/reports/'+id+'/adjust',{method:'POST',body:{version,reason}})).id;}
+   run:async reason=>{
+    if(narrowClinical.matches)throw Error('Mở trên máy tính để lập phiếu điều chỉnh.');
+    M5.selected=(await M6.request('/lab/reports/'+id+'/adjust',{method:'POST',body:{version,reason}})).id;}
   }))return;
   await render();
   notify('Đã lập phiếu điều chỉnh',false,6000);

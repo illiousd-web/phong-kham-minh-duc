@@ -155,3 +155,72 @@ def check_m6(clients, ids, db, service):
         a.put('/api/clinic-profile',json=old_profile)
         a.put('/api/prescription-settings',json=old_settings)
         a.put('/api/practitioners/'+str(ids['doctor']),json=prior)
+
+
+def seed_locked_list(db, visit, doctor, *, count=1):
+    snapshot = json.dumps({
+        'patient': {'full_name': 'Người bệnh lúc khóa đơn', 'document_number': '000000000123'},
+        'items': [
+            {'name': 'Tên danh mục', 'display_name': f'Thuốc lúc khóa {i}', 'strength': '5 mg',
+             'quantity': str(i), 'unit': 'viên'}
+            for i in range(1, 6)
+        ],
+    })
+    with db(True) as connection:
+        for _ in range(count):
+            connection.execute(
+                """INSERT INTO clinical_prescriptions(visit_id,doctor_id,status,created_at,locked_at,snapshot)
+                   VALUES(?,?,'locked','2026-01-01','2026-01-01',?)""",
+                (visit, doctor, snapshot),
+            )
+        return connection.execute('SELECT last_insert_rowid()').fetchone()[0]
+
+
+def check_locked_list(clients, ids, db, visit, statements):
+    from app.main import app
+
+    def count_listing(limit):
+        # Invoke the registered handler to count its SQL independently of authentication SQL.
+        route = next(route for route in app.routes if getattr(route, 'path', None) == '/api/clinical-prescriptions'
+                     and 'GET' in route.methods)
+        statements.clear()
+        response = route.endpoint(status='locked', visit_id=visit, limit=limit, offset=0, u={
+            'roles': ['pharmacy'], 'id': ids['pharmacy'],
+        })
+        assert len([sql for sql in statements if sql.lstrip().upper().startswith(('SELECT ', 'WITH '))]) == 1
+        return response
+
+    seed_locked_list(db, visit, ids['doctor'])
+    with db(True) as connection:
+        connection.execute(
+            "INSERT INTO prescriptions(visit_id,doctor_id,drug_lines,status,created_at) VALUES(?,?,?,'dispensed',?)",
+            (visit, ids['doctor'], 'Đơn kho riêng', '2026-01-01'),
+        )
+        stock_rx = connection.execute('SELECT last_insert_rowid()').fetchone()[0]
+        connection.execute(
+            'INSERT INTO dispensations(prescription_id,visit_id,dispensed_by,dispensed_at) VALUES(?,?,?,?)',
+            (stock_rx, visit, ids['pharmacy'], '2026-01-01'),
+        )
+    single = count_listing(30)
+    assert single['total'] == len(single['items']) == 1
+    newest = seed_locked_list(db, visit, ids['doctor'], count=29)
+    multiple = count_listing(30)
+    assert multiple['total'] == len(multiple['items']) == 30
+    assert multiple['items'][0]['id'] == newest
+    row = multiple['items'][0]
+    assert row['patient_name'] == 'Người bệnh lúc khóa đơn'
+    assert row['visit_code'] == f'#{visit}' and row['visit_id'] == visit
+    assert row['medication_summary'] == [
+        {'name': f'Thuốc lúc khóa {i} 5 mg', 'quantity': str(i), 'unit': 'viên'} for i in range(1, 4)
+    ]
+    assert row['medication_more'] == 2 and row['dispensation_status'] is None
+    assert 'snapshot' not in row and 'document_number' not in str(row)
+    path = '/api/clinical-prescriptions'
+    params = {'status': 'locked', 'visit_id': visit, 'limit': 30}
+    for role in ('reception', 'pharmacy', 'doctor'):
+        result = clients[role].get(path, params=params)
+        assert result.status_code == 200 and result.json() == multiple
+    assert clients['doctor2'].get(path, params=params).json()['items'] == []
+    assert clients['cashier'].get(path, params=params).status_code == 403
+    extra = clients['pharmacy'].get(path, params={**params, 'offset': 30}).json()
+    assert extra['total'] == 30 and extra['items'] == []

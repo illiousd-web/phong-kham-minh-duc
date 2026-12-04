@@ -841,7 +841,8 @@ def ui6_page(https_server):
         page.on('pageerror', lambda error: errors.append(str(error)))
 
         def login(role):
-            page.goto(origin)
+            response = page.goto(origin)
+            assert "script-src 'self'" in response.headers['content-security-policy']
             page.locator('[name=username]').fill('test_' + role)
             page.locator('[name=password]').fill(PASSWORDS[role])
             page.locator('[name=password]').press('Enter')
@@ -1635,3 +1636,175 @@ def test_ui3_imaging_draft_guard_saves_or_stays(ui6_page, clients, visit):
     guard.get_by_role('button', name='Bỏ thay đổi').click()
     editor.locator('[data-s2d-read]').click()
     expect(result).to_have_value('Kết luận hình ảnh giả lập')
+
+
+def test_ui4a_stock_lot_values_chips_sticky_and_narrow_read_only(ui6_page, clients):
+    from datetime import datetime, timedelta
+
+    from app.labels import VN_TZ
+
+    today = datetime.now(VN_TZ).date()
+    with db(True) as connection:
+        connection.execute("INSERT INTO medicines(name,base_unit,min_stock) VALUES('Thuốc nhóm lô UI-4a','viên',99)")
+        medicine = connection.execute('SELECT last_insert_rowid()').fetchone()[0]
+        for index in range(16):
+            expires = today + timedelta(days=index - 1)
+            connection.execute(
+                'INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity,unit_cost) VALUES(?,?,?,?,?)',
+                (medicine, f'UI4A-{index:02}', expires.isoformat(), 1 + index % 3, 1234567),
+            )
+
+    api_stock = clients['admin'].get('/api/stock').json()
+    lots = [item for item in api_stock if item['medicine_id'] == medicine]
+    assert len(lots) == 16 and all(lot['below_minimum'] for lot in lots)
+    page = ui6_page('admin')
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    go(page, 'stock')
+    table = page.locator('[data-stock-table^=lots-v2]')
+    expect(table).to_have_css('table-layout', 'fixed')
+    expect(table.locator('colgroup col')).to_have_count(8)
+    expect(table.locator('..')).to_have_css('padding-top', '12px')
+    group = table.locator('tr[data-stock-lot]').filter(has_text='Thuốc nhóm lô UI-4a')
+    assert [int(value) for value in group.evaluate_all("rows => rows.map(row => row.dataset.stockLot)")] == [
+        lot['id'] for lot in lots
+    ]
+    expect(group.locator('td:first-child')).to_have_count(16)
+    expect(table.locator('tr.stock-group-start').filter(has_text='Thuốc nhóm lô UI-4a')).to_have_count(1)
+    expect(group.nth(0).locator('.queue-chip')).to_have_text(['Đã hết hạn', 'Sắp hết hàng'])
+    expect(group.nth(0).locator('.queue-chip').first).to_have_css('color', 'rgb(180, 35, 24)')
+    expect(group.nth(1).locator('.queue-chip')).to_have_text(['Sắp hết hạn', 'Sắp hết hàng'])
+    for lot in lots[:2]:
+        cells = table.locator(f'[data-stock-lot="{lot["id"]}"] td')
+        expect(cells.nth(1)).to_have_text(lot['lot_number'])
+        expect(cells.nth(3)).to_have_text(f'{lot["quantity"]} {lot["base_unit"]}')
+        expect(cells.nth(4)).to_have_text(f'{int(lot["unit_cost"]):,} đ'.replace(',', '.'))
+        expect(cells.nth(4)).to_have_css('text-align', 'right')
+        expect(cells.nth(4)).to_have_css('font-variant-numeric', 'tabular-nums')
+    grip = table.locator('th:first-child .s2b-grip')
+    for _ in range(18):
+        grip.press('ArrowRight')
+    geometry = table.evaluate("""table => {
+        const area = table.parentElement;
+        area.scrollTop = 100;
+        area.scrollLeft = 100;
+        const areaRect = area.getBoundingClientRect();
+        const heading = table.tHead.rows[0].cells[0].getBoundingClientRect();
+        const first = table.tBodies[0].rows[3].cells[0].getBoundingClientRect();
+        return {x: area.scrollLeft, y: area.scrollTop, top: heading.top - areaRect.top, left: first.left - areaRect.left};
+    }""")
+    assert geometry['x'] == geometry['y'] == 100 and 0 <= geometry['top'] <= 13 and 0 <= geometry['left'] <= 13, geometry
+    assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+    page.locator('[data-action=s2b-filter][data-value=expiring]').click()
+    settle(page)
+    expect(group.locator('.queue-chip-danger')).to_have_count(0)
+    page.locator('[data-action=s2b-filter][data-value=""]').click()
+    settle(page)
+
+    page.set_viewport_size({'width': 390, 'height': 844})
+    assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+    assert table.locator('..').evaluate('el => el.scrollWidth === el.clientWidth')
+    writes = []
+    page.on('request', lambda req: writes.append(req.url) if '/api/' in req.url and req.method != 'GET' else None)
+    minimum = page.locator('[data-form=s2b-minimum]')
+    expect(minimum.locator('button')).to_be_disabled()
+    minimum.evaluate("f => f.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))")
+    expect(page.locator('[data-form=s2b-period] button')).to_be_enabled()
+    page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+    assert minimum.evaluate("el => el.getBoundingClientRect().bottom <= document.querySelector('#navigation').getBoundingClientRect().top")
+    assert writes == []
+
+
+def test_ui4a_pharmacy_enter_and_narrow_send_no_writes(ui6_page, clients, visit):
+    allergy = 'Thuốc giả lập A <A>\n' + 'Nội dung dị ứng giả lập đầy đủ. ' * 10 + 'Kết thúc.'
+    patient = clients['doctor'].get(f'/api/visits/{visit}').json()['patient_id']
+    assert clients['reception'].put(f'/api/patients/{patient}/allergies', json={'allergies': allergy}).status_code == 200
+    with db(True) as connection:
+        connection.execute(
+            'INSERT INTO prescriptions(visit_id,doctor_id,drug_lines,created_at) '
+            'SELECT id,doctor_id,?,created_at FROM visits WHERE id=?', ('Đơn giả lập UI-4a', visit),
+        )
+        rx = connection.execute('SELECT last_insert_rowid()').fetchone()[0]
+
+    page = ui6_page('pharmacy')
+    writes = []
+    page.on('request', lambda req: writes.append(req.url) if '/api/' in req.url and req.method != 'GET' else None)
+    card = page.locator(f'[data-kind=pharmacy-rx][data-id="{rx}"]')
+    expect(card.locator('.waiting-allergy svg')).to_be_visible()
+    expect(card.locator('.waiting-allergy > span')).to_have_css('white-space', 'pre-wrap')
+    assert card.locator('.waiting-allergy > span').text_content() == 'Dị ứng: ' + allergy
+    pick(page, 'pharmacy-rx', rx)
+    expect(page.locator('#r5-rx-detail .pharmacy-allergy')).to_contain_text('Kết thúc.')
+    expect(page.locator('#navigation')).to_be_hidden()
+    dispense = page.locator('[data-action=dispense]')
+    cancel = page.locator('[data-action=cancel-rx]')
+    expect(dispense).to_be_disabled()
+    expect(cancel).to_be_disabled()
+    dispense.dispatch_event('click')
+    cancel.dispatch_event('click')
+    assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+
+    show_queue_list(page)
+    page.locator('[data-r5-jump=r5-receipt]').click()
+    for kind in ('stock-receipt', 'stock-issue', 'medicine'):
+        form = page.locator(f'[data-form="{kind}"]')
+        expect(form.locator('button')).to_be_disabled()
+        form.evaluate("f => f.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))")
+
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    expect(dispense).to_be_enabled()
+    dispense.press('Enter')
+    expect(page.locator('#ui6-dialog')).to_have_count(0)
+    dispense.click()
+    dialog = page.locator('#ui6-dialog')
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text('Người bệnh dị ứng:')
+    expect(dialog).to_contain_text('Kết thúc.')
+    dialog.locator('[data-ui6-accept]').press('Enter')
+    expect(dialog).to_be_visible()
+    page.set_viewport_size({'width': 390, 'height': 844})
+    dialog.locator('[data-ui6-accept]').click()
+    expect(dialog.get_by_role('alert')).to_contain_text('Mở trên máy tính')
+    assert writes == []
+    with db() as connection:
+        assert connection.execute('SELECT COUNT(*) FROM dispensations WHERE prescription_id=?', (rx,)).fetchone()[0] == 0
+    page.keyboard.press('Escape')
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+
+
+def test_ui4a_reception_selected_allergy_survives_search(ui6_page, clients, visit):
+    patient = clients['doctor'].get(f'/api/visits/{visit}').json()['patient_id']
+    allergy = 'Thuốc giả lập <UI-4a>\nChữ cuối dị ứng.'
+    assert clients['reception'].put(f'/api/patients/{patient}/allergies', json={'allergies': allergy}).status_code == 200
+    page = ui6_page('reception')
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    pick(page, 'patient', patient)
+    chip = page.locator('#visit-step .patient-head .queue-chip-danger')
+    assert chip.locator('span').text_content() == 'DỊ ỨNG: ' + allergy
+    page.locator('#search-patients').fill('không thể trùng giao diện UI-4a')
+    page.locator('#search-patients').press('Enter')
+    settle(page)
+    expect(page.locator('[data-r2-patient-card]')).to_have_count(0)
+    expect(chip).to_be_visible()
+    assert chip.locator('span').text_content() == 'DỊ ỨNG: ' + allergy
+
+
+def test_ui4a_locked_list_renders_summary_and_no_page_overflow(ui6_page, visit):
+    from tests.m6_cases import seed_locked_list
+
+    rx = seed_locked_list(db, visit, IDS['doctor'])
+    page = ui6_page('pharmacy')
+    go(page, 'm6-list')
+    row = page.locator(f'tr:has([data-m6=view][data-id="{rx}"])')
+    expect(row).to_contain_text('Người bệnh lúc khóa đơn')
+    expect(row).to_contain_text(f'Lượt #{visit}')
+    expect(row.locator('.locked-rx-summary li')).to_have_text([
+        f'Thuốc lúc khóa {i} 5 mg × {i} viên' for i in range(1, 4)
+    ] + ['+2'])
+    expect(row.locator('.queue-chip')).to_have_text(['Đã khóa', 'Chưa có dữ liệu cấp phát'])
+    for width, height in ((390, 844), (1366, 768), (1100, 700)):
+        page.set_viewport_size({'width': width, 'height': height})
+        assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+        expect(row).to_be_visible()
+    page.keyboard.press('F2')
+    expect(page.locator('[data-r3-rx-search]')).to_be_focused()

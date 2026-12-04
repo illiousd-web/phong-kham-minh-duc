@@ -1747,3 +1747,142 @@ body[data-screen=cashier] #toast {
     background: var(--card);
   }
 }
+
+/* Kho theo lô, báo cáo kho và danh sách đơn đã khóa. */
+.stock-table-wrap {
+  padding: 12px;
+  scroll-padding: 12px;
+}
+.stock-table-wrap table.table.s2b-table .stock-group-start td {
+  border-top: 1px solid var(--line);
+}
+.stock-table-wrap table.table.s2b-table .stock-group-start td:first-child {
+  font-weight: 700;
+}
+.stock-lot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+.stock-lot-chips .queue-chip {
+  white-space: normal;
+}
+.stock-table-wrap table.table.s2b-table td.stock-line-detail {
+  white-space: normal;
+  overflow: visible;
+}
+.stock-line-detail summary {
+  display: list-item;
+  min-height: 44px;
+  padding-block: 10px;
+}
+.stock-line-detail dl {
+  margin: 0;
+}
+.stock-line-detail dd {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+[data-stock-view] .s2b-stats b {
+  font-size: 24px;
+  font-weight: 800;
+}
+.stock-narrow-note {
+  display: none;
+}
+.r5-dispensing {
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+}
+.r5-rx-actions [data-action=cancel-rx] {
+  margin-inline-end: 8px;
+  color: var(--error);
+}
+.r5-rx-queue .queue-person .queue-chip-danger.waiting-allergy > span {
+  overflow: visible;
+  white-space: pre-wrap;
+  text-align: left;
+}
+.r3-locked .table {
+  table-layout: fixed;
+}
+.r3-locked .table td {
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.r3-locked .table col:last-child {
+  width: 29%;
+}
+.r3-locked .waiting-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.locked-rx-summary {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.locked-rx-summary li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .r5-dispensing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .r3-locked .table colgroup {
+    display: none;
+  }
+}
+@media screen and (max-width: 480px) {
+  .stock-narrow-note {
+    display: block;
+    margin: 0 0 12px;
+  }
+  .r5-pharmacy > .stock-narrow-note {
+    order: 0;
+  }
+  .stock-table-hint {
+    display: none;
+  }
+  .stock-table-wrap {
+    max-height: none;
+  }
+  .stock-table-wrap table.table.s2b-table {
+    width: 100% !important;
+  }
+  .stock-table-wrap table.table.s2b-table :is(colgroup, thead) {
+    display: none;
+  }
+  .stock-table-wrap table.table.s2b-table,
+  .stock-table-wrap table.table.s2b-table :is(tbody, tr) {
+    display: block;
+  }
+  .stock-table-wrap table.table.s2b-table tbody td {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    position: static;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .stock-table-wrap table.table.s2b-table td[data-label]::before {
+    display: block !important;
+    position: static;
+    text-align: left;
+    flex: 0 0 40%;
+  }
+  .stock-table-wrap .stock-lot-chips {
+    justify-content: flex-end;
+  }
+  .r3-locked .toolbar-actions > input {
+    min-width: 0;
+  }
+  .r3-locked .table td {
+    min-width: 0;
+  }
+}
