@@ -28,7 +28,7 @@ from .test_price_import import excel
 from .test_tls_chrome_compat import https_server as https_server
 
 
-def seed(connection, usernames):
+def seed(connection, usernames, *, start=date(2041, 6, 1), days=16):
     def insert(sql, *values):
         connection.execute(sql, values)
         return connection.execute('SELECT last_insert_rowid()').fetchone()[0]
@@ -45,10 +45,10 @@ def seed(connection, usernames):
                             med, f'UI4B-{key}-{index}', '2099-12-31', 5, 700) for index in range(2)])
 
     patient = insert('INSERT INTO patients(code,full_name,sex,created_at) VALUES(?,?,?,?)',
-                     'UI4B-' + key, 'Người giả lập ' + key, 'Nữ', '2041-06-01')
+                     'UI4B-' + key, 'Người giả lập ' + key, 'Nữ', start.isoformat())
     returns = []
-    for index in range(16):
-        day = date(2041, 6, 1) + timedelta(days=index)
+    for index in range(days):
+        day = start + timedelta(days=index)
         stamp = f'{day.isoformat()}T06:00:00+00:00'
         visit = insert('INSERT INTO visits(patient_id,doctor_id,created_by,created_at) VALUES(?,?,?,?)',
                        patient, user_ids['doctor'], user_ids['reception'], stamp)
@@ -357,3 +357,132 @@ def test_same_name_stock_groups_and_management_layout(open_page, site):
     settle(page)
     expect(page.locator('[data-form=password] button')).to_be_enabled()
     assert_widths(page)
+
+
+def test_manager_dues_match_main_without_settlement_requests(open_page):
+    def post(page, path, body):
+        return page.evaluate('([path, body]) => api(path, {method: "POST", body})', [path, body])
+
+    reception = open_page('reception')
+    patient = post(reception, '/patients', {
+        'full_name': 'Bệnh nhân giả lập công nợ', 'sex': 'Nữ',
+        'date_of_birth': '1990-01-01', 'phone': '0900000010',
+    })
+    doctor = reception.evaluate('async () => (await api("/staff"))[0]')
+    service = reception.evaluate('async () => (await api("/services")).find(row => row.price > 1000)')
+    visit = post(reception, '/visits', {
+        'patient_id': patient['id'], 'doctor_id': doctor['id'], 'service_id': service['id'],
+    })['id']
+    cashier = open_page('cashier')
+    post(cashier, '/payments', {
+        'visit_id': visit, 'amount': service['price'], 'method': 'cash', 'idempotency_key': secrets.token_hex(12),
+    })
+
+    manager = go(open_page('manager'), 'manager')
+    settlements = []
+    manager.on('request', lambda request: settlements.append(request.url) if '/settlement' in request.url else None)
+    table = manager.locator('section.card').filter(
+        has=manager.get_by_role('heading', name='Công nợ theo lượt', exact=True)).locator('table')
+    visit_row = table.locator('tbody tr').filter(has=manager.get_by_text(f'#{visit}', exact=True))
+
+    with manager.expect_response(lambda response: response.url.endswith('/api/dues')) as before:
+        manager.locator('[data-tab=report]').click()
+    settle(manager)
+    paid = next(row for row in before.value.json() if row['visit_id'] == visit)
+    assert paid['charged'] == paid['paid'] == service['price'] and paid['unpriced_count'] == 0
+    expect(visit_row).to_have_count(0)
+
+    discount = post(cashier, '/adjustments', {
+        'visit_id': visit, 'kind': 'discount', 'amount': 1000, 'reason': 'Giảm phí giả lập sau khi thu đủ',
+    })
+    assert post(manager, f'/adjustments/{discount["id"]}/review', {'approve': True})['status'] == 'approved'
+    manager.locator('[data-tab=approve]').click()
+    settle(manager)
+    with manager.expect_response(lambda response: response.url.endswith('/api/dues')) as after:
+        manager.locator('[data-tab=report]').click()
+    settle(manager)
+    assert len(settlements) == 0, settlements
+    assert after.value.ok
+    dues = after.value.json()
+    discounted = next(row for row in dues if row['visit_id'] == visit)
+    assert discounted['charged'] == service['price'] - 1000 and discounted['paid'] == service['price']
+    # d45a05c dùng đúng thứ tự /dues và lọc, tính số dư từ charged - paid.
+    expected = [
+        [f'#{row["visit_id"]}', row['patient_name'], formatted(row['charged']), formatted(row['paid']),
+         'CHƯA CÓ GIÁ' if row['unpriced_count'] else formatted(row['charged'] - row['paid'])]
+        for row in dues if row['charged'] - row['paid'] != 0 or row['unpriced_count'] > 0
+    ]
+    assert table.locator('tbody tr').evaluate_all(
+        'rows => rows.map(row => Array.from(row.cells, cell => cell.textContent))') == expected
+    expect(visit_row.locator('td').last.locator('.report-negative')).to_have_text('−1.000 đ')
+
+
+@pytest.fixture
+def seed_single_report_day(site, request):
+    _, _, usernames, _, _ = site
+
+    def seed_day(day):
+        if usernames['manager'] == 'test_manager':
+            with db(True) as connection:
+                return seed(connection, usernames, start=day, days=1)
+        _, _, database, _ = request.getfixturevalue('sqlite_https')
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute('PRAGMA foreign_keys=ON')
+            return seed(connection, usernames, start=day, days=1)
+
+    return seed_day
+
+
+def test_revenue_summary_formats_negative_and_zero(open_page, seed_single_report_day):
+    seed_single_report_day(date(2042, 7, 1))
+    page = go(open_page('manager'), 's2e-reports')
+    result = page.locator('[data-s2e-result]')
+    expect(result).to_have_attribute('aria-busy', 'false')
+    form = page.locator('[data-s2e-form]')
+    form.locator('[name=period]').select_option('range')
+    for name in ('s2e_date_from', 's2e_date_to'):
+        form.locator(f'[name={name}]').fill('01/07/2042')
+    with page.expect_response(lambda response: '/api/reports/revenue?date_from=2042-07-01' in response.url) as response:
+        form.locator('button[type=submit]').click()
+    assert response.value.ok
+    totals = response.value.json()['totals']
+    assert totals['outstanding'] == -1000 and totals['known_due'] == 0
+    stats = result.locator('.report-stats .stat')
+    expect(stats.filter(has_text='Chưa thu – lượt khám trong kỳ').locator('b')).to_have_text('0')
+    negative = stats.filter(has_text='Chênh lệch thu – phát sinh trong kỳ').locator('b .report-negative')
+    expect(negative).to_have_text('−1.000 đ')
+    expect(negative).to_have_css('color', 'rgb(180, 35, 24)')
+    total = result.locator('[data-s2e-table=revenue] .report-total td').first
+    expect(total).to_have_css('border-top-width', '1px')
+    expect(total).to_have_css('font-weight', '800')
+
+
+def test_stock_report_formats_money_and_scrolls_inside_at_390px(open_page, seed_single_report_day):
+    name, medicines, [return_id] = seed_single_report_day(date(2042, 6, 1))
+    manager = open_page('manager')
+    reviewed = manager.evaluate(
+        'path => api(path, {method: "POST", body: {approve: true}})', f'/medication-returns/{return_id}/review')
+    assert reviewed['status'] == 'approved'
+
+    page = open_page('admin')
+    with page.expect_response(lambda response: response.url.endswith('/api/reports/stock')) as response:
+        go(page, 'stock')
+    assert response.value.ok
+    rows = response.value.json()['rows']
+    report = next(row for row in rows if row['id'] == medicines[0])
+    assert report['revenue'] == -1000 and report['cost_internal'] == 0
+    table = page.locator('[data-stock-table=report-true]')
+    expect(table.locator('th')).to_have_count(12)
+    expect(table.locator('colgroup col')).to_have_count(12)
+    row = table.locator('tbody tr').nth(rows.index(report))
+    expect(row.locator('td').first).to_have_text(name)
+    negative = row.locator('td').nth(10).locator('.report-negative')
+    expect(negative).to_have_text('−1.000 đ')
+    expect(negative).to_have_css('color', 'rgb(180, 35, 24)')
+    expect(row.locator('td').nth(6)).to_have_text('0')
+    wrapper = table.locator('..')
+    expect(wrapper).to_have_css('padding', '12px')
+    assert wrapper.evaluate('box => { box.scrollLeft = 500; return box.scrollLeft; }') == 500
+    assert page.evaluate('document.documentElement.scrollWidth === innerWidth && innerWidth === 390')
+    page.emulate_media(media='print')
+    expect(wrapper).to_have_css('padding', '0px')

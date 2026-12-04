@@ -1815,7 +1815,7 @@ body[data-screen=cashier] #toast {
   }
 }
 @media screen and (max-width: 480px) {
-  .stock-table-wrap {
+  .stock-table-wrap:has(> [data-stock-table^="lots-"]) {
     padding: 0;
     scroll-padding: 0;
   }
@@ -1842,6 +1842,8 @@ body[data-screen=cashier] #toast {
 .report-totals > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .report-totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .report-negative { color: var(--error); }
+.report-stats b .report-negative,
+.s2b-stats b .report-negative { display: inline; color: var(--error); font-size: inherit; }
 .management-table-wrap { padding: 12px; scroll-padding: 12px; }
 table.table.s2b-table .management-cell-wrap,
 table.table.s2b-table .report-details { white-space: normal; overflow-wrap: anywhere; }

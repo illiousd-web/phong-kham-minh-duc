@@ -1,8 +1,9 @@
 'use strict';
-/* global SCREENS, menus, api, esc, money, reportStats, stockTable, card, stockDownload, notify, vietnamToday, showDay, dateField, parseDay, bindStockTables, auth */
+/* global SCREENS, menus, api, esc, reportMoney, reportStats, stockTable, card, stockDownload, notify, vietnamToday, showDay, dateField, parseDay, bindStockTables, auth */
 
 // The smoke harness also loads this asset manually after app.js.
 if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
+ const money=reportMoney;
  function reportDetails(fields) {
   return `<td class="report-details"><details><summary>Chi tiết</summary><dl>${fields.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl></details></td>`;
  }
@@ -13,12 +14,8 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
   rowLimit:500,
 
   formatCell(value,format){
-   const text=esc(value===null?'—':format==='money'?money(value):format==='date'?showDay(value):value);
-   if(format==='money'&&value!=null){
-    if(Number(value)===0)return '0';
-    if(Number(value)<0)return `<span class="report-negative">${text.replace(/^-/,'−')}</span>`;
-   }
-   return text;
+   if(format==='money'&&Number(value)<0)return money(value);
+   return esc(value===null?'—':format==='money'?money(value):format==='date'?showDay(value):value);
   },
 
   table(key,columns,rows,{extra=[],total=null}={}){
@@ -66,9 +63,9 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
    return reportStats([
     ['Chưa thu – lượt khám trong kỳ',money(data.totals.known_due)],
     ['Chênh lệch thu – phát sinh trong kỳ',money(data.totals.outstanding)],
-    ['Miễn thu đã duyệt',money(data.totals.waived_amount)+' · '+data.totals.waived_visits+' lượt'],
-    ['Số lần duyệt miễn thu (kể cả đã mở lại)',data.totals.waiver_approval_count]
-   ].map(([label,value])=>[label,esc(value)]))+'<h3>Theo ngày</h3>'+this.table('revenue',columns,data.rows,{extra,total:data.totals})+
+    ['Miễn thu đã duyệt',money(data.totals.waived_amount)+' · '+esc(data.totals.waived_visits)+' lượt'],
+    ['Số lần duyệt miễn thu (kể cả đã mở lại)',esc(data.totals.waiver_approval_count)]
+   ])+'<h3>Theo ngày</h3>'+this.table('revenue',columns,data.rows,{extra,total:data.totals})+
     '<h3>Lượt khám còn thiếu tiền</h3>'+this.limitedTable('unpaid',unpaid,data.unpaid_visits);
   },
 
@@ -88,7 +85,7 @@ if(typeof SCREENS!=='undefined'&&!SCREENS['s2e-reports']){
     ['Số tiền','amount','money'],['Phương thức','method_name'],['Người thu','cashier_name']
    ];
    const totals=[['Số lần','count','number'],['Tổng tiền','amount','money']];
-   const transfers=data.ksk_rows?'<h3>KSK chuyển khoản</h3><p>'+esc(money(data.ksk_transfer))+'</p>'+
+   const transfers=data.ksk_rows?'<h3>KSK chuyển khoản</h3><p>'+money(data.ksk_transfer)+'</p>'+
     this.limitedTable('ksk-transfers',[
      ['Thời gian ghi nhận','collected_at','date'],['Số hợp đồng','contract_number'],['Doanh nghiệp','company_name'],
      ['Mã giao dịch','transaction_code'],['Số tiền','amount','money'],['Người ghi nhận','recorded_by']

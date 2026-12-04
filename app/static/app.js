@@ -1010,14 +1010,11 @@ function stockMoneyAllowed() {
 function stockMoney(value) {
  return value===null?'chưa có giá':moneyFormat.format(typeof value==='string'?BigInt(value):value)+' đ';
 }
-function reportNumber(value,suffix='',refund=false) {
+function reportMoney(value,missing='CHƯA CÓ GIÁ') {
+ if(value==null)return esc(missing);
  if(Number(value)===0)return '0';
- const negative=refund||Number(value)<0;
- const display=esc(moneyFormat.format(typeof value==='string'?BigInt(value):value).replace(/^-/,'−'));
- return negative?`<span class="report-negative">${refund?'−':''}${display}${suffix}</span>`:display+suffix;
-}
-function reportMoney(value,refund=false) {
- return value==null?'CHƯA CÓ GIÁ':reportNumber(value,' đ',refund);
+ const display=esc(moneyFormat.format(typeof value==='string'?BigInt(value):value).replace(/^-/,'−'))+' đ';
+ return Number(value)<0?`<span class="report-negative">${display}</span>`:display;
 }
 function reportStats(items) {
  return `<div class="cards report-stats">${items.map(([label,value])=>`<div class="stat"><span>${esc(label)}</span><b>${value}</b></div>`).join('')}</div>`;
@@ -1174,7 +1171,15 @@ async function stockPanel(stockList,meds) {
  if(financial)reportCols.push(['Giá vốn bán',190,'r'],['Xuất nội bộ',190,'r'],['Trả NCC',190,'r'],['Hủy hết hạn',190,'r']);
  reportCols.push(['Trả lại (giảm doanh thu)',240,'r'],['Doanh thu thuần',190,'r']);
  if(financial)reportCols.push(['Lãi gộp',190,'r']);
- const reportRows=report.rows.map(row=>'<tr>'+stockCell(row.name)+['opening','received','issued','closing'].map(key=>stockCell(row[key],'r')).join('')+(financial?['cogs_sold','cost_internal','cost_supplier_return','cost_expired'].map(key=>stockCell(stockMoney(row[key]),'r')).join(''):'')+stockCell(stockMoney(row.returns_revenue),'r')+stockCell(stockMoney(row.revenue),'r')+(financial?stockCell(stockMoney(row.gross_profit),'r'):'')+'</tr>');
+ const reportMoneyFields=[
+  ...(financial?['cogs_sold','cost_internal','cost_supplier_return','cost_expired']:[]),
+  'returns_revenue','revenue',...(financial?['gross_profit']:[])
+ ];
+ const reportRows=report.rows.map(row=>{
+  const quantities=['opening','received','issued','closing'].map(key=>stockCell(row[key],'r'));
+  const amounts=reportMoneyFields.map(key=>`<td class="r">${reportMoney(row[key],'chưa có giá')}</td>`);
+  return '<tr>'+stockCell(row.name)+quantities.join('')+amounts.join('')+'</tr>';
+ });
  const reporting=`<section class="card s2b-form" id="r5-report"><h2>Báo cáo xuất nhập tồn · ${showDay(report.date_from)}–${showDay(report.date_to)}</h2><form data-form="s2b-period" class="fields">${selectField('Chọn kỳ','period',[['month','Tháng'],['quarter','Quý'],['range','Từ ngày–đến ngày']])}${field('Tháng (yyyy-mm)','month','month')}${selectField('Quý','quarter',[[1,'Quý I'],[2,'Quý II'],[3,'Quý III'],[4,'Quý IV']])}${field('Năm','year','number','yyyy')}${dateField('Từ ngày','date_from')}${dateField('Đến ngày','date_to')}<div class="wide"><button class="btn">Xem báo cáo</button></div></form>${stockTable('report-'+financial,reportCols,reportRows,{stockLayout:true,emptyLabel:'Không có dữ liệu xuất nhập tồn. Chọn kỳ khác rồi bấm Xem báo cáo.'})}<div class="multi-actions">${btn('In báo cáo','s2b-report-export','data-format="pdf"')}${btn('Xuất Excel','s2b-report-export','data-format="xlsx"')}</div><p class="notice">Giá nhập, giá vốn, giá trị tồn và lãi chỉ dành cho Quản trị / Chủ kho thuốc. Lô chưa biết giá không được tính bằng 0.</p></section>`;
  const unknown=stockList.filter(l=>l.unit_cost===null);
  const legacy=financial&&unknown.length?`<section class="card s2b-form"><h2>Bổ sung giá lô cũ · chưa có giá</h2><form data-form="s2b-legacy-cost" class="fields">${selectField('Lô cũ','lot_id',unknown.map(l=>[l.id,l.name+' · '+l.lot_number]))}${field('Giá nhập / đơn vị cơ sở','unit_cost','number','',true)}${field('Căn cứ bổ sung giá','reason','text','',true)}<div class="wide"><button class="btn">Bổ sung giá và ghi nhật ký</button><p class="hint">Giá vốn của giao dịch đã lưu được giữ nguyên.</p></div></form></section>`:'';
@@ -1729,27 +1734,11 @@ function vietnamToday() {
  for(const part of parts)day[part.type]=part.value;
  return day.year+'-'+day.month+'-'+day.day;
 }
-async function managerDueRows(dues) {
- const rows=dues.filter(row=>row.charged!==row.paid||row.unpriced_count>0);
- const result=[];
- const batchSize=8;
- for(let i=0;i<rows.length;i+=batchSize){
-  const batch=await Promise.all(rows.slice(i,i+batchSize).map(async row=>{
-   let balance=reportMoney(null);
-   if(!row.unpriced_count){
-    try{
-     const {billing}=await api('/visits/'+row.visit_id+'/settlement');
-     balance=billing.refund_due?reportMoney(billing.refund_due,true):reportMoney(billing.due);
-    }catch(error){
-     if(error.status!==409)throw error;
-     balance='Cần kiểm tra lại khoản giảm phí';
-    }
-   }
-   return `<tr><td>#${row.visit_id}</td><td>${esc(row.patient_name)}</td><td>${reportMoney(row.charged)}</td><td>${reportMoney(row.paid)}</td><td>${balance}</td></tr>`;
-  }));
-  result.push(...batch);
- }
- return result;
+function managerDueRows(dues) {
+ return dues.filter(row=>row.charged-row.paid!==0||row.unpriced_count>0).map(row=>{
+  const balance=row.unpriced_count?'CHƯA CÓ GIÁ':reportMoney(row.charged-row.paid);
+  return `<tr><td>#${row.visit_id}</td><td>${esc(row.patient_name)}</td><td>${reportMoney(row.charged)}</td><td>${reportMoney(row.paid)}</td><td>${balance}</td></tr>`;
+ });
 }
 async function managerScreen(){
  const today=vietnamToday();
@@ -1761,7 +1750,7 @@ async function managerScreen(){
  if(sel.mgrTab==='import')return head+priceImportSection();
  if(sel.mgrTab==='catalog')return head+await catalogSection();
  if(sel.mgrTab==='report'){const [o,stockList,dues,manual]=await Promise.all([api('/overview'),api('/stock'),api('/dues'),api('/reports/manual-prices'+(manualReportDay?'?day='+encodeURIComponent(manualReportDay):''))]);
-  const dueRows=await managerDueRows(dues);
+  const dueRows=managerDueRows(dues);
   return head+manualReport(manual)+(o.unpriced_count?card(`<p>Còn ${o.unpriced_count} khoản CHƯA CÓ GIÁ. Tổng phải thu hiện chỉ gồm phần đã biết, chưa phải tổng cuối.</p>`):'')+card(reportTotals([['Lượt khám',o.visits],[o.unpriced_count?'Phải thu đã biết':'Phải thu',reportMoney(o.charged)],['Đã thu',reportMoney(o.paid)],['Còn phải thu',reportMoney(o.outstanding)],['Phải hoàn',reportMoney(o.refund_due)],['Lô thuốc cần chú ý',o.stock_warning]]),'Tổng quan')+
    card('<p class="hint">Số liệu phục vụ kiểm thử, chưa dùng cho kế toán hoặc khai thuế.</p>'+t(dueRows,['Lượt','Bệnh nhân','Phải thu','Đã thu','Chênh lệch (âm là trả thừa)']),'Công nợ theo lượt')+
    card(t(stockList.filter(x=>ui.controlled_drugs||!x.controlled).map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.lot_number)}</td><td>${showDay(x.expiry_date)}</td><td>${esc(x.quantity)} ${esc(x.base_unit)}</td><td>${x.quarantined?'<span class="status error">Cách ly</span>':'<span class="status">Bán được</span>'}</td></tr>`),['Thuốc','Số lô','Hạn dùng','Tồn','Trạng thái']),'Tồn kho')}
