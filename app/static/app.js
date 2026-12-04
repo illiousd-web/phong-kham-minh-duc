@@ -584,13 +584,15 @@ function queueEmpty(query) {
 
 function queuePerson(x,kind,current) {
  const selected=x.id===current&&current!=null;
+ const reviewId=kind==='m5-review'?Number(x.id):null;
+ const reviewSummary=reviewId===null?'':'m5-review-summary-'+reviewId;
  const chips=queueStatus(x.status)+queueAllergy(x.allergyState,x.allergyText)+
   (x.warning?`<span class="queue-chip queue-chip-danger">${allergyIcon}${esc(x.warning)}</span>`:'');
  return `<button type="button" class="queue-item r4-person queue-person${selected?' current':''}"
-  ${kind==='m5-review'?'data-m5="review"':`data-action="pick" data-kind="${esc(kind)}"`} data-id="${x.id==null?'':Number(x.id)}" ${x.patientId?`data-patient-id="${Number(x.patientId)}"`:''}
-  ${x.orderId?`data-m5="open" data-order="${Number(x.orderId)}" ${x.id==null?'data-m5-create':''}`:''} ${kind==='m5-review'?'':`aria-pressed="${selected}"`}>
+  ${reviewId===null?`data-action="pick" data-kind="${esc(kind)}"`:`data-m5="review" aria-label="Duyệt phiếu #${reviewId}" aria-describedby="${reviewSummary}"`} data-id="${x.id==null?'':Number(x.id)}" ${x.patientId?`data-patient-id="${Number(x.patientId)}"`:''}
+  ${x.orderId?`data-m5="open" data-order="${Number(x.orderId)}"`:''} ${reviewId===null?`aria-pressed="${selected}"`:''}>
   <span class="r4-number queue-ticket">${esc(x.number??x.id)}</span>
-  <span class="r4-person-text"><b class="waiting-name" title="${esc(x.name)}">${esc(x.name)}</b>
+  <span class="r4-person-text"${reviewSummary?` id="${reviewSummary}"`:''}><b class="waiting-name" title="${esc(x.name)}">${esc(x.name)}</b>
   <span class="queue-sub" title="${esc(x.sub)}">${esc(x.sub)}</span>
   ${chips?`<span class="queue-chips">${chips}</span>`:''}
   ${x.note?`<span class="queue-card-note">${esc(x.note)}</span>`:''}</span>
@@ -1012,11 +1014,10 @@ function stockCell(value,kind='') {
 function stockTable(key,columns,rows,{emptyLabel='Chưa có dữ liệu',showHint=true,stockLayout=false}={}) {
  const colgroup=columns.map(([,width])=>`<col data-stock-width="${width}">`).join('');
  const headings=columns.map(([title,,kind=''])=>{
-  return `<th class="${kind}" scope="col" title="${esc(title)}">${esc(title)}
-   <span class="s2b-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Đổi độ rộng cột ${esc(title)}"></span></th>`;
+  return `<th class="${kind}" scope="col" title="${esc(title)}">${esc(title)}<span class="s2b-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Đổi độ rộng cột ${esc(title)}"></span></th>`;
  }).join('');
  const body=rows.length?rows.join(''):`<tr><td colspan="${columns.length}">${esc(emptyLabel)}</td></tr>`;
- const hint=showHint?`<p class="hint${stockLayout?' stock-table-hint':''}">Tên dài có dấu …; rê chuột để xem đủ. Kéo vạch tiêu đề để nới cột; bảng hẹp thì vuốt ngang.</p>`:'';
+ const hint=showHint?`<p class="hint">Tên dài có dấu …; rê chuột để xem đủ. Kéo vạch tiêu đề để nới cột; bảng hẹp thì vuốt ngang.</p>`:'';
  return `<div class="s2b-table-wrap${stockLayout?' stock-table-wrap':''}" tabindex="0" aria-label="Bảng cuộn ngang và dọc">
   <table class="s2b-table table" data-stock-table="${key}"><colgroup>${colgroup}</colgroup><thead><tr>${headings}</tr></thead>
   <tbody>${body}</tbody></table></div>${hint}`;
@@ -1107,7 +1108,7 @@ async function stockPanel(stockList,meds) {
  cards.push(['Lô sắp hết hạn',summary.expiring_lots,'trong 60 ngày'],['Dưới tồn tối thiểu',summary.below_minimum,'mặt hàng']);
  if(financial)cards.push(['Lãi gộp tháng '+new Intl.DateTimeFormat('vi-VN',{month:'numeric',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),stockSummaryMoney(summary.gross_profit),'doanh thu thuốc − giá vốn',stockMoney(summary.gross_profit)]);
  const statsHtml=`<div class="s2b-stats">${cards.map(([label,value,hint,full=value])=>`<div><span>${label}</span><b title="${esc(full)}">${esc(value)}</b><i>${esc(hint)}</i></div>`).join('')}</div>`;
- const inventory=card(stockTable('lots-v2-'+financial,columns,rows,{
+ const inventory=card(stockTable('lots-'+financial,columns,rows,{
   stockLayout:true,emptyLabel:stockState.filter?'Không có lô phù hợp. Bấm Bỏ lọc để xem tất cả.':'Chưa có lô thuốc trong kho. Xem phiếu nhập kho hoặc thêm lô khi có quyền.'
  })+`<div class="multi-actions">${btn('Lọc: sắp hết hạn','s2b-filter','data-value="expiring"')}${btn('Lọc: dưới tồn tối thiểu','s2b-filter','data-value="below_minimum"')}${stockState.filter?btn('Bỏ lọc','s2b-filter','data-value=""'):''}${btn('Xuất Excel','s2b-export-stock')}</div>`,'Tồn kho theo lô · có giá nhập, giá bán');
  const plain=meds.filter(m=>!m.controlled),options=plain.map(m=>[m.id,m.name]);
@@ -1115,19 +1116,12 @@ async function stockPanel(stockList,meds) {
  const receipt=`<section class="card r5-stock-form s2b-form" id="r5-receipt"><h2>${step('+','Nhập lô mới (phiếu nhập kho)')}</h2>${write?`<form data-form="stock-receipt" class="fields">${field('Nhà cung cấp','supplier')}${field('Số hóa đơn','invoice_no')}${dateField('Ngày hóa đơn','invoice_date')}${selectField('Mặt hàng','medicine_id',options)}${field('Số lô','lot_number','text','LO-001',true)}${dateField('Hạn sử dụng','expiry_date',true)}${field('Số lượng (đơn vị cơ sở)','quantity','number','',true)}${financial?field('Giá nhập / đơn vị cơ sở (trước VAT)','unit_cost','number')+field('VAT (%)','vat_rate','number')+'<div class="field"><label>Thành tiền (gồm VAT)</label><output data-s2b-total>chưa có giá</output></div>':''}<div class="wide"><button class="btn">Lưu phiếu nhập</button></div></form>`:''}${printButtons('receipts',receipts)}</section>`;
  const expired=stockList.filter(l=>!l.controlled&&!l.quarantined&&l.quantity>0&&l.expiry_date<new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Ho_Chi_Minh'}));
  const issue=`<section class="card r5-stock-form s2b-form" id="r5-issue"><h2>Xuất kho</h2>${write?`<form data-form="stock-issue" class="fields">${selectField('Mặt hàng','medicine_id',options)}${field('Số lượng (đơn vị cơ sở)','quantity','number','',true)}${selectField('Loại xuất','reason',[['internal','Sử dụng nội bộ'],['supplier_return','Trả nhà cung cấp'],['expired_disposal','Hủy hết hạn']])}${field('Lý do xuất kho','purpose','text','Sử dụng nội bộ',true)}${field('Người nhận','recipient','text','',true)}${selectField('Lô hủy hết hạn (chỉ dùng khi hủy)','lot_id',[['','Chọn lô đã hết hạn'],...expired.map(l=>[l.id,l.name+' · '+l.lot_number])])}<div class="wide"><button class="btn">Lưu phiếu xuất</button></div></form>`:''}${printButtons('issues',issues)}</section>`;
- const reportCols=[['Thuốc',225],['Tồn đầu',110,'r'],['Nhập',110,'r'],['Xuất',110,'r'],['Tồn cuối',110,'r']];
- if(financial)reportCols.push(['Giá vốn bán',130,'r']);
- reportCols.push(['Doanh thu thuần',150,'r'],['Chi tiết dòng',210]);
- const reportRows=report.rows.map(row=>{
-  const fields=[['Trả lại (giảm doanh thu)','returns_revenue']];
-  if(financial)fields.push(['Xuất nội bộ','cost_internal'],['Trả NCC','cost_supplier_return'],
-   ['Hủy hết hạn','cost_expired'],['Lãi gộp','gross_profit']);
-  const detail=fields.map(([label,key])=>`<dt>${label}</dt><dd>${esc(stockMoney(row[key]))}</dd>`).join('');
-  return '<tr>'+stockCell(row.name)+['opening','received','issued','closing'].map(key=>stockCell(row[key],'r')).join('')+
-   (financial?stockCell(stockMoney(row.cogs_sold),'r'):'')+stockCell(stockMoney(row.revenue),'r')+
-   `<td class="stock-line-detail"><details><summary>Xem chi tiết</summary><dl>${detail}</dl></details></td></tr>`;
- });
- const reporting=`<section class="card s2b-form" id="r5-report"><h2>Báo cáo xuất nhập tồn · ${showDay(report.date_from)}–${showDay(report.date_to)}</h2><form data-form="s2b-period" class="fields">${selectField('Chọn kỳ','period',[['month','Tháng'],['quarter','Quý'],['range','Từ ngày–đến ngày']])}${field('Tháng (yyyy-mm)','month','month')}${selectField('Quý','quarter',[[1,'Quý I'],[2,'Quý II'],[3,'Quý III'],[4,'Quý IV']])}${field('Năm','year','number','yyyy')}${dateField('Từ ngày','date_from')}${dateField('Đến ngày','date_to')}<div class="wide"><button class="btn">Xem báo cáo</button></div></form>${stockTable('report-v2-'+financial,reportCols,reportRows,{stockLayout:true,emptyLabel:'Kỳ này chưa có dữ liệu kho. Chọn kỳ khác để xem báo cáo.'})}<div class="multi-actions">${btn('In báo cáo','s2b-report-export','data-format="pdf"')}${btn('Xuất Excel','s2b-report-export','data-format="xlsx"')}</div><p class="notice">Giá nhập, giá vốn, giá trị tồn và lãi chỉ dành cho Quản trị / Chủ kho thuốc. Lô chưa biết giá không được tính bằng 0.</p></section>`;
+ const reportCols=[['Thuốc',290],['Tồn đầu',130,'r'],['Nhập',130,'r'],['Xuất',130,'r'],['Tồn cuối',130,'r']];
+ if(financial)reportCols.push(['Giá vốn bán',190,'r'],['Xuất nội bộ',190,'r'],['Trả NCC',190,'r'],['Hủy hết hạn',190,'r']);
+ reportCols.push(['Trả lại (giảm doanh thu)',240,'r'],['Doanh thu thuần',190,'r']);
+ if(financial)reportCols.push(['Lãi gộp',190,'r']);
+ const reportRows=report.rows.map(row=>'<tr>'+stockCell(row.name)+['opening','received','issued','closing'].map(key=>stockCell(row[key],'r')).join('')+(financial?['cogs_sold','cost_internal','cost_supplier_return','cost_expired'].map(key=>stockCell(stockMoney(row[key]),'r')).join(''):'')+stockCell(stockMoney(row.returns_revenue),'r')+stockCell(stockMoney(row.revenue),'r')+(financial?stockCell(stockMoney(row.gross_profit),'r'):'')+'</tr>');
+ const reporting=`<section class="card s2b-form" id="r5-report"><h2>Báo cáo xuất nhập tồn · ${showDay(report.date_from)}–${showDay(report.date_to)}</h2><form data-form="s2b-period" class="fields">${selectField('Chọn kỳ','period',[['month','Tháng'],['quarter','Quý'],['range','Từ ngày–đến ngày']])}${field('Tháng (yyyy-mm)','month','month')}${selectField('Quý','quarter',[[1,'Quý I'],[2,'Quý II'],[3,'Quý III'],[4,'Quý IV']])}${field('Năm','year','number','yyyy')}${dateField('Từ ngày','date_from')}${dateField('Đến ngày','date_to')}<div class="wide"><button class="btn">Xem báo cáo</button></div></form>${stockTable('report-'+financial,reportCols,reportRows)}<div class="multi-actions">${btn('In báo cáo','s2b-report-export','data-format="pdf"')}${btn('Xuất Excel','s2b-report-export','data-format="xlsx"')}</div><p class="notice">Giá nhập, giá vốn, giá trị tồn và lãi chỉ dành cho Quản trị / Chủ kho thuốc. Lô chưa biết giá không được tính bằng 0.</p></section>`;
  const unknown=stockList.filter(l=>l.unit_cost===null);
  const legacy=financial&&unknown.length?`<section class="card s2b-form"><h2>Bổ sung giá lô cũ · chưa có giá</h2><form data-form="s2b-legacy-cost" class="fields">${selectField('Lô cũ','lot_id',unknown.map(l=>[l.id,l.name+' · '+l.lot_number]))}${field('Giá nhập / đơn vị cơ sở','unit_cost','number','',true)}${field('Căn cứ bổ sung giá','reason','text','',true)}<div class="wide"><button class="btn">Bổ sung giá và ghi nhật ký</button><p class="hint">Giá vốn của giao dịch đã lưu được giữ nguyên.</p></div></form></section>`:'';
  const minimum=financial?`<form data-form="s2b-minimum" class="fields">${selectField('Đặt tồn tối thiểu cho thuốc','medicine_id',meds.map(m=>[m.id,m.name]))}${field('Tồn tối thiểu (trống = không cảnh báo)','min_stock','number')}<div class="wide"><button class="ghost">Lưu tồn tối thiểu</button></div></form>`:'';
@@ -1153,11 +1147,7 @@ function bindStock(root) {
 }
 async function stockScreen() {
  const [rows,meds]=await Promise.all([api('/stock'),api('/medicines')]);
- return {html:`<div class="s2b-standalone" data-stock-view>${stockNarrowNote}${await stockPanel(rows,meds)}</div>`,after(){bindStock($('workspace'));}};
-}
-function stockPrescriptionWrite(trigger,id,action,body) {
- if(narrowClinical.matches&&trigger.closest('[data-stock-view]'))throw new Error('Mở trên máy tính để ghi dữ liệu nhà thuốc.');
- return api('/prescriptions/'+id+'/'+action,{method:'POST',body});
+ return {html:`<div class="s2b-standalone">${await stockPanel(rows,meds)}</div>`,after(){bindStock($('workspace'));}};
 }
 async function stockDownload(path,filename) {
  const response=await connectedFetch('/api'+path,{headers:authHeader()});
@@ -1199,7 +1189,7 @@ async function pharmacyScreen(){
  const dispensedToday=disp.filter(x=>new Date(x.dispensed_at).toLocaleDateString('en-CA',{timeZone:'Asia/Ho_Chi_Minh'})===today).length;
  const top=`<div class="r5-top" data-queue-list><div class="r5-hero-wrap">${r5Hero('Nhà thuốc','Cấp thuốc theo đơn · xuất theo hạn dùng gần nhất trước (FEFO).',`<span class="r5-mobile-summary">${waiting.length} đơn trên trang · ${visibleStock.filter(soon).length} lô sắp hết hạn</span>`)}${search}</div><div>${r2Stats([['waiting','Đơn chờ cấp (trang này)',waiting.length],['dispensed','Đã cấp hôm nay',disp.length>=100?'≥ '+dispensedToday:dispensedToday],['expiring','Lô sắp hết hạn',visibleStock.filter(soon).length]])}<p class="r5-stat-note">Lô sắp hết hạn trong 60 ngày</p></div></div>`;
  const nav=`<nav class="r4-tabs r5-tabs" aria-label="Công việc nhà thuốc" data-queue-list>${[['r5-dispensing','Cấp thuốc'],['r5-recent','Đã cấp gần đây'],['r5-stock','Kho thuốc'],['r5-receipt','Nhập lô'],['r5-issue','Xuất kho'],['r5-report','Báo cáo xuất nhập tồn'],['r5-medicine','Thêm thuốc/vật tư']].map(([target,label])=>`<button type="button" data-r5-jump="${target}" aria-pressed="${(sel.rxSection||'r5-dispensing')===target}">${label}</button>`).join('')}</nav>`;
- return {html:`<div class="r5-pharmacy" data-stock-view>${top}${stockNarrowNote}${nav}<div class="r5-dispensing" id="r5-dispensing"><aside class="card r5-rx-queue" data-queue-list><h2>Đơn chờ cấp</h2>${r4Queue(waiting.map((x,i)=>({id:x.id,number:offset+i+1,name:x.patient_name,sub:x.patient_code+' · đơn #'+x.id+' · '+(x.items.length?x.items.length+' thuốc':'đơn văn bản'),status:x.status,allergyState:x.allergy_state,allergyText:x.allergy_text})),'pharmacy-rx',sel.pharmacyRx)}<div data-r5-no-match hidden>${queueEmpty(sel.rxQuery)}</div>${pager}</aside><div><div data-r5-choose-rx hidden>${empty('Chọn một đơn trong kết quả tìm kiếm')}</div>${rxDetail}</div></div><div id="r5-recent" data-queue-list>`+
+ return {html:`<div class="r5-pharmacy">${top}${nav}<div class="r5-dispensing" id="r5-dispensing"><aside class="card r5-rx-queue" data-queue-list><h2>Đơn chờ cấp</h2>${r4Queue(waiting.map((x,i)=>({id:x.id,number:offset+i+1,name:x.patient_name,sub:x.patient_code+' · đơn #'+x.id+' · '+(x.items.length?x.items.length+' thuốc':'đơn văn bản'),status:x.status,allergyState:x.allergy_state,allergyText:x.allergy_text})),'pharmacy-rx',sel.pharmacyRx)}<div data-r5-no-match hidden>${queueEmpty(sel.rxQuery)}</div>${pager}</aside><div><div data-r5-choose-rx hidden>${empty('Chọn một đơn trong kết quả tìm kiếm')}</div>${rxDetail}</div></div><div id="r5-recent" data-queue-list>`+
   card(t(recent.map(d=>`<tr><td>#${d.id}</td><td>${esc(d.patient_name)}<div class="muted">${showDay(d.dispensed_at)}</div></td><td><div class="multi-actions">${formButtons('rx',d.prescription_id)}${btn(sel.dispense===d.id?'Đang mở':'Trả thuốc','pick',`data-kind="dispense" data-id="${d.id}"`)}</div></td></tr>`),['Phiếu cấp','Bệnh nhân','In / trả']),'Đã cấp gần đây')+returnHtml+
   `</div><details class="r5-stock" id="r5-stock" data-queue-list ${sel.rxSection?.startsWith('r5-')&&!['r5-dispensing','r5-recent'].includes(sel.rxSection)?'open':''}><summary>Kho thuốc</summary>${stockHtml}</details>${controlled?`<div data-queue-list>${controlled}</div>`:''}</div>`,
   after(){
@@ -2095,10 +2085,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
  if(action==='queue-back'){await returnToQueue();return;}
  if(action==='pick'){
   const kind=element.dataset.kind;
-  if(kind==='lab-report'){
-   if(narrowClinical.matches&&element.hasAttribute('data-m5-create'))return;
-   await M5.open(element);
-  }
+  if(kind==='lab-report')await M5.open(element);
   else sel[PICK[kind]]=id;
   if(kind==='reception-visit')sel.patient=Number(element.dataset.patientId);
   if(kind==='patient')sel.receptionVisit=null;
@@ -2148,7 +2135,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
  }
  else if(action==='authorize-order'){await api('/orders/'+id+'/authorize',{method:'POST'});msg='Đã duyệt chỉ định và ghi phí';}
  else if(action==='approve'){const r=await api('/orders/'+id+'/approve',{method:'POST'});msg='Đã duyệt kết quả';if(r.warnings?.length)scopeWarnings.set(id,r.warnings.join(' '));}
- else if(action==='cancel-rx'){if(!await openSharedDialog({title:'Hủy đơn thuốc #'+id+'?',message:'Đơn chưa cấp sẽ không còn trong hàng chờ cấp thuốc.',confirmLabel:'Hủy đơn',reasonLength:8,run:reason=>stockPrescriptionWrite(element,id,'cancel',{reason})}))return;msg='Đã hủy đơn chưa cấp';}
+ else if(action==='cancel-rx'){if(!await openSharedDialog({title:'Hủy đơn thuốc #'+id+'?',message:'Đơn chưa cấp sẽ không còn trong hàng chờ cấp thuốc.',confirmLabel:'Hủy đơn',reasonLength:8,run:reason=>api('/prescriptions/'+id+'/cancel',{method:'POST',body:{reason}})}))return;msg='Đã hủy đơn chưa cấp';}
  else if(action==='view-user-signature'){
   const account=document.querySelector('[name=signature_user_id]'),preview=$('signature-preview');
   const userId=account.value;
@@ -2168,7 +2155,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
   image.alt='Chữ ký tài khoản đã chọn';image.className='signature-image';image.src=data;
   if(preview.isConnected&&account.value===userId)preview.replaceChildren(image);return;
  }
- else if(action==='dispense'){if(element.closest('#r5-rx-detail')?.hidden)return;if(!await openSharedDialog({title:'Cấp thuốc cho '+element.dataset.patient+' · đơn #'+id+'?',message:'Hệ thống sẽ xuất kho và ghi tiền thuốc.'+(element.dataset.allergies?'\nNgười bệnh dị ứng: '+element.dataset.allergies:''),confirmLabel:'Cấp thuốc',run:()=>stockPrescriptionWrite(element,id,'dispense')}))return;msg='Đã cấp thuốc và ghi tiền thuốc. Bấm "Tải PDF" để in đơn.';}
+ else if(action==='dispense'){if(element.closest('#r5-rx-detail')?.hidden)return;if(!await openSharedDialog({title:'Cấp thuốc cho '+element.dataset.patient+' · đơn #'+id+'?',message:'Hệ thống sẽ xuất kho và ghi tiền thuốc.'+(element.dataset.allergies?'\nNgười bệnh dị ứng: '+element.dataset.allergies:''),confirmLabel:'Cấp thuốc',run:()=>api('/prescriptions/'+id+'/dispense',{method:'POST'})}))return;msg='Đã cấp thuốc và ghi tiền thuốc. Bấm "Tải PDF" để in đơn.';}
  else if(action==='complete-visit'){if(!await canLeave($('workspace')))return;if(!await openSharedDialog({title:'Hoàn tất và khóa phiếu khám #'+id+'?',message:'Phiếu khám sẽ được khóa. Muốn bổ sung sau khi khóa, hãy gửi phụ lục.',confirmLabel:'Khóa phiếu khám',run:()=>api('/visits/'+id+'/complete',{method:'POST',body:{version:Number(element.dataset.version)}})}))return;if(active==='doctor'){const v=await api('/visits/'+id);sel.doctorDay=parseDay(showDay(v.created_at).split(' ')[0]);}msg='Đã hoàn tất, khóa phiếu khám';}
  else if(action==='cancel-order'){if(!await openSharedDialog({title:'Đề nghị hủy chỉ định #'+id+'?',message:'Quản lý sẽ nhận đề nghị để xem xét hủy chỉ định.',confirmLabel:'Gửi đề nghị hủy',reasonLength:8,run:reason=>api('/orders/'+id+'/request-cancel',{method:'POST',body:{reason}})}))return;msg='Đã gửi quản lý duyệt hủy chỉ định';}
  else if(action==='execute-task'){
@@ -2184,7 +2171,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
  else return;
  await render();notify(msg,false,6000);}
 async function saveForm(form,button) {
- if(saves.has(form)||narrowStockForm(form))return false;
+ if(saves.has(form))return false;
  return runSaving(form,button,async()=>{
   const result=await handleForm(form,button);
   if(result!==false)cleanDraft(form);
@@ -2218,7 +2205,6 @@ const leavesWorkspace=new Set(['navigate','queue-back','pick','mgr-page','mgr-cl
 document.addEventListener('click',async event=>{
  const button=event.target.closest('[data-action]');
  if(!button||button.disabled||button.dataset.busy)return;
- if(narrowClinical.matches&&button.closest('[data-stock-view]')&&button.matches(stockWriteButtons))return;
  button.dataset.busy='1';
  try{
   const action=button.dataset.action;
@@ -2439,9 +2425,6 @@ function r2ValidatePassword(form){form.querySelectorAll('[aria-invalid]').forEac
 document.addEventListener('click',e=>{const b=e.target.closest('[data-r2-more]');if(!b)return;const list=b.previousElementSibling,start=list.querySelectorAll('[data-r2-patient-card]').length;const holder=document.createElement('div');holder.innerHTML=patientTable(patientList.slice(start,start+30));list.append(...holder.querySelector('.r2-patients').children);b.classList.toggle('hidden',start+30>=patientList.length)});
 document.addEventListener('input',e=>{const f=e.target.closest('[data-form=password]');if(!f)return;e.target.removeAttribute('aria-invalid');e.target.closest('.field')?.querySelector('.r2-field-error')?.remove()});
 
-const stockNarrowNote='<p class="stock-narrow-note">Màn hẹp chỉ để xem. Mở trên máy tính để ghi dữ liệu kho hoặc cấp thuốc.</p>';
-const stockWriteForms='[data-form="stock-receipt"],[data-form="stock-issue"],[data-form="s2b-legacy-cost"],[data-form="s2b-minimum"],[data-form="medicine"],[data-form="return"],[data-form="controlled-receipt"]';
-const stockWriteButtons='[data-action="cancel-rx"],[data-action="dispense"]';
 const narrowClinicalNote='Màn hẹp chỉ để xem. Mở trên máy tính để nhập và lưu phiếu khám.';
 const narrowClinical=matchMedia('screen and (max-width:480px)');
 const narrowDisabled=new WeakSet();
@@ -2456,36 +2439,19 @@ const clinicalWrites=[
  'form button[type="submit"]','form button:not([type]):not([data-m6]):not([data-m6-download])'
 ].join(',');
 
-function narrowStockForm(form) {
- return narrowClinical.matches&&form.closest('[data-stock-view]')&&form.matches(stockWriteForms);
-}
-
-function setNarrowControl(control,key,mutation) {
- if(narrowClinical.matches&&mutation&&!control[key]){
-  narrowDisabled.add(control);
-  control[key]=true;
- }else if(!narrowClinical.matches&&narrowDisabled.delete(control)){
-  control[key]=false;
- }
-}
-
 function applyNarrowClinicalView(root) {
- for(const region of root.querySelectorAll('[data-stock-view]')){
-  for(const form of region.querySelectorAll(stockWriteForms)){
-   for(const control of form.querySelectorAll('input:not([type=hidden]),textarea,select,button')){
-    setNarrowControl(control,'disabled',true);
-   }
-  }
-  for(const button of region.querySelectorAll(stockWriteButtons))setNarrowControl(button,'disabled',true);
- }
- for(const button of root.querySelectorAll('[data-m5-create]'))setNarrowControl(button,'disabled',true);
  for(const region of root.querySelectorAll('[data-clinical-view],.r3-profile,.r3-locked')){
   for(const control of region.querySelectorAll('input:not([type=hidden]),textarea,select,button')){
    const text=control.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea');
    const key=text?'readOnly':'disabled';
    const mutation=!control.matches('button')||control.matches(clinicalWrites);
    if(region.matches('.r3-locked')&&!control.matches('[data-s2c-sign]'))continue;
-   setNarrowControl(control,key,mutation);
+   if(narrowClinical.matches&&mutation&&!control[key]){
+    narrowDisabled.add(control);
+    control[key]=true;
+   }else if(!narrowClinical.matches&&narrowDisabled.delete(control)){
+    control[key]=false;
+   }
   }
   region.querySelectorAll('button:disabled').forEach(button=>{
    button.toggleAttribute('data-narrow-write',button.matches(clinicalWrites));
@@ -2495,7 +2461,7 @@ function applyNarrowClinicalView(root) {
 
 narrowClinical.addEventListener('change',()=>applyNarrowClinicalView(document));
 document.addEventListener('submit',event=>{
- if((narrowClinical.matches&&event.target.closest('[data-clinical-view]'))||narrowStockForm(event.target)){
+ if(narrowClinical.matches&&event.target.closest('[data-clinical-view]')){
   event.preventDefault();
   event.stopImmediatePropagation();
  }

@@ -841,8 +841,7 @@ def ui6_page(https_server):
         page.on('pageerror', lambda error: errors.append(str(error)))
 
         def login(role):
-            response = page.goto(origin)
-            assert "script-src 'self'" in response.headers['content-security-policy']
+            page.goto(origin)
             page.locator('[name=username]').fill('test_' + role)
             page.locator('[name=password]').fill(PASSWORDS[role])
             page.locator('[name=password]').press('Enter')
@@ -1638,7 +1637,16 @@ def test_ui3_imaging_draft_guard_saves_or_stays(ui6_page, clients, visit):
     expect(result).to_have_value('Kết luận hình ảnh giả lập')
 
 
-def test_ui4a_stock_lot_values_chips_sticky_and_narrow_read_only(ui6_page, clients):
+@pytest.fixture(scope='module')
+def ui4a_csp(https_server):
+    origin, certdir = https_server
+    ca = ssl.create_default_context(cafile=str(certdir / 'ca.crt'))
+    response = httpx.get(origin, verify=ca)
+    assert "script-src 'self'" in response.headers['content-security-policy']
+
+
+@pytest.fixture
+def ui4a_medicine(request):
     from datetime import datetime, timedelta
 
     from app.labels import VN_TZ
@@ -1654,13 +1662,25 @@ def test_ui4a_stock_lot_values_chips_sticky_and_narrow_read_only(ui6_page, clien
                 (medicine, f'UI4A-{index:02}', expires.isoformat(), 1 + index % 3, 1234567),
             )
 
+    def cleanup():
+        with db(True) as connection:
+            connection.execute('DELETE FROM stock_lots WHERE medicine_id=?', (medicine,))
+            connection.execute('DELETE FROM medicines WHERE id=?', (medicine,))
+
+    request.addfinalizer(cleanup)
+    return medicine
+
+
+@pytest.mark.usefixtures('ui4a_csp')
+def test_ui4a_stock_lot_values_chips_sticky_and_narrow_layout(ui6_page, clients, ui4a_medicine):
+    medicine = ui4a_medicine
     api_stock = clients['admin'].get('/api/stock').json()
     lots = [item for item in api_stock if item['medicine_id'] == medicine]
     assert len(lots) == 16 and all(lot['below_minimum'] for lot in lots)
     page = ui6_page('admin')
     page.set_viewport_size({'width': 1366, 'height': 768})
     go(page, 'stock')
-    table = page.locator('[data-stock-table^=lots-v2]')
+    table = page.locator('[data-stock-table=lots-true]')
     expect(table).to_have_css('table-layout', 'fixed')
     expect(table.locator('colgroup col')).to_have_count(8)
     expect(table.locator('..')).to_have_css('padding-top', '12px')
@@ -1694,6 +1714,8 @@ def test_ui4a_stock_lot_values_chips_sticky_and_narrow_read_only(ui6_page, clien
     }""")
     assert geometry['x'] == geometry['y'] == 100 and 0 <= geometry['top'] <= 13 and 0 <= geometry['left'] <= 13, geometry
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+    writes = []
+    page.on('request', lambda req: writes.append(req.url) if '/api/' in req.url and req.method != 'GET' else None)
     page.locator('[data-action=s2b-filter][data-value=expiring]').click()
     settle(page)
     expect(group.locator('.queue-chip-danger')).to_have_count(0)
@@ -1702,19 +1724,17 @@ def test_ui4a_stock_lot_values_chips_sticky_and_narrow_read_only(ui6_page, clien
 
     page.set_viewport_size({'width': 390, 'height': 844})
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
-    assert table.locator('..').evaluate('el => el.scrollWidth === el.clientWidth')
-    writes = []
-    page.on('request', lambda req: writes.append(req.url) if '/api/' in req.url and req.method != 'GET' else None)
+    expect(table.locator('thead')).to_be_visible()
     minimum = page.locator('[data-form=s2b-minimum]')
-    expect(minimum.locator('button')).to_be_disabled()
-    minimum.evaluate("f => f.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))")
+    expect(minimum.locator('button')).to_be_enabled()
     expect(page.locator('[data-form=s2b-period] button')).to_be_enabled()
     page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
     assert minimum.evaluate("el => el.getBoundingClientRect().bottom <= document.querySelector('#navigation').getBoundingClientRect().top")
     assert writes == []
 
 
-def test_ui4a_pharmacy_enter_and_narrow_send_no_writes(ui6_page, clients, visit):
+@pytest.mark.usefixtures('ui4a_csp')
+def test_ui4a_pharmacy_enter_does_not_dispense(ui6_page, clients, visit):
     allergy = 'Thuốc giả lập A <A>\n' + 'Nội dung dị ứng giả lập đầy đủ. ' * 10 + 'Kết thúc.'
     patient = clients['doctor'].get(f'/api/visits/{visit}').json()['patient_id']
     assert clients['reception'].put(f'/api/patients/{patient}/allergies', json={'allergies': allergy}).status_code == 200
@@ -1737,18 +1757,17 @@ def test_ui4a_pharmacy_enter_and_narrow_send_no_writes(ui6_page, clients, visit)
     expect(page.locator('#navigation')).to_be_hidden()
     dispense = page.locator('[data-action=dispense]')
     cancel = page.locator('[data-action=cancel-rx]')
-    expect(dispense).to_be_disabled()
-    expect(cancel).to_be_disabled()
-    dispense.dispatch_event('click')
-    cancel.dispatch_event('click')
+    expect(dispense).to_be_enabled()
+    expect(cancel).to_be_enabled()
+    dispense.press('Enter')
+    expect(page.locator('#ui6-dialog')).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
 
     show_queue_list(page)
     page.locator('[data-r5-jump=r5-receipt]').click()
     for kind in ('stock-receipt', 'stock-issue', 'medicine'):
         form = page.locator(f'[data-form="{kind}"]')
-        expect(form.locator('button')).to_be_disabled()
-        form.evaluate("f => f.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))")
+        expect(form.locator('button')).to_be_enabled()
 
     page.set_viewport_size({'width': 1366, 'height': 768})
     expect(dispense).to_be_enabled()
@@ -1762,8 +1781,8 @@ def test_ui4a_pharmacy_enter_and_narrow_send_no_writes(ui6_page, clients, visit)
     dialog.locator('[data-ui6-accept]').press('Enter')
     expect(dialog).to_be_visible()
     page.set_viewport_size({'width': 390, 'height': 844})
-    dialog.locator('[data-ui6-accept]').click()
-    expect(dialog.get_by_role('alert')).to_contain_text('Mở trên máy tính')
+    dialog.locator('[data-ui6-accept]').press('Enter')
+    expect(dialog).to_be_visible()
     assert writes == []
     with db() as connection:
         assert connection.execute('SELECT COUNT(*) FROM dispensations WHERE prescription_id=?', (rx,)).fetchone()[0] == 0
@@ -1772,6 +1791,7 @@ def test_ui4a_pharmacy_enter_and_narrow_send_no_writes(ui6_page, clients, visit)
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
 
 
+@pytest.mark.usefixtures('ui4a_csp')
 def test_ui4a_reception_selected_allergy_survives_search(ui6_page, clients, visit):
     patient = clients['doctor'].get(f'/api/visits/{visit}').json()['patient_id']
     allergy = 'Thuốc giả lập <UI-4a>\nChữ cuối dị ứng.'
@@ -1789,6 +1809,7 @@ def test_ui4a_reception_selected_allergy_survives_search(ui6_page, clients, visi
     assert chip.locator('span').text_content() == 'DỊ ỨNG: ' + allergy
 
 
+@pytest.mark.usefixtures('ui4a_csp')
 def test_ui4a_locked_list_renders_summary_and_no_page_overflow(ui6_page, visit):
     from tests.m6_cases import seed_locked_list
 

@@ -51,9 +51,9 @@ const M5={
   const list=`<section class="card r4-m5-list" data-queue-list><div class="r4-tabs">${filters}</div>
    <p>${result.total} chỉ định</p>${r4Queue(rows,'lab-report',this.selected)}
    <div class="toolbar-actions"><button data-m5="prev" ${this.offset?'':'disabled'}>Trang trước</button><button data-m5="next" ${this.offset+30<result.total?'':'disabled'}>Trang sau</button></div></section>`;
-  const detail=this.selected?`<div class="r4-m5-editor" data-clinical-view data-queue-detail="${this.selected}">${queueBack}<p class="r3-narrow-note">Màn hẹp chỉ để xem. Mở trên máy tính để nhập kết quả xét nghiệm.</p>${await this.editor(this.selected)}</div>`:'';
+  const detail=this.selected?`<div class="r4-m5-editor" data-queue-detail="${this.selected}">${queueBack}${await this.editor(this.selected)}</div>`:'';
   return `<div class="r4-m5-top" data-queue-list><section class="r2-hero r4-blue"><h1>Phiếu xét nghiệm</h1>
-   <p>Nhập kết quả theo từng chỉ số; bác sĩ duyệt trước khi trả.</p><p class="stock-narrow-note">Màn hẹp chỉ để xem. Mở trên máy tính để lập phiếu xét nghiệm.</p></section>${summary}</div><div class="r4-layout">${list}${detail}</div>`;
+   <p>Nhập kết quả theo từng chỉ số; bác sĩ duyệt trước khi trả.</p></section>${summary}</div><div class="r4-layout">${list}${detail}</div>`;
  },
  async open(button){
   this.review=false;
@@ -142,9 +142,7 @@ document.addEventListener('click',async event=>{const b=event.target.closest('[d
   if(!await openSharedDialog({
    title:'Lập phiếu điều chỉnh #'+id+'?',message:'Ghi lý do điều chỉnh kết quả xét nghiệm.',
    confirmLabel:'Lập phiếu điều chỉnh',reasonLength:8,trigger:b,
-   run:async reason=>{
-    if(narrowClinical.matches)throw Error('Mở trên máy tính để lập phiếu điều chỉnh.');
-    M5.selected=(await M6.request('/lab/reports/'+id+'/adjust',{method:'POST',body:{version,reason}})).id;}
+   run:async reason=>{M5.selected=(await M6.request('/lab/reports/'+id+'/adjust',{method:'POST',body:{version,reason}})).id;}
   }))return;
   await render();
   notify('Đã lập phiếu điều chỉnh',false,6000);

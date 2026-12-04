@@ -67,19 +67,6 @@ def test_m5_numeric_entry_review_snapshot_and_group_print(https_server,clients,r
         page.screenshot(path=str(target/f'r4-hang-cho-{width}.png'),full_page=True)
         page.locator(f'[data-m5=open][data-id="{rid}"]').click();settle(page)
         form=page.locator('[data-m5-form=result]');expect(form.locator('[name=value]')).to_have_attribute('inputmode','decimal')
-        if width == 390:
-            # KH_XetNghiem.html:47 and U_PhieuXN.html:95 show the editor in the desktop layout.
-            # UI-4a limits the narrow version to viewing. Exercise the original entry below at desktop width.
-            expect(form.locator('[name=value]')).to_have_attribute('readonly', '')
-            expect(form.locator('button.btn')).to_be_disabled()
-            expect(form.locator('[data-m5=submit]')).to_be_disabled()
-            writes = []
-            page.on('request', lambda req: writes.append(req.url)
-                    if '/api/lab/' in req.url and req.method != 'GET' else None)
-            form.evaluate("f => f.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))")
-            settle(page)
-            assert writes == []
-            page.set_viewport_size({'width': 1366, 'height': 900})
         form.locator('[name=sample_at]').fill('02/01/2026 08:00');form.locator('[name=result_at]').fill('02/01/2026 09:00');form.locator('[name=value]').fill('21,55');expect(form.locator('.m5-rounding')).to_contain_text('Sẽ làm tròn thành 21,6');form.locator('[name=value]').fill('21,5');form.locator('[name=note]').fill('Ghi chú giao diện giả lập');form.locator('[name=comment]').fill('Nhận xét giao diện giả lập')
         page.screenshot(path=str(target/f'r4-nhap-ket-qua-{width}.png'),full_page=True)
         with page.expect_response(lambda x:x.url.endswith('/lab/reports/'+str(rid)) and x.request.method=='PUT') as response:form.locator('button.btn').click()
@@ -90,8 +77,6 @@ def test_m5_numeric_entry_review_snapshot_and_group_print(https_server,clients,r
         with page.expect_response(lambda x:x.url.endswith('/submit')) as response:page.locator('[data-m5=submit]').click()
         assert response.value.status==200;settle(page);no_horizontal_scroll(page)
         assert d.get(f'/api/lab/reports/{rid}').json()['items']==[]
-        if width == 390:
-            page.set_viewport_size({'width': 390, 'height': 900})
         logout();login('doctor');pick(page,'visit',vid)
         expect(page.locator('#doctor-results')).to_contain_text('Đang làm')
         expect(page.locator('#doctor-results')).not_to_contain_text('21,5')
