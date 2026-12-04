@@ -3,7 +3,7 @@
 {
  const prefix='/ksk/mau-03';
  const progressLabels={total:'Số người',records:'Có hồ sơ',physical:'Có I',clinical:'Có II',ancillary:'Có III',conclusion:'Có IV',signed:'Đã ký kết luận'};
- const state={user:null,group:null,groupData:null,record:null,patient:null,allergy:null,prefill:false,entryError:'',back:null};
+ const state={user:null,group:null,groupData:null,record:null,patient:null,visitAllergy:null,prefill:false,entryError:'',back:null};
  Object.assign(LABEL,{
   ksk_m03:'Hồ sơ Mẫu 03',ksk_m03_settings:'Ký hiệu GKSK',ksk_m03_created:'Tạo hồ sơ Mẫu 03',
   ksk_m03_saved:'Sửa hồ sơ Mẫu 03',ksk_m03_signed:'Ký Mẫu 03',ksk_m03_unlocked:'Mở khóa Mẫu 03',
@@ -186,15 +186,30 @@
 
  function paintAllergy(root){
   const target=root.querySelector('[data-mau03-allergy]');
-  const allergy=state.allergy;
-  if(!allergy?.allergy_state){
-   target.textContent='Chưa có thông tin dị ứng cho hồ sơ này.';
+  const {record,visitAllergy}=state;
+  if(record.allergy_state){
+   showAllergy(target,record);
    return;
   }
-  replaceMarkup(target,doctorAllergy(allergy.allergy_state,''));
-  if(allergy.allergy_state==='co'&&allergy.allergy_text){
-   target.querySelector('.queue-chip > span').append(' '+allergy.allergy_text);
-   target.querySelector('.queue-allergy-detail').title=allergy.allergy_text;
+  const warning=document.createElement('p');
+  warning.className='ui6-error';
+  warning.setAttribute('role','alert');
+  warning.textContent='Chưa xác định được tình trạng dị ứng — kiểm tra hồ sơ';
+  target.append(warning);
+  if(visitAllergy?.memberId===record.member_id&&(record.visit_id==null||record.visit_id===visitAllergy.visitId)){
+   const source=document.createElement('div');
+   const label=document.createElement('p');
+   label.textContent='Thông tin từ lượt khám #'+visitAllergy.visitId+' vừa mở';
+   target.append(label,source);
+   showAllergy(source,visitAllergy);
+  }
+ }
+
+ function showAllergy(target,{allergy_state,allergy_text}){
+  replaceMarkup(target,doctorAllergy(allergy_state,''));
+  if(allergy_state==='co'&&allergy_text){
+   target.querySelector('.queue-chip > span').append(' '+allergy_text);
+   target.querySelector('.queue-allergy-detail').title=allergy_text;
   }
  }
 
@@ -296,40 +311,82 @@
   return true;
  }
 
- async function recordAllergy(record){
-  if(record.allergy_state)return record;
-  if(record.patient_code===state.patient?.code&&state.patient.allergy_state)return state.patient;
-  if(role()!=='doctor')return null;
-  for(const suffix of ['', '?history=true']){
-   const visits=await api('/visits'+suffix);
-   const match=visits.find(visit=>visit.patient_code===record.patient_code&&visit.allergy_state);
-   if(!match)continue;
-   if(match.allergy_state!=='co'||match.allergy_text)return match;
-   const visit=await api('/visits/'+match.id);
-   if(visit.patient_code===record.patient_code)return {...match,allergy_text:visit.patient_allergies};
-  }
-  return null;
+ function memberScanCode(id){
+  return `KSK-${id}`.padEnd(81,':');
  }
 
- async function submit(root,form){
+ async function groupMembers(group){
+  const progress=await api(`/ksk/k3a/groups/${group}/progress?stage=total`);
+  return progress.members;
+ }
+
+ function chooseMember(root,members){
+  const dialog=document.createElement('dialog');
+  const title='Có '+members.length+' người cùng mã trong đoàn — chọn đúng người';
+  dialog.setAttribute('aria-label',title);
+  replaceMarkup(dialog,`<h2>${title}</h2><form method="dialog" class="mau03-fields" data-no-draft>
+   <label>Người khám<select name="member" required autofocus>${choices('',[
+    ['','— Chọn người khám —'],...members.map(member=>[member.id,
+     [member.full_name,member.employee_code,'#'+member.id].filter(Boolean).join(' · ')])
+   ])}</select></label>
+   <div class="multi-actions"><button type="submit" class="btn">Mở hồ sơ</button>
+   <button type="submit" class="ghost" value="cancel" formnovalidate>Hủy</button></div></form>`);
+  const select=dialog.querySelector('select');
+  root.append(dialog);
+  return new Promise(resolve=>{
+   dialog.addEventListener('close',()=>{
+    dialog.remove();
+    resolve(dialog.returnValue==='cancel'?null:members.find(member=>String(member.id)===select.value));
+   },{once:true});
+   dialog.addEventListener('cancel',()=>{dialog.returnValue='cancel';});
+   dialog.showModal();
+  });
+ }
+
+ async function openRecord(root,form,code,entry){
+  const group=state.group, url=path()+'/open';
+  let members=entry?.members;
+  let memberId=entry?.memberId;
+  let scanCode=entry?.code||code;
+  const explicit=/^KSK-([1-9][0-9]{0,18}):+$/.exec(code.toUpperCase());
+  if(!entry&&explicit&&code.length===81){
+   memberId=Number(explicit[1]);
+  }else if(!entry){
+   const key=code.toUpperCase();
+   members=(await groupMembers(group)).filter(member=>
+    member.patient_code?.toUpperCase()===key||member.employee_code?.toUpperCase()===key);
+  }
+  if(!root.isConnected||group!==state.group)return null;
+  if(members?.length>1){
+   const member=await chooseMember(root,members);
+   if(!member)return null;
+   memberId=member.id;
+   scanCode=memberScanCode(memberId);
+  }else if(members?.length===1){
+   memberId=members[0].id;
+   scanCode=memberScanCode(memberId);
+  }
+  if(!root.isConnected||group!==state.group)return null;
+  const record=await api(url,{method:'POST',body:{code:scanCode}});
+  if(memberId==null)throw new Error('Không tìm thấy mã người khám trong danh sách đoàn.');
+  if(record.member_id!==memberId)throw new Error('Hồ sơ trả về không khớp thành viên đã chọn.');
+  if(!root.isConnected||group!==state.group)return null;
+  state.visitAllergy=entry?.visitAllergy?{...entry.visitAllergy,memberId}:null;
+  state.record=record;
+  state.prefill=false;
+  state.entryError='';
+  root.querySelector('[data-mau03-entry-error]')?.remove();
+  if(form.elements.code.value.trim()===code)form.elements.code.value='';
+  paint(root,state.record.editable.admin?'#mau03-admin-name':'.mau03-identity button');
+  root.querySelector('.mau03-identity').scrollIntoView({block:'start'});
+  refreshProgress(root);
+  return true;
+ }
+
+ async function submit(root,form,entry){
   const values=new FormData(form), kind=form.dataset.mau03Form;
   if(kind==='scan'){
-   const prefilled=form.dataset.prefillCode;
-   const expected=prefilled?state.patient?.code:null;
-   const record=await api(path()+'/open',{method:'POST',body:{code:prefilled||values.get('code')}});
-   if(expected&&record.patient_code!==expected)throw new Error('Hồ sơ trả về không khớp mã người khám.');
-   const allergy=await recordAllergy(record).catch(error=>{notify(error.message,true);return null;});
-   if(!root.isConnected)return;
-   state.record=record;
-   state.allergy=allergy;
-   state.prefill=false;
-   state.entryError='';
-   root.querySelector('[data-mau03-entry-error]')?.remove();
-   delete form.dataset.prefillCode;
-   if(form.elements.code.value===values.get('code'))form.elements.code.value='';
-   paint(root,state.record.editable.admin?'#mau03-admin-name':'.mau03-identity button');
-   root.querySelector('.mau03-identity').scrollIntoView({block:'start'});
-   refreshProgress(root);
+   return openRecord(root,form,values.get('code').trim(),entry);
   }else if(kind==='assignment'){
    return saveAssignment(form);
   }else if(kind==='section'){
@@ -386,7 +443,7 @@
   }
  }
 
- function bind(root){
+ function bind(root,prefill){
   let busy=false;
   async function run(work){
    if(busy)return;
@@ -403,12 +460,13 @@
    }
    state.group=next;
    state.record=null;
-   state.allergy=null;
+   state.visitAllergy=null;
+   state.prefill=false;
    state.entryError='';
    render();
   });
   root.addEventListener('input',e=>{
-   if(e.target.name==='code'&&e.target.form?.dataset.mau03Form==='scan')delete e.target.form.dataset.prefillCode;
+   if(e.target.name==='code'&&e.target.form?.dataset.mau03Form==='scan')prefill=null;
    const form=e.target.closest('[data-mau03-form="section"]');
    if(!form)return;
    if(form.dataset.key==='physical'){
@@ -430,7 +488,8 @@
       if(!await canLeave(root))return;
       form.elements.code.readOnly=true;
      }
-     const saved=await runSaving(form,trigger,()=>submit(root,form),()=>form.requestSubmit(trigger));
+     const saved=await runSaving(form,trigger,()=>submit(root,form,scan?prefill:null),()=>form.requestSubmit(trigger));
+     if(saved&&scan)prefill=null;
      if(saved&&form.dataset.mau03Form==='assignment')await render();
     }finally{
      if(scan)form.elements.code.readOnly=false;
@@ -446,19 +505,23 @@
   if(assignmentForm)registerDraftSave(assignmentForm,()=>saveAssignment(assignmentForm));
  }
 
- async function prefilledMember(group,code,{admittedOnly=false}={}){
-  const progress=await api(`/ksk/k3a/groups/${group}/progress?stage=total`);
-  const member=progress.members.find(person=>person.patient_code===code&&(!admittedOnly||person.admitted));
-  if(!member)return null;
-  // Use the existing QR code format when a different member's employee code overlaps.
-  const collision=progress.members.some(person=>person.id!==member.id&&person.employee_code?.toUpperCase()===code.toUpperCase());
-  return {group,code:collision?`KSK-${member.id}`.padEnd(81,':'):code};
+ async function prefilledMember(group,patient,{admittedOnly=false}={}){
+  const roster=await groupMembers(group);
+  const code=patient.code.toUpperCase();
+  const matches=roster.filter(person=>person.patient_code?.toUpperCase()===code);
+  if(!matches.length||(admittedOnly&&!matches.some(person=>person.admitted)))return null;
+  if(matches.length>1)return {group,members:matches};
+  const [member]=matches;
+  // The API also matches employee codes, so qualify the patient code if they overlap.
+  const collision=roster.some(person=>person.id!==member.id&&person.employee_code?.toUpperCase()===code);
+  return {group,memberId:member.id,code:collision?memberScanCode(member.id):patient.code,
+   visitAllergy:patient.visitId&&patient.allergy_state?patient:null};
  }
 
- async function locateGroup(groups,code){
+ async function locateGroup(groups,patient){
   let match=null;
   for(const group of groups){
-   const candidate=await prefilledMember(group.id,code,{admittedOnly:true});
+   const candidate=await prefilledMember(group.id,patient,{admittedOnly:true});
    if(!candidate)continue;
    if(match)return {error:'Mã người khám có trong nhiều đoàn. Hãy chọn đúng đoàn khám.'};
    match=candidate;
@@ -475,15 +538,16 @@
    state.group=null;
    state.record=null;
   }
-  let prefillCode=null;
+  let entry=null;
   if(state.prefill&&!state.entryError){
    const patient=state.patient;
    const group=state.group;
-   const result=group?await prefilledMember(group,patient.code):await locateGroup(groups,patient.code);
+   const result=patient.memberId?{group,memberId:patient.memberId,code:memberScanCode(patient.memberId)}:
+    group?await prefilledMember(group,patient):await locateGroup(groups,patient);
    if(account!==auth||active!=='ksk-mau03'||state.patient!==patient)return '';
    state.group=result?.group??group;
    state.entryError=result?.error??(result?'':'Không tìm thấy mã người khám trong đoàn đã chọn.');
-   prefillCode=result?.code;
+   if(!state.entryError)entry=result;
   }
   state.groupData=state.group?await api(path()):null;
   if(state.record)state.record=await api(recordPath());
@@ -492,12 +556,10 @@
    '<div data-mau03-record></div><dialog aria-label="Xác nhận thao tác Mẫu 03"></dialog>':''}</div>`,after(){
    const root=$('mau03-entry');
    if(state.groupData)paint(root);
-   bind(root);
-   if(prefillCode&&state.groupData){
+   bind(root,entry);
+   if(entry&&state.groupData){
     state.prefill=false;
     const scan=root.querySelector('[data-mau03-form="scan"]');
-    scan.dataset.prefillCode=prefillCode;
-    scan.elements.code.readOnly=true;
     scan.requestSubmit();
    }
   }};
@@ -519,22 +581,24 @@
  };
 
  document.addEventListener('click',async e=>{
-  const go=e.target.closest('[data-mau03-group]');
+  const go=e.target.closest('[data-mau03-group],[data-mau03-member]');
   const back=e.target.closest('[data-mau03="back"]');
   if(!go&&!back)return;
   const root=$('mau03-entry');
   if(!await canLeave(root||$('workspace'))||!e.target.isConnected)return;
   if(state.user!==auth){
-   Object.assign(state,{user:auth,group:null,groupData:null,record:null,patient:null,allergy:null,prefill:false,entryError:'',back:null});
+   Object.assign(state,{user:auth,group:null,groupData:null,record:null,patient:null,visitAllergy:null,prefill:false,entryError:'',back:null});
   }
   if(go){
-   state.group=go.dataset.mau03Group?Number(go.dataset.mau03Group):null;
+   state.group=Number(go.dataset.groupId||go.dataset.mau03Group)||null;
    state.record=null;
-   state.allergy=null;
+   state.visitAllergy=null;
+   state.prefill=false;
    state.entryError='';
    if(active!=='ksk-mau03')state.back=active;
    state.patient=go.dataset.patientCode?{
-    code:go.dataset.patientCode,allergy_state:go.dataset.allergyState,allergy_text:go.dataset.allergyText
+    code:go.dataset.patientCode,memberId:Number(go.dataset.mau03Member)||null,visitId:Number(go.dataset.visitId)||null,
+    allergy_state:go.dataset.allergyState,allergy_text:go.dataset.allergyText
    }:null;
    state.prefill=Boolean(state.patient);
   }

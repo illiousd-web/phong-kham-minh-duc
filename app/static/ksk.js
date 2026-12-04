@@ -229,7 +229,9 @@ function bindKskSearch(root,onSearch){
     stockCell(x.patient_code),stockCell(showDay(x.date_of_birth),'c'),stockCell(x.sex,'c'),stockCell(x.document_number),stockCell(x.phone),
     stockCell(x.employee_code),stockCell(x.department),stockCell(x.package_name),
     `<td class="c">${status}${admission}</td>`,stockCell(differences(x.differences)),
-    `<td>${editable&&!x.visit_id&&!x.absent?button('Bỏ người','remove-member',x.id):''}</td>`
+    `<td><button type="button" class="ghost" data-mau03-member="${x.id}" data-group-id="${group.id}"
+      data-patient-code="${esc(x.patient_code)}">Mở Mẫu 03</button>
+      ${editable&&!x.visit_id&&!x.absent?button('Bỏ người','remove-member',x.id):''}</td>`
    ];
    return `<tr data-ksk-find="${kskSearchFields(x)}">${cells.join('')}</tr>`;
   }),'Chưa có người khám. Thêm từng người hoặc tải tệp lên nếu hợp đồng còn cho phép.');
@@ -273,10 +275,36 @@ function bindKskSearch(root,onSearch){
   heading.textContent='Kết quả xem trước';
   const summary=document.createElement('p');
   summary.textContent=Object.entries(response.counts).map(([label,n])=>`${n} ${label}`).join(' · ');
-  const shell=document.createElement('template');
-  shell.innerHTML=stockTable('ksk-preview',columns,[]);
-  const body=shell.content.querySelector('tbody');
-  body.replaceChildren();
+  const frame=document.createElement('div');
+  frame.className='s2b-table-wrap';
+  frame.tabIndex=0;
+  frame.setAttribute('aria-label','Bảng cuộn ngang và dọc');
+  const table=document.createElement('table');
+  table.className='s2b-table table';
+  table.dataset.stockTable='ksk-preview';
+  const widths=document.createElement('colgroup');
+  table.append(widths);
+  const header=table.createTHead().insertRow();
+  for(const [label,width,align=''] of columns){
+   const col=document.createElement('col');
+   col.dataset.stockWidth=width;
+   widths.append(col);
+   const th=document.createElement('th');
+   th.scope='col';
+   th.className=align;
+   th.title=label;
+   th.textContent=label;
+   const grip=document.createElement('span');
+   grip.className='s2b-grip';
+   grip.tabIndex=0;
+   grip.setAttribute('role','separator');
+   grip.setAttribute('aria-orientation','vertical');
+   grip.setAttribute('aria-label','Đổi độ rộng cột '+label);
+   th.append(grip);
+   header.append(th);
+  }
+  const body=table.createTBody();
+  frame.append(table);
   for(const x of response.rows){
    const details=[...x.reasons];
    if(Object.keys(x.differences).length){
@@ -291,7 +319,10 @@ function bindKskSearch(root,onSearch){
     cell.title=cell.textContent;
    });
   }
-  target.replaceChildren(heading,summary,shell.content);
+  const hint=document.createElement('p');
+  hint.className='hint';
+  hint.textContent='Tên dài có dấu …; rê chuột để xem đủ. Kéo vạch tiêu đề để nới cột; bảng hẹp thì vuốt ngang.';
+  target.replaceChildren(heading,summary,frame,hint);
   if(response.can_confirm){
    const confirm=document.createElement('button');
    confirm.type='button';

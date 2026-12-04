@@ -630,7 +630,8 @@ async function returnToQueue(search=false) {
  (target||$('workspace').querySelector('[data-action="pick"]'))?.focus();
 }
 
-function queueLoadError(error, subject='hàng chờ') {
+const KSK_PAGES=new Set(['ksk','ksk-k3a','ksk-mau03']);
+function queueLoadError(error, subject=KSK_PAGES.has(active)?'dữ liệu khám sức khỏe đoàn':'hàng chờ') {
  const message=error.network?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':
   error.status===403?'Tài khoản của bạn không có quyền làm việc này.':
   error.status===409?'Lượt này vừa được cập nhật ở máy khác.':
@@ -700,8 +701,7 @@ async function render(){
  const page=active,epoch=++renderEpoch,workspace=$('workspace');
  const isQueue=QUEUE_PAGES.has(page);
  const management=managementPages.has(page)||page==='s2e-reports';
- const ksk=page==='ksk'||page==='ksk-k3a'||page==='ksk-mau03';
- const listState=isQueue||management||page==='stock'||page==='m6-list'||ksk;
+ const listState=isQueue||management||page==='stock'||page==='m6-list'||KSK_PAGES.has(page);
  workspace.setAttribute('aria-busy','true');
  workspace.dataset.page=page;
  workspace.innerHTML=listState?
@@ -722,7 +722,7 @@ async function render(){
   if(epoch!==renderEpoch||!auth)return;
   const uncertain=page==='cashier'&&cashierUncertain.has(sel.cashVisit)?
    '<p class="ui6-error" role="alert">Chưa rõ đã thu chưa — kiểm tra lại.</p>':'';
-  workspace.innerHTML=uncertain+(listState?queueLoadError(e,page==='stock'?'danh sách kho':page==='m6-list'?'danh sách đơn thuốc':ksk?'dữ liệu khám sức khỏe đoàn':management?'dữ liệu màn hình':undefined):renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message));
+  workspace.innerHTML=uncertain+(listState?queueLoadError(e,page==='stock'?'danh sách kho':page==='m6-list'?'danh sách đơn thuốc':management?'dữ liệu màn hình':undefined):renderState('error',e.network===true||navigator.onLine===false?'Mất kết nối tới máy chủ phòng khám. Kiểm tra mạng LAN rồi bấm Tải lại.':'Không thể tải trang: '+e.message));
   presentQueue(page);
  }finally{
   clearTimeout(timer);
@@ -870,13 +870,11 @@ async function doctorScreen(){
  const done=!OPEN(v);
  // The admission revision identifies KSK visits in the existing visit read model.
  if(history.some(r=>r.kind==='create'&&r.reason==='Tiếp nhận khám sức khỏe đoàn')){
-  const allergyText=v.patient_allergies||'';
-  const normalized=allergyText.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-  const allergyState=queueVisit?.allergy_state||(normalized==='khong di ung'?'khong':normalized?'co':'chua_khai_thac');
   return doctorRecord({v,queueVisit,head,review,steps:doctorProgress(v,queueVisit),parts:[
    ['exam','Khám',`<p>Lượt khám sức khỏe đoàn dùng hồ sơ Mẫu 03, phần I–IV.</p>
-    <button type="button" class="ghost" data-mau03-group data-patient-code="${esc(v.patient_code)}"
-     data-allergy-state="${esc(allergyState)}" data-allergy-text="${esc(allergyText)}">Mở hồ sơ Mẫu 03</button>`]],
+    <button type="button" class="ghost" data-mau03-group data-patient-code="${esc(v.patient_code)}" data-visit-id="${vid}"
+     data-allergy-state="${esc(v.allergy_state??queueVisit?.allergy_state)}"
+     data-allergy-text="${esc(v.allergy_text??queueVisit?.allergy_text??v.patient_allergies)}">Mở hồ sơ Mẫu 03</button>`]],
    after:()=>{}});
  }
  const [ords,rxs,cls,meds,care,nurses,assigned,addenda,payment]=await Promise.all([

@@ -335,3 +335,141 @@ def test_ui5_390px_scrolls_inside_roster_and_filters_300_people(login_ui5, clien
     evidence = Path('test_evidence/ui5')
     evidence.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=evidence / 'doan-390-tim-nguoi.png', full_page=True)
+
+
+def test_ui5_duplicate_patient_code_uses_selected_member_id(login_ui5, clients, operator):
+    fixture, path, _ = setup_mau03({**clients, 'ksk': operator[0]}, db, IDS['doctor2'], IDS['doctor2'])
+    roster = ok(operator[0].get(fixture['group']))
+    progress_path = f'/api/ksk/k3a/groups/{fixture["group_id"]}/progress'
+    progress = ok(operator[0].get(progress_path, params={'stage': 'total'}))
+    first, second = sorted(roster['members'], key=lambda member: member['id'])
+    shared_code = first['patient_code']
+
+    def same_code(payload):
+        return {**payload, 'members': [{**member, 'patient_code': shared_code} for member in payload['members']]}
+
+    # Current DB enforces unique patient codes. Simulate the ambiguous roster responses
+    # while requiring the real /open handler to resolve the second member's qualified code.
+    page = login_ui5('manager')
+    page.route('**' + fixture['group'], lambda route: route.fulfill(json=same_code(roster)))
+    page.route('**' + progress_path + '?stage=total', lambda route: route.fulfill(json=same_code(progress)))
+    open_group(page, fixture)
+    rows = page.locator('[data-stock-table=ksk-members] tbody tr')
+    expect(rows.nth(0)).to_contain_text(shared_code)
+    expect(rows.nth(1)).to_contain_text(shared_code)
+    with page.expect_response(lambda response: response.url.endswith(path + '/open')) as from_row:
+        rows.nth(1).get_by_role('button', name='Mở Mẫu 03').click()
+    assert from_row.value.ok
+    assert from_row.value.request.post_data_json == {'code': f'KSK-{second["id"]}'.ljust(81, ':')}
+    assert from_row.value.json()['member_id'] == second['id']
+    identity = page.locator('.mau03-identity h1')
+    expect(identity).to_have_text(second['full_name'])
+
+    page.get_by_role('button', name='Về khám sức khỏe đoàn').click()
+    page.get_by_role('button', name='Hồ sơ Mẫu 03', exact=True).click()
+    opens = []
+    page.on('request', lambda request: opens.append(request) if request.url.endswith(path + '/open') else None)
+    scan = page.get_by_label('Mã người khám', exact=True)
+    scan.fill(shared_code)
+    scan.press('Enter')
+    picker = page.get_by_role('dialog', name='Có 2 người cùng mã trong đoàn — chọn đúng người')
+    expect(picker).to_be_visible()
+    expect(picker.get_by_label('Người khám')).to_have_value('')
+    expect(identity).to_have_count(0)
+    assert opens == []
+    picker.get_by_label('Người khám').select_option(str(second['id']))
+    with page.expect_response(lambda response: response.url.endswith(path + '/open')) as selected:
+        picker.get_by_role('button', name='Mở hồ sơ').click()
+    assert selected.value.ok and selected.value.json()['member_id'] == second['id']
+    expect(identity).to_have_text(second['full_name'])
+
+    page.get_by_role('button', name='Về khám sức khỏe đoàn').click()
+    page.route('**' + path + '/open', lambda route: route.fulfill(json={
+        **selected.value.json(), 'member_id': first['id'], 'patient_code': shared_code,
+    }))
+    rows.nth(1).get_by_role('button', name='Mở Mẫu 03').click()
+    expect(page.locator('form[data-mau03-form=scan] + [role=alert]')).to_contain_text(
+        'Hồ sơ trả về không khớp thành viên đã chọn')
+    expect(identity).to_have_count(0)
+
+    # A prefilled code from the doctor's queue must also stop at the picker.
+    doctor_page = login_ui5('doctor2')
+    doctor_page.route('**' + progress_path + '?stage=total', lambda route: route.fulfill(json=same_code(progress)))
+    doctor_opens = []
+    doctor_page.on('request', lambda request: doctor_opens.append(request) if request.url.endswith(path + '/open') else None)
+    pick(doctor_page, 'visit', first['visit_id'])
+    doctor_page.get_by_role('button', name='Mở hồ sơ Mẫu 03', exact=True).click()
+    doctor_picker = doctor_page.get_by_role('dialog', name='Có 2 người cùng mã trong đoàn — chọn đúng người')
+    expect(doctor_picker).to_be_visible()
+    assert doctor_opens == []
+    doctor_picker.get_by_role('button', name='Hủy').click()
+    expect(doctor_picker).to_have_count(0)
+    expect(doctor_page.locator('.mau03-identity')).to_have_count(0)
+
+
+def test_ui5_mau03_missing_allergy_does_not_use_other_visit(login_ui5, clients, operator):
+    fixture, path, _ = setup_mau03({**clients, 'ksk': operator[0]}, db, IDS['doctor2'], IDS['doctor2'])
+    target = ok(operator[0].get(fixture['group']))['members'][0]
+    old_allergy = 'Thuốc từ lượt cũ giả lập'
+    with db(True) as connection:
+        connection.execute('UPDATE patients SET allergies=? WHERE id=?', (old_allergy, target['patient_id']))
+        connection.execute(
+            """INSERT INTO visits(patient_id,doctor_id,created_by,created_at,status) VALUES (?,?,?,?,?)""",
+            (target['patient_id'], IDS['doctor2'], IDS['reception'], '2020-01-01T08:00:00+00:00', 'completed'),
+        )
+        old_visit_id = connection.execute('SELECT last_insert_rowid()').fetchone()[0]
+    visits = ok(clients['doctor2'].get('/api/visits?history=true'))
+    old = next(visit for visit in visits if visit['id'] == old_visit_id)
+    assert (old['patient_code'], old['allergy_state']) == (target['patient_code'], 'co')
+
+    doctor = clients['doctor2']
+    queue = ok(doctor.get('/api/doctor/queue'))
+    open_visits = ok(doctor.get('/api/visits'))
+    for visit in [*queue['visits'], *open_visits]:
+        if visit['id'] == target['visit_id']:
+            visit.pop('allergy_state', None)
+            visit.pop('allergy_text', None)
+
+    page = login_ui5('doctor2')
+    page.route('**/api/doctor/queue?*', lambda route: route.fulfill(json=queue))
+    page.route('**/api/visits', lambda route: route.fulfill(json=open_visits))
+    pick(page, 'visit', target['visit_id'])
+    with page.expect_response(lambda response: response.url.endswith(path + '/open')) as opened:
+        page.get_by_role('button', name='Mở hồ sơ Mẫu 03', exact=True).click()
+    assert opened.value.ok and 'allergy_state' not in opened.value.json()
+    allergy = page.locator('.mau03-identity [data-mau03-allergy]')
+    warning = allergy.locator('.ui6-error[role=alert]')
+    expect(warning).to_be_visible()
+    expect(warning).to_have_text('Chưa xác định được tình trạng dị ứng — kiểm tra hồ sơ')
+    expect(allergy).not_to_contain_text(old_allergy)
+    expect(allergy).not_to_contain_text('Không dị ứng')
+    expect(allergy).not_to_contain_text('DỊ ỨNG:')
+
+
+def test_ui5_preview_table_renders_columns_and_values_as_text(login_ui5, clients, operator):
+    fixture = setup_group(operator[0], clients['manager'], IDS['doctor'])
+    markup = '<b>Người khám giả lập</b>'
+    values = (markup, *person(1)[1:])
+    page = login_ui5('manager')
+    open_group(page, fixture)
+    page.get_by_label('Chọn tệp Excel').set_input_files({
+        'name': 'danh-sach-gia-lap.xlsx',
+        'mimeType': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'buffer': workbook([values]),
+    })
+    with page.expect_response(lambda response: response.url.endswith('/import/preview')) as preview:
+        page.get_by_role('button', name='Xem trước', exact=True).click()
+    assert preview.value.ok
+    table = page.locator('[data-stock-table=ksk-preview]')
+    expect(table.get_by_role('columnheader')).to_have_text([
+        'Dòng', 'Trạng thái', 'Họ tên', 'CCCD/định danh', 'Gói', 'Lý do và đối chiếu',
+    ])
+    expect(table.locator('colgroup col')).to_have_count(6)
+    expect(table.get_by_role('separator')).to_have_count(6)
+    row = preview.value.json()['rows'][0]
+    expect(table.locator('tbody td')).to_have_text([
+        str(row['row']), 'THÊM', markup, row['data']['document_number'], row['data']['package_name'], 'Tạo hồ sơ bệnh nhân',
+    ])
+    name = table.locator('tbody td').nth(2)
+    expect(name).to_have_attribute('title', markup)
+    expect(name.locator('*')).to_have_count(0)
