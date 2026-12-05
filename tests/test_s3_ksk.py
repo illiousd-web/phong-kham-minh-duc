@@ -5,11 +5,11 @@ from .ksk_mau03_cases import PREFIX, record_url, setup_mau03
 from .test_ksk_mau03 import mau03_clients as mau03_clients, sqlite_mau03 as sqlite_mau03
 
 
-def test_s3_mau03_uses_only_the_group_visit_allergy(mau03_clients, sqlite_mau03):
+def test_s3_mau03_matches_doctor_allergy_for_the_selected_patient(mau03_clients, sqlite_mau03):
     clients, ids, _ = mau03_clients
     doctor, operator = clients['doctor'], clients['ksk']
     fixture, group, _ = setup_mau03(clients, sqlite_mau03, ids['doctor'], ids['doctor2'])
-    target = ok(operator.get(fixture['group']))['members'][0]
+    target, other = ok(operator.get(fixture['group']))['members']
     member_id, visit_id, patient_id = (target[k] for k in ('member_id', 'visit_id', 'patient_id'))
     assert member_id == target['id']
     roster = ok(doctor.get(f"/api/ksk/k3a/groups/{fixture['group_id']}/progress", params={'stage': 'total'}))
@@ -29,7 +29,13 @@ def test_s3_mau03_uses_only_the_group_visit_allergy(mau03_clients, sqlite_mau03)
 
     record = ok(doctor.post(group + '/open', json={'member_id': member_id}))
     assert (record['member_id'], record['visit_id']) == (member_id, visit_id)
-    assert (record['allergy_state'], record['allergy_text']) == ('chua_khai_thac', None)
+    queue = ok(doctor.get('/api/doctor/queue'))['visits']
+    doctor_row = next(row for row in queue if row['id'] == visit_id)
+    assert (doctor_row['allergy_state'], doctor_row['allergy_text']) == ('co', old_text)
+    assert (record['allergy_state'], record['allergy_text']) == ('co', old_text)
+    other_record = ok(doctor.post(group + '/open', json={'member_id': other['member_id']}))
+    assert (other_record['member_id'], other_record['visit_id']) == (other['member_id'], other['visit_id'])
+    assert (other_record['allergy_state'], other_record['allergy_text']) == ('chua_khai_thac', None)
 
     for text, expected in [('KHÔNG   DỊ ỨNG', ('khong', None)),
                            ('Thuốc của lượt đoàn giả lập', ('co', 'Thuốc của lượt đoàn giả lập'))]:

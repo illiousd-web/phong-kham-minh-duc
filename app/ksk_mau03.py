@@ -13,7 +13,7 @@ from .auth import verify
 from .clinic_profile import read_profile
 from .database import PGConnection
 from .document_signatures import SignInput
-from .doctor_workspace import visit_allergy_fields
+from .doctor_workspace import allergy_fields
 from .ksk import ID, ROLES, get_row, group_row, required_date
 from .ksk_mau03_fields import (ANCILLARY_TITLES, CLINICAL, FAMILY_PROMPT, HEADINGS, HISTORY_TITLE, REASONS,
                                SECTIONS, SIGNABLE, TITLE, age_at, ancillary_section, clean_fields, visible_clinical)
@@ -26,7 +26,7 @@ ACCESS_ROLES = (*ROLES, 'doctor')
 PREFIX = '/api/ksk/mau-03'
 CHANGED = 'Nội dung đã thay đổi sau khi ký, cần ký lại'
 RELOAD = 'Hồ sơ vừa thay đổi ở phiên khác, hãy mở lại hồ sơ trước khi lưu hoặc ký'
-RECORD_SQL = '''SELECT r.*,m.group_id,p.code AS patient_code,a.visit_id FROM ksk_m03_records r
+RECORD_SQL = '''SELECT r.*,m.group_id,p.code AS patient_code,p.allergies AS patient_allergies,a.visit_id FROM ksk_m03_records r
     JOIN ksk_members m ON m.id=r.member_id JOIN patients p ON p.id=m.patient_id
     LEFT JOIN ksk_admissions a ON a.member_id=r.member_id WHERE r.member_id=?'''
 GROUP_SQL = '''SELECT g.id,g.exam_date,g.location,co.name AS company FROM ksk_groups g
@@ -226,7 +226,7 @@ def view_record(c, record, permissions, u):
         if key in SIGNABLE and can_edit[key] and item:
             states[key]['content_hash'] = digest([content[key], name])
     return {'member_id': record['member_id'], 'visit_id': record['visit_id'],
-            **visit_allergy_fields(c, record['visit_id']),
+            'allergy_text': None, **allergy_fields(record['patient_allergies']),
             'patient_code': record['patient_code'], 'number': model['number'],
             'exam_date': record['exam_date'], 'revision': record['revision'], 'locked_at': record['locked_at'],
             'can_unlock': bool(record['locked_at'] and permissions['conclude']),

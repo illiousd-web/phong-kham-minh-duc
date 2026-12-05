@@ -34,17 +34,6 @@ def add_allergy_state(visit, *, include_text=False):
 VISIT_ALLERGIES_RECORDED = 'visit_allergies_recorded'
 
 
-def visit_allergy_fields(c, visit_id):
-    recorded = None
-    if visit_id is not None:
-        recorded = c.execute('''SELECT details FROM audit_log
-            WHERE event=? AND object_type='visit' AND object_id=? ORDER BY id DESC LIMIT 1''',
-                             (VISIT_ALLERGIES_RECORDED, visit_id)).fetchone()
-    # Patient-level history can change independently of this encounter.
-    allergies = json.loads(recorded['details'])['allergies'] if recorded else None
-    return {'allergy_text': None, **allergy_fields(allergies)}
-
-
 class AllergiesInput(BaseModel):
     allergies: str | None = Field(default=None, max_length=2000)
     visit_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
