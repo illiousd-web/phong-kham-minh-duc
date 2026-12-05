@@ -340,21 +340,26 @@ def install_mau03(app, db, principal, require, audit, now, ensure_doctor):
             permissions = group_access(c, group_id, u, roles)
             group = get_row(c, GROUP_SQL + ' WHERE g.id=?', (group_id,), 'Không tìm thấy đoàn khám')
             code = data.code.upper() if data.code else None
-            member_id = data.member_id if data.member_id is not None else explicit_member_id(code or '')
-            if member_id is not None:
-                member = get_row(c, 'SELECT * FROM ksk_members WHERE group_id=? AND id=?',
-                                 (group_id, member_id), 'Không tìm thấy thành viên trong đoàn này')
+            code_member_id = explicit_member_id(code or '')
+            if code is None and data.member_id is None:
+                raise HTTPException(422, 'Cần nhập mã hoặc chọn thành viên trong đoàn')
+            if code is None or code_member_id is not None:
+                matches = c.execute('SELECT * FROM ksk_members WHERE group_id=? AND id=?',
+                                    (group_id, code_member_id if code is not None else data.member_id)).fetchall()
+                missing = 'Không tìm thấy thành viên trong đoàn này'
             else:
-                if code is None:
-                    raise HTTPException(422, 'Cần nhập mã hoặc chọn thành viên trong đoàn')
                 matches = c.execute('''SELECT m.* FROM ksk_members m JOIN patients p ON p.id=m.patient_id
                     WHERE m.group_id=? AND (UPPER(p.code)=? OR UPPER(m.employee_code)=?) LIMIT 2''',
                                     (group_id, code, code)).fetchall()
-                if not matches:
-                    raise HTTPException(404, 'Không tìm thấy mã người khám trong đoàn này')
-                if len(matches) > 1:
-                    raise HTTPException(409, 'Mã trùng trong đoàn, kiểm tra lại mã người bệnh và mã nhân viên')
-                member = matches[0]
+                missing = 'Không tìm thấy mã người khám trong đoàn này'
+            if code is not None and data.member_id is not None:
+                if len(matches) != 1 or matches[0]['id'] != data.member_id:
+                    raise HTTPException(409, 'Mã người khám và thành viên đã chọn không cùng chỉ một người trong đoàn')
+            if not matches:
+                raise HTTPException(404, missing)
+            if len(matches) > 1:
+                raise HTTPException(409, 'Mã trùng trong đoàn, kiểm tra lại mã người bệnh và mã nhân viên')
+            member = matches[0]
             record = c.execute(RECORD_SQL, (member['id'],)).fetchone()
             if not record:
                 record = create_record(c, member, group, u, now())

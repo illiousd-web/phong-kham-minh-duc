@@ -558,7 +558,7 @@ const QUEUE_STATUS={
  waiting_results:['info','Chờ kết quả cận lâm sàng'],results_ready:['done','Đã có kết quả'],
  completed:['done','Đã khám xong'],absent:['neutral','Vắng'],cancelled:['neutral','Đã hủy'],
  ordered:['working','Đang làm'],pending_review:['info','Chờ duyệt'],approved:['done','Đã trả kết quả'],
- draft:['warn','Chờ cấp thuốc'],unpriced:['warn','Chưa có giá'],unpaid:['warn','Chưa thu'],partial:['info','Thu một phần'],
+ draft:['warn','Chờ cấp thuốc'],needs_review:['warn','Cần kiểm tra'],unpriced:['warn','Chưa có giá'],unpaid:['warn','Chưa thu'],partial:['info','Thu một phần'],
  paid:['done','Đã thu'],waiting_sample:['warn','Chờ lấy mẫu'],working:['working','Đang làm'],reviewed:['done','Đã duyệt']
 };
 const allergyIcon='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 21h20L12 3zm0 6v5m0 2v2"/></svg>';
@@ -1045,7 +1045,8 @@ function bindManagementTables(root,key) {
    heading.scope='col';
    heading.title=label;
    const col=document.createElement('col');
-   const width=controls?164:number||centered?144:/^(Mã|ID|Dòng)/.test(label)?110:200;
+   const identifier=/^(Mã|ID|Dòng)/.test(label)||(key==='manager-report'&&label==='Lượt');
+   const width=controls?164:number||centered?144:identifier?110:200;
    col.dataset.stockWidth=String(Math.max(width,Math.min(250,label.length*8+32)));
    columns.append(col);
    for(const cell of cells){
@@ -1412,14 +1413,14 @@ function cashierOwingRows(owing,pending) {
  const pager=`<div class="toolbar-actions"><span>Trang ${page}/${pages} · ${filtered.length} lượt</span>${page>1?btn('Trang trước','cash-page',`data-id="${page-1}"`):''}${page<pages?btn('Trang sau','cash-page',`data-id="${page+1}"`):''}</div>`;
  return r4Queue(visible.map((d,i)=>({
   id:d.visit_id,number:(page-1)*100+i+1,name:d.patient_name,
-  status:pending.has(d.visit_id)?'pending_review':d.unpriced_count?'unpriced':d.paid>0?'partial':'unpaid',
-  sub:d.patient_code+' · lượt #'+d.visit_id,amount:d.unpriced_count?'CHƯA CÓ GIÁ':money(d.charged-d.paid)
+  status:d.needs_review?'needs_review':pending.has(d.visit_id)?'pending_review':d.unpriced_count?'unpriced':d.paid>0?'partial':'unpaid',
+  sub:d.patient_code+' · lượt #'+d.visit_id,amount:d.needs_review?'CHƯA XÁC ĐỊNH':d.unpriced_count?'CHƯA CÓ GIÁ':money(d.charged-d.paid)
  })),'cash',sel.cashVisit,undefined,query)+pager;
 }
 
 async function cashierScreen(){
  const [dues,pays,adj,manualRequests,adjHistory,manualHistory]=await Promise.all([api('/dues'),api('/payments'),api('/adjustments'),manualPending(),api('/adjustments?history=true'),api('/manual-price-requests?limit=50')]);dueList=dues;
- const owing=dues.filter(d=>d.charged-d.paid>0||d.unpriced_count>0);
+ const owing=dues.filter(d=>d.cashier_waiting);
  if(!dues.some(d=>d.visit_id===sel.cashVisit)&&sel.cashVisit!==sel.cashLookup&&
     sel.cashVisit!==cashierNotice?.vid&&!cashierUncertain.has(sel.cashVisit)){
   sel.cashVisit=owing[0]?.visit_id??dues.find(d=>d.financial_pending)?.visit_id??null;
@@ -1436,7 +1437,7 @@ async function cashierScreen(){
  };
  const head=`<aside class="r4-cash-waiting" data-queue-list><section class="card"><h1>Thu tiền</h1><p>${owing.length} lượt chờ thu</p>
   ${field('Tìm người bệnh chờ thu','cashier-search','search','Tên, mã người bệnh hoặc mã lượt')}<div id="cashier-owing">${cashierOwingRows(owing,pending)}</div>`+
-  `<div class="toolbar-actions">${selectField('Chọn lượt khác','cash_choose',[['','— Chọn —'],...dues.map(d=>[d.visit_id,`#${d.visit_id} – ${d.patient_name} (${d.unpriced_count?'CHƯA CÓ GIÁ':'còn '+money(d.charged-d.paid)})`])])}</div>
+  `<div class="toolbar-actions">${selectField('Chọn lượt khác','cash_choose',[['','— Chọn —'],...dues.map(d=>[d.visit_id,`#${d.visit_id} – ${d.patient_name} (${d.needs_review?'CHƯA XÁC ĐỊNH · Cần kiểm tra':d.unpriced_count?'CHƯA CÓ GIÁ':'còn '+money(d.charged-d.paid)})`])])}</div>
   <form class="cashier-lookup" data-form="cashier-lookup">${field('Mã lượt KSK','cash_ksk_visit','number','',true)}<button class="ghost" type="submit">Mở lượt</button></form>
   </section>${S2ESettlement.cashierQueue(dues,sel.cashVisit)}</aside>`;
  const payHistory=details('Lịch sử thu',t(pays.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.patient_name)}<div class="muted">lượt #${x.visit_id} · ${showDay(x.created_at)}</div></td><td>${money(x.amount)}<div class="muted">${PAYMENT_KIND[x.kind]||''}</div></td><td>${esc(vi(x.method))}</td><td>${receiptButton(x,true)}</td></tr>`),['Mã thu','Bệnh nhân','Số tiền','Hình thức','']));
@@ -1446,6 +1447,11 @@ async function cashierScreen(){
  const histories=myRequests+requestHistory+payHistory;
  if(!sel.cashVisit)return {html:`<div class="r4-layout r4-cash">${head}<div data-queue-list>${histories}</div></div>`,after:bindSearch};
  const vid=sel.cashVisit;
+ const selected=dues.find(d=>d.visit_id===vid);
+ if(selected?.needs_review){
+  const review=card(`<p>CHƯA XÁC ĐỊNH</p><p>${esc(selected.review_reason)}</p>`,'Cần kiểm tra');
+  return {html:`<div class="r4-layout r4-cash">${head}<div><div data-queue-detail="${vid}">${queueBack}${review}</div><div data-queue-list>${histories}</div></div></div>`,after:bindSearch};
+ }
  const [lines,state]=await Promise.all([api('/charges/'+vid),cashierSettlement(vid)]);
  const {billing:bill,cashier,clinical_status:clinical}=state;
  const unpriced=bill.unpriced_count>0,mine=cashier.receipts;
@@ -1595,6 +1601,9 @@ function r6Present(page) {
   root.classList.add('r6-report');
   for(const warning of root.querySelectorAll('[data-dues-review]')){
    warning.textContent='Cần kiểm tra';
+  }
+  for(const balance of root.querySelectorAll('[data-dues-unknown]')){
+   balance.textContent='CHƯA XÁC ĐỊNH';
   }
   const form=root.querySelector('[data-form=manual-report]');
   if(form){const aside=document.createElement('section');aside.className='card r6-report-period';aside.innerHTML='<h2>Kỳ báo cáo</h2>';aside.append(form);const contents=group('r6-report-data',[...root.children].filter(x=>!x.classList.contains('tabs')));root.append(group('r6-report-layout',[aside,contents]));}
@@ -1750,9 +1759,12 @@ function vietnamToday() {
 }
 function managerDueRows(dues) {
  return dues.filter(row=>row.needs_review||row.due>0||row.refund_due>0||row.unpriced_count>0).map(row=>{
+  const identity=`<td>#${row.visit_id}</td><td>${esc(row.patient_name)}</td>`;
+  if(row.needs_review){
+   return `<tr>${identity}<td>—</td><td>—</td><td><span data-dues-unknown></span><div><span class="status warn" data-dues-review title="${esc(row.review_reason)}"></span></div></td></tr>`;
+  }
   const balance=row.unpriced_count?'CHƯA CÓ GIÁ':reportMoney(row.refund_due>0?-row.refund_due:row.due);
-  const warning=row.needs_review?`<div><span class="status warn" data-dues-review title="${esc(row.review_reason)}"></span></div>`:'';
-  return `<tr><td>#${row.visit_id}</td><td>${esc(row.patient_name)}${warning}</td><td>${reportMoney(row.charged)}</td><td>${reportMoney(row.paid)}</td><td>${balance}</td></tr>`;
+  return `<tr>${identity}<td>${reportMoney(row.charged)}</td><td>${reportMoney(row.paid)}</td><td>${balance}</td></tr>`;
  });
 }
 async function managerScreen(){

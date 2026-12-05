@@ -760,8 +760,9 @@ def today_start_utc():
 def dues_rows(c,since=None):
     rows = [dict(row) for row in c.execute(FINANCIAL_DUES_SQL, (since or today_start_utc(),))]
     for row in rows:
-        balance = invoice_balance(row['charged'], row['paid'], row['unpriced_count'])
         review_reason = invoice_review_reason(row['charged'])
+        balance = ({'due': None, 'refund_due': None} if review_reason is not None
+                   else invoice_balance(row['charged'], row['paid'], row['unpriced_count']))
         row.update(due=balance['due'], refund_due=balance['refund_due'],
                    needs_review=review_reason is not None, review_reason=review_reason)
     return rows
