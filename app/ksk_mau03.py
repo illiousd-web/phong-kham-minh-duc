@@ -13,6 +13,7 @@ from .auth import verify
 from .clinic_profile import read_profile
 from .database import PGConnection
 from .document_signatures import SignInput
+from .doctor_workspace import allergy_fields
 from .ksk import ID, ROLES, get_row, group_row, required_date
 from .ksk_mau03_fields import (ANCILLARY_TITLES, CLINICAL, FAMILY_PROMPT, HEADINGS, HISTORY_TITLE, REASONS,
                                SECTIONS, SIGNABLE, TITLE, age_at, ancillary_section, clean_fields, visible_clinical)
@@ -25,7 +26,7 @@ ACCESS_ROLES = (*ROLES, 'doctor')
 PREFIX = '/api/ksk/mau-03'
 CHANGED = 'Nội dung đã thay đổi sau khi ký, cần ký lại'
 RELOAD = 'Hồ sơ vừa thay đổi ở phiên khác, hãy mở lại hồ sơ trước khi lưu hoặc ký'
-RECORD_SQL = '''SELECT r.*,m.group_id,p.code AS patient_code,a.visit_id FROM ksk_m03_records r
+RECORD_SQL = '''SELECT r.*,m.group_id,p.code AS patient_code,p.allergies AS patient_allergies,a.visit_id FROM ksk_m03_records r
     JOIN ksk_members m ON m.id=r.member_id JOIN patients p ON p.id=m.patient_id
     LEFT JOIN ksk_admissions a ON a.member_id=r.member_id WHERE r.member_id=?'''
 GROUP_SQL = '''SELECT g.id,g.exam_date,g.location,co.name AS company FROM ksk_groups g
@@ -52,7 +53,8 @@ class Assignment(Input):
 
 
 class OpenRecord(Input):
-    code: str = Field(min_length=1, max_length=100)
+    member_id: ID | None = Field(default=None, le=2**63 - 1)
+    code: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class Revision(Input):
@@ -223,7 +225,9 @@ def view_record(c, record, permissions, u):
         states[key]['notice'] = notices.get(key, '')
         if key in SIGNABLE and can_edit[key] and item:
             states[key]['content_hash'] = digest([content[key], name])
-    return {'member_id': record['member_id'], 'patient_code': record['patient_code'], 'number': model['number'],
+    return {'member_id': record['member_id'], 'visit_id': record['visit_id'],
+            'allergy_text': None, **allergy_fields(record['patient_allergies']),
+            'patient_code': record['patient_code'], 'number': model['number'],
             'exam_date': record['exam_date'], 'revision': record['revision'], 'locked_at': record['locked_at'],
             'can_unlock': bool(record['locked_at'] and permissions['conclude']),
             'editable': can_edit, 'fields': fields, 'states': states, 'ancillary': model['ancillary'],
@@ -335,20 +339,22 @@ def install_mau03(app, db, principal, require, audit, now, ensure_doctor):
         with write(u) as (c, roles):
             permissions = group_access(c, group_id, u, roles)
             group = get_row(c, GROUP_SQL + ' WHERE g.id=?', (group_id,), 'Không tìm thấy đoàn khám')
-            code = data.code.upper()
-            member_id = explicit_member_id(code)
+            code = data.code.upper() if data.code else None
+            member_id = data.member_id if data.member_id is not None else explicit_member_id(code or '')
             if member_id is not None:
-                matches = c.execute('SELECT * FROM ksk_members WHERE group_id=? AND id=?',
-                                    (group_id, member_id)).fetchall()
+                member = get_row(c, 'SELECT * FROM ksk_members WHERE group_id=? AND id=?',
+                                 (group_id, member_id), 'Không tìm thấy thành viên trong đoàn này')
             else:
+                if code is None:
+                    raise HTTPException(422, 'Cần nhập mã hoặc chọn thành viên trong đoàn')
                 matches = c.execute('''SELECT m.* FROM ksk_members m JOIN patients p ON p.id=m.patient_id
                     WHERE m.group_id=? AND (UPPER(p.code)=? OR UPPER(m.employee_code)=?) LIMIT 2''',
                                     (group_id, code, code)).fetchall()
-            if not matches:
-                raise HTTPException(404, 'Không tìm thấy mã người khám trong đoàn này')
-            if len(matches) > 1:
-                raise HTTPException(409, 'Mã trùng trong đoàn, kiểm tra lại mã người bệnh và mã nhân viên')
-            member = matches[0]
+                if not matches:
+                    raise HTTPException(404, 'Không tìm thấy mã người khám trong đoàn này')
+                if len(matches) > 1:
+                    raise HTTPException(409, 'Mã trùng trong đoàn, kiểm tra lại mã người bệnh và mã nhân viên')
+                member = matches[0]
             record = c.execute(RECORD_SQL, (member['id'],)).fetchone()
             if not record:
                 record = create_record(c, member, group, u, now())

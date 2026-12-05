@@ -25,7 +25,7 @@ CATALOG = """SELECT sc.id,sc.code,sc.name,sc.active,COALESCE(cat.category,'consu
 GROUP = """SELECT g.*,ct.status AS contract_status,ct.valid_from,ct.valid_to,
     COALESCE(s.closed,0) AS billing_closed FROM ksk_groups g JOIN ksk_contracts ct ON ct.id=g.contract_id
     LEFT JOIN ksk_settlements s ON s.contract_id=ct.id WHERE g.id=?"""
-MEMBER = """SELECT m.id,m.patient_id,m.full_name,m.date_of_birth,m.sex,m.document_number,m.phone,
+MEMBER = """SELECT m.id,m.id AS member_id,m.patient_id,m.full_name,m.date_of_birth,m.sex,m.document_number,m.phone,
     m.employee_code,m.department,m.differences,p.code AS patient_code,pkg.name AS package_name,
     a.visit_id,a.admitted_at,COALESCE(ab.active,0) AS absent FROM ksk_members m JOIN patients p ON p.id=m.patient_id
     JOIN ksk_packages pkg ON pkg.id=m.package_id LEFT JOIN ksk_admissions a ON a.member_id=m.id
@@ -458,7 +458,7 @@ def install_ksk(app, db, principal, require, audit, now, ensure_doctor):
             member_id = insert_member(c, group, row, now)
             audit(c, u, 'ksk_member_added', 'ksk_member', member_id,
                   json.dumps({'group_id': group_id, 'source': 'tay'}))
-            return {'id': member_id, 'differences': row['differences']}
+            return {'id': member_id, 'member_id': member_id, 'visit_id': None, 'differences': row['differences']}
 
     @app.delete(prefix + '/groups/{group_id}/members/{member_id}')
     def remove_member(group_id: int, member_id: int, u=Depends(principal)):

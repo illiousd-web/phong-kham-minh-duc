@@ -47,12 +47,12 @@ SELECT t.id AS visit_id,p.code AS patient_code,p.full_name AS patient_name,t.cha
        CASE WHEN pending_close.id IS NOT NULL THEN 1 ELSE 0 END AS financial_pending
 FROM t JOIN patients p ON p.id=t.patient_id
 LEFT JOIN pending_close ON pending_close.id=t.id
-WHERE (t.charged<>t.paid OR t.unpriced_count>0 OR pending_close.id IS NOT NULL
+WHERE t.charged<0 OR ((t.charged<>t.paid OR t.unpriced_count>0 OR pending_close.id IS NOT NULL
        OR (t.created_at>=? AND (
            NOT EXISTS (SELECT 1 FROM ksk_admissions a WHERE a.visit_id=t.id)
            OR EXISTS (SELECT 1 FROM charges x WHERE x.visit_id=t.id)
            OR EXISTS (SELECT 1 FROM payments p WHERE p.visit_id=t.id))))
- AND NOT EXISTS (SELECT 1 FROM active_visit_settlements s WHERE s.visit_id=t.id)
+ AND NOT EXISTS (SELECT 1 FROM active_visit_settlements s WHERE s.visit_id=t.id))
 ORDER BY t.id DESC'''
 
 
