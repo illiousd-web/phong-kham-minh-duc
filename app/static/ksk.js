@@ -229,7 +229,7 @@ function bindKskSearch(root,onSearch){
     stockCell(x.patient_code),stockCell(showDay(x.date_of_birth),'c'),stockCell(x.sex,'c'),stockCell(x.document_number),stockCell(x.phone),
     stockCell(x.employee_code),stockCell(x.department),stockCell(x.package_name),
     `<td class="c">${status}${admission}</td>`,stockCell(differences(x.differences)),
-    `<td><button type="button" class="ghost" data-mau03-member="${x.id}" data-group-id="${group.id}"
+    `<td><button type="button" class="ghost" data-mau03-member="${x.member_id}" data-group-id="${group.id}"
       data-patient-code="${esc(x.patient_code)}">Mở Mẫu 03</button>
       ${editable&&!x.visit_id&&!x.absent?button('Bỏ người','remove-member',x.id):''}</td>`
    ];

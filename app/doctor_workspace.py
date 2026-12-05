@@ -30,8 +30,24 @@ def add_allergy_state(visit, *, include_text=False):
     visit.update(fields, has_allergy=int(fields['allergy_state'] == 'co'))
     return visit
 
+
+VISIT_ALLERGIES_RECORDED = 'visit_allergies_recorded'
+
+
+def visit_allergy_fields(c, visit_id):
+    recorded = None
+    if visit_id is not None:
+        recorded = c.execute('''SELECT details FROM audit_log
+            WHERE event=? AND object_type='visit' AND object_id=? ORDER BY id DESC LIMIT 1''',
+                             (VISIT_ALLERGIES_RECORDED, visit_id)).fetchone()
+    # Patient-level history can change independently of this encounter.
+    allergies = json.loads(recorded['details'])['allergies'] if recorded else None
+    return {'allergy_text': None, **allergy_fields(allergies)}
+
+
 class AllergiesInput(BaseModel):
     allergies: str | None = Field(default=None, max_length=2000)
+    visit_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
 
     @field_validator('allergies')
     @classmethod
@@ -86,7 +102,12 @@ def install_doctor_workspace(app, db, principal, require, audit, visit_access, n
     def update_allergies(pid: int, data: AllergiesInput, u=Depends(principal)):
         require(u, 'reception', 'doctor')
         with db(True) as c:
-            if 'reception' not in u['roles'] and not c.execute(
+            if data.visit_id is not None:
+                visit = visit_access(c, u, data.visit_id, clinical='reception' not in u['roles'])
+                if visit['patient_id'] != pid:
+                    raise HTTPException(422, 'Lượt khám không thuộc bệnh nhân này')
+                ensure_open(visit)
+            elif 'reception' not in u['roles'] and not c.execute(
                 "SELECT 1 FROM visits WHERE patient_id=? AND doctor_id=? AND status NOT IN ('completed','cancelled')", (pid, u['id'])).fetchone():
                 raise HTTPException(403, 'Không được sửa hồ sơ này')
             p = c.execute('SELECT allergies FROM patients WHERE id=?', (pid,)).fetchone()
@@ -98,6 +119,9 @@ def install_doctor_workspace(app, db, principal, require, audit, visit_access, n
                 c.execute('INSERT INTO audit_log(user_id,event,object_type,object_id,details,created_at) VALUES(?,?,?,?,?,?)',
                           (u['id'], 'patient_allergies_updated', 'patient', pid,
                            json.dumps({'old': p['allergies'], 'new': data.allergies}, ensure_ascii=False), now()))
+            if data.visit_id is not None:
+                details = json.dumps({'allergies': data.allergies}, ensure_ascii=False)
+                audit(c, u, VISIT_ALLERGIES_RECORDED, 'visit', data.visit_id, details, details_limit=len(details))
             return {'allergies': data.allergies}
 
     @app.get('/api/doctor/queue')

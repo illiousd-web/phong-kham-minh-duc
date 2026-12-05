@@ -489,6 +489,7 @@ Object.assign(LABEL,{patient_catalog_seeded:'Nạp danh mục có sẵn',patient
 Object.assign(LABEL,{clinical_rx_replaced:'Vô hiệu đơn cũ do thay thế',clinical_rx_allergy_acknowledged:'Xác nhận vẫn kê khi đã biết dị ứng',clinical_rx_created:'Tạo đơn thuốc nháp',clinical_rx_updated:'Sửa đơn thuốc nháp',clinical_rx_locked:'Khóa đơn thuốc',clinical_rx_cancelled:'Hủy đơn thuốc',clinical_rx_printed:'In / in lại đơn thuốc',clinical_rx_json_exported:'Xuất dữ liệu đơn thuốc',clinical_prescription:'Đơn thuốc',prescription_settings:'Cài đặt đơn thuốc',prescription_settings_changed:'Đổi thông tin cơ sở kê đơn',drug:'Thuốc',drug_updated:'Rà soát thuốc',drug_merged:'Gộp danh mục thuốc',drugs_imported:'Nhập danh mục thuốc'});
 LABEL.results_ready='Đã có kết quả';
 LABEL.patient_allergies_updated='Sửa dị ứng thuốc';
+LABEL.visit_allergies_recorded='Ghi dị ứng thuốc theo lượt khám';
 Object.assign(LABEL,{stock_legacy_cost_added:'Bổ sung giá lô chưa có giá',stock_minimum_changed:'Đặt tồn tối thiểu',stock_received_demo:'Lưu phiếu nhập kho',stock_issued_demo:'Lưu phiếu xuất kho',stock_lot:'Lô kho',medicine:'Thuốc/vật tư'});
 LABEL.patient_history_viewed='Xem lịch sử khám';
 const vi=code=>code==null?'—':(LABEL[code]||String(code));
@@ -830,7 +831,7 @@ function r2FilterPrices(){
  const emptyNotice=document.querySelector('[data-price-empty]');
  if(emptyNotice)emptyNotice.hidden=matches>0;
 }
-function allergyEditor(p){return `<form class="fields" data-form="allergies">${hidden('patient_id',p.id)}${selectField('Khai thác dị ứng thuốc','allergy_state',[['unknown','Chưa khai thác'],['none','Không dị ứng'],['known','Có dị ứng (ghi tên thuốc)']])}<div class="field"><label for="allergy_text">Thuốc / phản ứng đã biết</label><textarea id="allergy_text" name="allergy_text" maxlength="2000">${esc(p.allergies==='Không dị ứng'?'':p.allergies||'')}</textarea></div><div class="wide"><button class="btn">Lưu dị ứng thuốc</button></div></form>`}
+function allergyEditor(p,visitId){return `<form class="fields" data-form="allergies">${hidden('patient_id',p.id)}${visitId?hidden('visit_id',visitId):''}${selectField('Khai thác dị ứng thuốc','allergy_state',[['unknown','Chưa khai thác'],['none','Không dị ứng'],['known','Có dị ứng (ghi tên thuốc)']])}<div class="field"><label for="allergy_text">Thuốc / phản ứng đã biết</label><textarea id="allergy_text" name="allergy_text" maxlength="2000">${esc(p.allergies==='Không dị ứng'?'':p.allergies||'')}</textarea></div><div class="wide"><button class="btn">Lưu dị ứng thuốc</button></div></form>`}
 function setAllergyState(p){const input=document.querySelector('[data-form="allergies"] [name="allergy_state"]');if(input)input.value=p.allergies==='Không dị ứng'?'none':p.allergies?'known':'unknown'}
 function showM0Dialog(content,trigger=document.activeElement) {
  $('m0-dialog')?.remove();
@@ -872,9 +873,7 @@ async function doctorScreen(){
  if(history.some(r=>r.kind==='create'&&r.reason==='Tiếp nhận khám sức khỏe đoàn')){
   return doctorRecord({v,queueVisit,head,review,steps:doctorProgress(v,queueVisit),parts:[
    ['exam','Khám',`<p>Lượt khám sức khỏe đoàn dùng hồ sơ Mẫu 03, phần I–IV.</p>
-    <button type="button" class="ghost" data-mau03-group data-patient-code="${esc(v.patient_code)}" data-visit-id="${vid}"
-     data-allergy-state="${esc(v.allergy_state??queueVisit?.allergy_state)}"
-     data-allergy-text="${esc(v.allergy_text??queueVisit?.allergy_text??v.patient_allergies)}">Mở hồ sơ Mẫu 03</button>`]],
+    <button type="button" class="ghost" data-mau03-group data-patient-code="${esc(v.patient_code)}" data-visit-id="${vid}">Mở hồ sơ Mẫu 03</button>`]],
    after:()=>{}});
  }
  const [ords,rxs,cls,meds,care,nurses,assigned,addenda,payment]=await Promise.all([
@@ -953,7 +952,7 @@ function doctorRecord({v,queueVisit,head,review,parts,steps,after}) {
   <h1 class="doctor-name" title="${esc(v.patient_name)}">${esc(v.patient_name)}</h1>
   <ul class="r3-progress" aria-label="Tiến độ lượt khám, chỉ đọc">${steps}</ul>
   <p>${esc(patientAge(v.patient_dob,v.age_months))} · ${esc(v.patient_sex)} · ${esc(v.patient_code)} · ${esc(v.patient_phone||'Chưa có điện thoại')}</p>
-  ${allergy}<div class="patient-actions">${btn('Xem hồ sơ hành chính','patient-details',`data-id="${v.patient_id}"`)}${btn('Sửa dị ứng','edit-allergies',`data-id="${v.patient_id}"`,'allergy-edit smallbtn')}</div></section>`;
+  ${allergy}<div class="patient-actions">${btn('Xem hồ sơ hành chính','patient-details',`data-id="${v.patient_id}"`)}${btn('Sửa dị ứng','edit-allergies',`data-id="${v.patient_id}" data-visit-id="${OPEN(v)?v.id:''}"`,'allergy-edit smallbtn')}</div></section>`;
  const navigation=parts.length>1?`<nav class="doctor-tabs" aria-label="Các phần hồ sơ">${parts.map(([id,label])=>
   btn(label,'doctor-tab',`data-target="${id}" aria-controls="doctor-${id}" aria-current="${id===target}"`)).join('')}</nav>`:'';
  return {html:`<div class="doctor-layout r3-layout" data-r3-tab="${target}">
@@ -1747,8 +1746,8 @@ function vietnamToday() {
  return day.year+'-'+day.month+'-'+day.day;
 }
 function managerDueRows(dues) {
- return dues.filter(row=>row.charged-row.paid!==0||row.unpriced_count>0).map(row=>{
-  const balance=row.unpriced_count?'CHƯA CÓ GIÁ':reportMoney(row.charged-row.paid);
+ return dues.filter(row=>row.due>0||row.refund_due>0||row.unpriced_count>0).map(row=>{
+  const balance=row.unpriced_count?'CHƯA CÓ GIÁ':reportMoney(row.refund_due>0?-row.refund_due:row.due);
   return `<tr><td>#${row.visit_id}</td><td>${esc(row.patient_name)}</td><td>${reportMoney(row.charged)}</td><td>${reportMoney(row.paid)}</td><td>${balance}</td></tr>`;
  });
 }
@@ -1994,7 +1993,18 @@ async function handleForm(form,trigger){const kind=form.dataset.form;const f=new
   mgrSearch={date_from:from||'',date_to:to||'',q:value('vs_q'),status:value('vs_status'),money:value('vs_money'),page:1};sel.mgrVisit=null;await render();return;}
  if(kind==='manual-report'){manualReportDay=value('report_day');parseDay(manualReportDay);await render();return;}
  if(kind==='doctor-filter'){sel.doctorDay=parseDay(value('doctor_day'));sel.doctorQuery=value('doctor_query');await render();return;}
- if(kind==='allergies'){const state=value('allergy_state'),text=value('allergy_text');if(state==='known'&&!text)throw new Error('Cần ghi tên thuốc / phản ứng đã biết');await api('/patients/'+num('patient_id')+'/allergies',{method:'PUT',body:{allergies:state==='none'?'Không dị ứng':state==='unknown'?null:text}});selectedReceptionAllergy=null;$('m0-dialog')?.close();await render();notify('Đã lưu dị ứng thuốc');return;}
+ if(kind==='allergies'){
+  const state=value('allergy_state'),text=value('allergy_text');
+  if(state==='known'&&!text)throw new Error('Cần ghi tên thuốc / phản ứng đã biết');
+  const body={allergies:state==='none'?'Không dị ứng':state==='unknown'?null:text};
+  if(form.elements.visit_id)body.visit_id=num('visit_id');
+  await api('/patients/'+num('patient_id')+'/allergies',{method:'PUT',body});
+  selectedReceptionAllergy=null;
+  $('m0-dialog')?.close();
+  await render();
+  notify('Đã lưu dị ứng thuốc');
+  return;
+ }
  if(kind==='close-abandoned'){try{await api('/visits/'+num('visit_id')+'/close-abandoned',{method:'POST',body:{reason:value('close_reason'),note:value('close_note')}});}catch(error){if(error.message.includes('hủy/hoàn')){showM0Dialog('<h2>Lượt đã phát sinh phí; hãy gửi yêu cầu hủy lượt cho Quản lý</h2><p>Vai trò hiện tại không có quyền tạo yêu cầu hủy lượt. Liên hệ Quản lý xử lý theo quy trình hiện có.</p>');return;}throw error;}$('m0-dialog')?.close();sel.visit=null;await render();notify('Đã đóng lượt bỏ dở');return;}
  if(kind==='patient-search'){sel.patientQuery=value('q');await render();return;}
  if(kind==='price-preview'){
@@ -2164,7 +2174,7 @@ async function handleClick(element){const action=element.dataset.action,id=Numbe
  if(action==='close-m0-dialog'){const panel=$('m0-dialog');if(panel&&await canLeave(panel)&&panel.open)panel.close();return;}
  if(action==='catalog-pick'){chooseCatalog(element);return;}
  if(action==='patient-details'){const p=await api('/patients/'+id);showM0Dialog('<h2>Hồ sơ hành chính · '+esc(p.full_name)+'</h2>'+stats([['Giấy tờ',esc(p.document_number||p.citizen_id||'Không có')],...ADMIN_FIELDS.map(([k,l])=>[l,esc(p[k]||'Chưa khai')]),['Địa chỉ cũ',esc(p.address||'Chưa khai')]]));return;}
- if(action==='edit-allergies'){const vid=sel.visit,patient=await api('/patients/'+id);if(active!=='doctor'||sel.visit!==vid)return;showM0Dialog('<h2>Dị ứng thuốc · '+esc(patient.full_name)+' ('+esc(patient.code)+')</h2>'+allergyEditor(patient),element);setAllergyState(patient);drafts.delete($('m0-dialog').querySelector('form'));rememberDrafts($('m0-dialog'));return;}
+ if(action==='edit-allergies'){const vid=sel.visit,patient=await api('/patients/'+id);if(active!=='doctor'||sel.visit!==vid)return;showM0Dialog('<h2>Dị ứng thuốc · '+esc(patient.full_name)+' ('+esc(patient.code)+')</h2>'+allergyEditor(patient,element.dataset.visitId),element);setAllergyState(patient);drafts.delete($('m0-dialog').querySelector('form'));rememberDrafts($('m0-dialog'));return;}
  if(action==='close-abandoned'){showM0Dialog(`<h2>Đóng lượt bỏ dở #${id}</h2><p>Lượt có tiền thu, khoản phí hoặc thuốc đã cấp phải qua quy trình hủy/hoàn hiện có.</p><form class="fields" data-form="close-abandoned">${hidden('visit_id',id)}${selectField('Lý do bắt buộc','close_reason',[['Người bệnh bỏ về','Người bệnh bỏ về'],['Tạo nhầm','Tạo nhầm'],['Khác','Khác (phải ghi chú)']])}${textarea('Ghi chú','close_note')}<div class="wide"><button class="btn-danger">Xác nhận đóng lượt</button></div></form>`);return;}
  if(action==='doctor-tab'||action==='doctor-jump'){await navigateDoctorTab(element.dataset.target);return}
  if(action==='price-template'){
