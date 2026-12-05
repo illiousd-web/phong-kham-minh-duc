@@ -17,14 +17,21 @@ def invoice(c,vid):
     incoming=c.execute('SELECT COALESCE(SUM(amount),0) FROM payments WHERE visit_id=?',(vid,)).fetchone()[0]
     refunds=c.execute("SELECT COALESCE(SUM(amount),0) FROM effective_adjustments WHERE visit_id=? AND kind='refund' AND status='approved'",(vid,)).fetchone()[0]
     charged=gross-discount;paid=incoming-refunds
+    review_reason = invoice_review_reason(charged)
+    if review_reason:
+        raise HTTPException(409, review_reason)
     unpriced=c.execute('SELECT COUNT(*) FROM effective_charges WHERE visit_id=? AND amount IS NULL',(vid,)).fetchone()[0]
     return {'gross':gross,'discount':discount,'charged':charged,'paid':paid,
             'unpriced_count':unpriced, **invoice_balance(charged, paid, unpriced)}
 
 
-def invoice_balance(charged, paid, unpriced_count):
+def invoice_review_reason(charged):
     if charged < 0:
-        raise HTTPException(409, 'Giảm phí đã duyệt vượt phí còn lại; phải hoàn tác giảm phí có lý do trước')
+        return 'Giảm phí đã duyệt vượt phí còn lại; phải hoàn tác giảm phí có lý do trước'
+    return None
+
+
+def invoice_balance(charged, paid, unpriced_count):
     known_due = max(0, charged - paid)
     return {'known_due': known_due, 'due': None if unpriced_count else known_due,
             'refund_due': 0 if unpriced_count else max(0, paid - charged)}

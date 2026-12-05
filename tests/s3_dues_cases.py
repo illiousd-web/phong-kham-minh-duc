@@ -3,6 +3,9 @@ from app import database, main
 from tests.test_s2e_settlements import checked, payment
 
 
+OVERDISCOUNT_REASON = 'Giảm phí đã duyệt vượt phí còn lại; phải hoàn tác giảm phí có lý do trước'
+
+
 def seed_dues_visits(clients, amounts):
     doctor = checked(clients['reception'].get('/api/staff'))[0]['id']
     reception = checked(clients['reception'].get('/api/me'))['id']
@@ -29,6 +32,43 @@ def approve_discount(clients, visit_id, amount):
     }), 201)
     result = checked(clients['manager'].post(f"/api/adjustments/{request['id']}/review", json={'approve': True}))
     assert result['status'] == 'approved'
+
+
+def overdiscount_visit(clients, visit_id):
+    approve_discount(clients, visit_id, 25_000)
+    manager = checked(clients['manager'].get('/api/me'))['id']
+    # Mô phỏng dữ liệu cũ đã hủy phí sau khi duyệt giảm phí.
+    with database.db(True) as c:
+        c.execute('''INSERT INTO charge_voids(charge_id,approved_by,reason,created_at)
+                     SELECT id,?,?,? FROM charges WHERE visit_id=?''',
+                  (manager, 'Hủy phí trên dữ liệu giả lập cũ', main.NOW(), visit_id))
+        c.execute('UPDATE visits SET created_at=? WHERE id=?', ('2020-01-01T00:00:00+00:00', visit_id))
+
+
+def test_s3_dues_lists_overdiscount_visit_without_blocking_other_visits(clients):
+    unpaid, overdiscounted, partial, unpriced = seed_dues_visits(clients, [100_000] * 3 + [None])
+    manager, cashier = clients['manager'], clients['cashier']
+    checked(cashier.post('/api/payments', json=payment(partial, 40_000)), 201)
+    checked(cashier.post('/api/payments', json=payment(overdiscounted, 10_000)), 201)
+    overdiscount_visit(clients, overdiscounted)
+
+    rows = checked(manager.get('/api/dues'))
+    assert checked(cashier.get('/api/dues')) == rows
+    dues = {row['visit_id']: row for row in rows}
+    assert set(dues) == {unpaid, overdiscounted, partial, unpriced}
+    fields = ('charged', 'paid', 'due', 'refund_due', 'unpriced_count')
+    for visit_id in (unpaid, partial, unpriced):
+        bill = checked(manager.get(f'/api/visits/{visit_id}/settlement'))['billing']
+        assert {field: dues[visit_id][field] for field in fields} == {field: bill[field] for field in fields}
+        assert dues[visit_id]['needs_review'] is False
+        assert dues[visit_id]['review_reason'] is None
+
+    flagged = dues[overdiscounted]
+    assert flagged['needs_review'] is True
+    assert flagged['review_reason'] == OVERDISCOUNT_REASON
+    assert tuple(flagged[field] for field in fields) == (-25_000, 10_000, 0, 35_000, 0)
+    checked(manager.get(f'/api/visits/{overdiscounted}/settlement'), 409, OVERDISCOUNT_REASON)
+    checked(cashier.post('/api/payments', json=payment(overdiscounted, 1_000)), 409, OVERDISCOUNT_REASON)
 
 
 def test_s3_dues_matches_settlement(clients):

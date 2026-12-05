@@ -6,7 +6,7 @@ import hmac
 import os
 import secrets
 import uuid
-from .domain import authorize_order, revision, status_refresh, invoice, invoice_balance
+from .domain import authorize_order, revision, status_refresh, invoice, invoice_balance, invoice_review_reason
 from .charge_queries import FINANCIAL_DUES_SQL,orders_sql
 from .financial_state import ensure_financial_open
 from .ksk_billing_migration import VERSION as KSK_BILLING_VERSION
@@ -761,7 +761,9 @@ def dues_rows(c,since=None):
     rows = [dict(row) for row in c.execute(FINANCIAL_DUES_SQL, (since or today_start_utc(),))]
     for row in rows:
         balance = invoice_balance(row['charged'], row['paid'], row['unpriced_count'])
-        row.update(due=balance['due'], refund_due=balance['refund_due'])
+        review_reason = invoice_review_reason(row['charged'])
+        row.update(due=balance['due'], refund_due=balance['refund_due'],
+                   needs_review=review_reason is not None, review_reason=review_reason)
     return rows
 
 

@@ -3,7 +3,7 @@ from playwright.sync_api import expect
 
 from tests.ksk_cases import ok
 from tests.ksk_mau03_cases import setup_mau03
-from tests.s3_dues_cases import approve_discount, seed_dues_visits
+from tests.s3_dues_cases import OVERDISCOUNT_REASON, approve_discount, overdiscount_visit, seed_dues_visits
 from tests.test_s2e_settlements import payment
 
 from .browser_helpers import go, pick, settle
@@ -40,6 +40,25 @@ def test_s3_manager_report_uses_negative_refund_due(login_ui5, clients):
     settle(page)
     expect(row.locator('td').last.locator('.report-negative')).to_have_text('−25.000 đ')
     assert settlement_requests == []
+
+
+def test_s3_manager_report_shows_review_warning_in_dues_row(login_ui5, clients):
+    overdiscounted, unpaid = seed_dues_visits(clients, [100_000, 100_000])
+    overdiscount_visit(clients, overdiscounted)
+    page = go(login_ui5('manager', width=390), 'manager')
+
+    with page.expect_response(lambda response: response.url.endswith('/api/dues')) as dues:
+        page.locator('[data-tab=report]').click()
+    assert dues.value.ok
+    settle(page)
+    table = page.locator('section.card').filter(has=page.get_by_role('heading', name='Công nợ theo lượt', exact=True))
+    row = table.locator('tbody tr').filter(has=page.get_by_text(f'#{overdiscounted}', exact=True))
+    warning = row.get_by_text('Cần kiểm tra', exact=True)
+    expect(warning).to_be_visible()
+    expect(warning).to_have_attribute('title', OVERDISCOUNT_REASON)
+    normal_row = table.locator('tbody tr').filter(has=page.get_by_text(f'#{unpaid}', exact=True))
+    expect(normal_row).to_be_visible()
+    expect(normal_row.get_by_text('Cần kiểm tra', exact=True)).to_have_count(0)
 
 
 def test_s3_manual_scan_resolves_member_before_open(login_ui5, clients, operator):

@@ -6,6 +6,7 @@ import pytest
 
 from app import database, main
 from .s3_dues_cases import (
+    test_s3_dues_lists_overdiscount_visit_without_blocking_other_visits as test_s3_dues_lists_overdiscount_visit_without_blocking_other_visits,
     test_s3_dues_matches_settlement as test_s3_dues_matches_settlement,
     test_s3_dues_query_count_is_constant as test_s3_dues_query_count_is_constant,
     test_s3_dues_still_forbidden_for_reception as test_s3_dues_still_forbidden_for_reception,

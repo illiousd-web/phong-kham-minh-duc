@@ -1593,6 +1593,9 @@ function r6Present(page) {
  }
  if(page==='manager'&&sel.mgrTab==='report'){
   root.classList.add('r6-report');
+  for(const warning of root.querySelectorAll('[data-dues-review]')){
+   warning.textContent='Cần kiểm tra';
+  }
   const form=root.querySelector('[data-form=manual-report]');
   if(form){const aside=document.createElement('section');aside.className='card r6-report-period';aside.innerHTML='<h2>Kỳ báo cáo</h2>';aside.append(form);const contents=group('r6-report-data',[...root.children].filter(x=>!x.classList.contains('tabs')));root.append(group('r6-report-layout',[aside,contents]));}
  }
@@ -1746,9 +1749,10 @@ function vietnamToday() {
  return day.year+'-'+day.month+'-'+day.day;
 }
 function managerDueRows(dues) {
- return dues.filter(row=>row.due>0||row.refund_due>0||row.unpriced_count>0).map(row=>{
+ return dues.filter(row=>row.needs_review||row.due>0||row.refund_due>0||row.unpriced_count>0).map(row=>{
   const balance=row.unpriced_count?'CHƯA CÓ GIÁ':reportMoney(row.refund_due>0?-row.refund_due:row.due);
-  return `<tr><td>#${row.visit_id}</td><td>${esc(row.patient_name)}</td><td>${reportMoney(row.charged)}</td><td>${reportMoney(row.paid)}</td><td>${balance}</td></tr>`;
+  const warning=row.needs_review?`<div><span class="status warn" data-dues-review title="${esc(row.review_reason)}"></span></div>`:'';
+  return `<tr><td>#${row.visit_id}</td><td>${esc(row.patient_name)}${warning}</td><td>${reportMoney(row.charged)}</td><td>${reportMoney(row.paid)}</td><td>${balance}</td></tr>`;
  });
 }
 async function managerScreen(){
