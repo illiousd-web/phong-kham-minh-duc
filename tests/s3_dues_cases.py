@@ -66,7 +66,7 @@ def test_s3_dues_lists_overdiscount_visit_without_blocking_other_visits(clients)
     flagged = dues[overdiscounted]
     assert flagged['needs_review'] is True
     assert flagged['review_reason'] == OVERDISCOUNT_REASON
-    assert tuple(flagged[field] for field in fields) == (-25_000, 10_000, 0, 35_000, 0)
+    assert tuple(flagged[field] for field in fields) == (-25_000, 10_000, None, None, 0)
     checked(manager.get(f'/api/visits/{overdiscounted}/settlement'), 409, OVERDISCOUNT_REASON)
     checked(cashier.post('/api/payments', json=payment(overdiscounted, 1_000)), 409, OVERDISCOUNT_REASON)
 
