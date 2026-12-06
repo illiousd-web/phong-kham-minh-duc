@@ -144,7 +144,7 @@ def test_unpriced_only_visit_remains_in_cashier_queue_even_if_known_balance_zero
     assert overview['unpriced_count'] > 0 and overview['outstanding'] is None
     dues = client.get('/api/dues', headers=actors['thungan']).json()
     assert next(d for d in dues if d['visit_id'] == vid)['unpriced_count'] == 1
-    assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == sum(d['charged'] > d['paid'] or d['unpriced_count'] > 0 for d in dues)
+    assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == sum(d['needs_review'] or d['charged'] > d['paid'] or d['unpriced_count'] > 0 for d in dues)
     # Chưa có khoản nào có giá: 3 × 0 = 0 nên thu tạm nào cũng vượt trần, phải xác nhận.
     refused = payment(actors, vid, 50000)
     assert refused.status_code == 409 and 'vượt trần' in refused.json()['detail']
@@ -296,7 +296,7 @@ def test_unpriced_visit_older_than_latest_hundred_still_appears(actors):
     try:
         dues = client.get('/api/dues', headers=actors['thungan']).json()
         assert next(d for d in dues if d['visit_id'] == vid)['unpriced_count'] == 1
-        assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == sum(d['charged'] > d['paid'] or d['unpriced_count'] > 0 for d in dues)
+        assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == sum(d['needs_review'] or d['charged'] > d['paid'] or d['unpriced_count'] > 0 for d in dues)
     finally:
         with db(True) as c:
             for item in newer:

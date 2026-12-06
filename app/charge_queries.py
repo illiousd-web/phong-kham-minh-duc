@@ -39,20 +39,27 @@ WHERE t.charged<>t.paid OR t.unpriced_count>0 OR t.created_at>=?
 ORDER BY t.id DESC'''
 
 
-FINANCIAL_DUES_SQL=DUES_CTES+''',
+# Main's unpaid/unpriced queue, plus visits that need review before their balance can be known.
+CASHIER_WAITING='''(t.charged<0 OR t.charged>t.paid OR t.unpriced_count>0)
+ AND NOT EXISTS (SELECT 1 FROM active_visit_settlements s WHERE s.visit_id=t.id)'''
+
+FINANCIAL_DUES_SQL=DUES_CTES+f''',
      pending_close AS (SELECT v.id FROM visits v
          WHERE v.status='completed' AND NOT EXISTS (
              SELECT 1 FROM legacy_completed_visits legacy WHERE legacy.visit_id=v.id))
 SELECT t.id AS visit_id,p.code AS patient_code,p.full_name AS patient_name,t.charged,t.paid,t.unpriced_count,
-       CASE WHEN pending_close.id IS NOT NULL THEN 1 ELSE 0 END AS financial_pending
+       CASE WHEN pending_close.id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM active_visit_settlements s WHERE s.visit_id=t.id)
+           THEN 1 ELSE 0 END AS financial_pending,
+       CASE WHEN {CASHIER_WAITING} THEN 1 ELSE 0 END AS cashier_waiting
 FROM t JOIN patients p ON p.id=t.patient_id
 LEFT JOIN pending_close ON pending_close.id=t.id
-WHERE (t.charged<>t.paid OR t.unpriced_count>0 OR pending_close.id IS NOT NULL
+WHERE t.charged<0 OR ((t.charged<>t.paid OR t.unpriced_count>0 OR pending_close.id IS NOT NULL
        OR (t.created_at>=? AND (
            NOT EXISTS (SELECT 1 FROM ksk_admissions a WHERE a.visit_id=t.id)
            OR EXISTS (SELECT 1 FROM charges x WHERE x.visit_id=t.id)
            OR EXISTS (SELECT 1 FROM payments p WHERE p.visit_id=t.id))))
- AND NOT EXISTS (SELECT 1 FROM active_visit_settlements s WHERE s.visit_id=t.id)
+ AND NOT EXISTS (SELECT 1 FROM active_visit_settlements s WHERE s.visit_id=t.id))
 ORDER BY t.id DESC'''
 
 
@@ -76,7 +83,5 @@ def orders_sql(where='',hide_results=False,limit=100,include_versions=True):
  FROM candidates ORDER BY id DESC'''
 
 
-# Cùng t và điều kiện nợ với /dues; không tải tên hoặc danh sách về Python.
-DUES_COUNT_SQL=DUES_CTES+'''
-SELECT COUNT(*) FROM t WHERE (t.charged>t.paid OR t.unpriced_count>0)
- AND NOT EXISTS (SELECT 1 FROM active_visit_settlements s WHERE s.visit_id=t.id)'''
+# Đếm cùng điều kiện với hàng chờ thu ngân, trực tiếp trong SQL.
+DUES_COUNT_SQL=DUES_CTES+'\nSELECT COUNT(*) FROM t WHERE '+CASHIER_WAITING

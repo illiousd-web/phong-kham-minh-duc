@@ -34,7 +34,7 @@ PROGRESS_SQL = f'''WITH members AS (
     WHERE o.category='lab' AND o.status='approved'
         AND (TRIM(COALESCE(o.result_text,''))<>'' OR COALESCE(o.file_name,'')<>'')
 ), progress AS (
-    SELECT m.*, 1 AS total, COALESCE(ab.active,0) AS absent,
+    SELECT m.*, a.visit_id, 1 AS total, COALESCE(ab.active,0) AS absent,
         CASE WHEN a.member_id IS NOT NULL THEN 1 ELSE 0 END AS admitted,
         CASE WHEN lab.member_id IS NOT NULL THEN 1 ELSE 0 END AS lab,
         CASE WHEN i.member_id IS NOT NULL THEN 1 ELSE 0 END AS physical,
@@ -114,7 +114,7 @@ def install_k3a(app, db, principal, require, audit, now):
                 data['contract_id'] = group['contract_id']
                 data['billing_closed'] = bool(group['billing_closed'])
             if stage is not None:
-                columns = 'id,full_name,patient_code,employee_code,package_name,absent,admitted,signed,delivered'
+                columns = 'id,id AS member_id,visit_id,full_name,patient_code,employee_code,package_name,absent,admitted,signed,delivered'
                 if permissions['manage']:
                     columns += ',absence_reason,returned_on,method,recipient,notes'
                 data['members'] = [dict(row) for row in c.execute(
