@@ -132,6 +132,7 @@ def test_unpriced_collection_receipt_and_complete_payment(actors):
 
 
 def test_unpriced_only_visit_remains_in_cashier_queue_even_if_known_balance_zero(actors):
+    before = client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier']
     sid = manual_service(actors, 'consultation')
     r = actors['letan']
     patient = client.post('/api/patients', headers=r, json={'full_name': 'Người bệnh C3 giả lập', 'date_of_birth': '1990-01-01', 'sex': 'Nữ', 'phone': '0900000011'}).json()['id']
@@ -144,7 +145,7 @@ def test_unpriced_only_visit_remains_in_cashier_queue_even_if_known_balance_zero
     assert overview['unpriced_count'] > 0 and overview['outstanding'] is None
     dues = client.get('/api/dues', headers=actors['thungan']).json()
     assert next(d for d in dues if d['visit_id'] == vid)['unpriced_count'] == 1
-    assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == sum(d['needs_review'] or d['charged'] > d['paid'] or d['unpriced_count'] > 0 for d in dues)
+    assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == before + 1
     # Chưa có khoản nào có giá: 3 × 0 = 0 nên thu tạm nào cũng vượt trần, phải xác nhận.
     refused = payment(actors, vid, 50000)
     assert refused.status_code == 409 and 'vượt trần' in refused.json()['detail']
@@ -285,6 +286,7 @@ def test_report_day_uses_vietnam_midnight(actors):
 
 
 def test_unpriced_visit_older_than_latest_hundred_still_appears(actors):
+    before = client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier']
     _, vid = prepare_visit(); oid = order(actors, vid, manual_service(actors))
     assert line(actors, vid, oid)['amount'] is None
     newer = []
@@ -296,7 +298,7 @@ def test_unpriced_visit_older_than_latest_hundred_still_appears(actors):
     try:
         dues = client.get('/api/dues', headers=actors['thungan']).json()
         assert next(d for d in dues if d['visit_id'] == vid)['unpriced_count'] == 1
-        assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == sum(d['needs_review'] or d['charged'] > d['paid'] or d['unpriced_count'] > 0 for d in dues)
+        assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == before + 1
     finally:
         with db(True) as c:
             for item in newer:

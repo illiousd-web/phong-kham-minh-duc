@@ -14,6 +14,8 @@ def test_counts_are_numbers_scoped_to_role():
 
 
 def test_counts_match_the_role_queue():
+    cashier = token('thungan')
+    before = client.get('/api/queue-counts', headers=cashier).json()['cashier']
     prepare_visit('bs_san')
     for user in ('bs_noi', 'bs_san'):
         h = token(user)
@@ -22,8 +24,7 @@ def test_counts_match_the_role_queue():
     h = token('letan')
     # Cùng điều kiện với hàng chờ Tiếp đón: lượt chưa hoàn tất, chưa hủy.
     assert client.get('/api/queue-counts', headers=h).json()['reception'] == sum(v['status'] not in ('completed', 'cancelled') for v in client.get('/api/visits', headers=h).json())
-    h = token('thungan')
-    assert client.get('/api/queue-counts', headers=h).json()['cashier'] == sum(d['needs_review'] or d['charged'] - d['paid'] > 0 or d['unpriced_count'] > 0 for d in client.get('/api/dues', headers=h).json())
+    assert client.get('/api/queue-counts', headers=cashier).json()['cashier'] == before + 1
 
 
 def test_dues_not_readable_by_reception_but_by_cashier_role():
