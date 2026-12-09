@@ -74,7 +74,8 @@ const S2ESettlement={
   const list=await api('/financial-settlements?closed='+closed+'&offset='+this.offset);
   const selected=list.items.find(item=>item.visit_id===sel.financialVisit);
   const rows=list.items.map(item=>({id:item.visit_id,name:item.patient_name,
-   sub:item.patient_code+' · Lượt #'+item.visit_id+' · '+showDay(item.created_at)}));
+   sub:item.patient_code+' · Lượt #'+item.visit_id+' · '+showDay(item.created_at),
+   amount:item.needs_review?'CHƯA XÁC ĐỊNH':''}));
   const page=Math.floor(this.offset/50)+1;
   const pager=this.pager(page>1?page-1:0,list.has_more?page+1:0,'management','Trang '+page);
   const tabs=admin?`<nav class="r4-tabs" aria-label="Trạng thái tài chính">
@@ -82,7 +83,10 @@ const S2ESettlement={
    <button type="button" data-s2e-settlement-view="closed" aria-pressed="${closed}">Đã kết thúc</button>
    </nav>`:'';
   let detail='';
-  if(selected){
+  if(selected?.needs_review){
+   detail=card('<p><strong>CHƯA XÁC ĐỊNH</strong></p><p id="s2e-review-reason"></p>',
+    selected.patient_name+' · Lượt #'+selected.visit_id);
+  }else if(selected){
    const state=await api('/visits/'+selected.visit_id+'/settlement');
    const closure=state.financial_settlement;
    const amounts=[['Phải thu',money(state.billing.charged)],['Đã thu',money(state.billing.paid)]];
@@ -90,7 +94,12 @@ const S2ESettlement={
    detail=card(stats(amounts),selected.patient_name+' · Lượt #'+selected.visit_id)+this.actions(selected.visit_id,state,selected.patient_name);
   }
   const queue=card(r4Queue(rows,'financial-visit',selected?.visit_id,'Không có lượt nào.')+pager,title);
-  return {html:tabs+`<div class="r4-layout"><aside>${queue}</aside><div>${detail}</div></div>`};
+  return {
+   html:tabs+`<div class="r4-layout"><aside>${queue}</aside><div>${detail}</div></div>`,
+   after(){
+    if(selected?.needs_review)document.getElementById('s2e-review-reason').textContent=selected.review_reason;
+   }
+  };
  },
 
  async submit(button){
