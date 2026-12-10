@@ -1,23 +1,17 @@
 """Daily backup job for the Windows server (Task Scheduler, 20:00).
 
-backup -> authenticate/verify the new file -> optional copy to a declared
-external drive -> status file + warnings. Old good backups are never removed
+backup -> authenticate/verify the new file -> status file + warnings. Old good backups are never removed
 before a new one is verified; retention comes from CLINIC_BACKUP_KEEP (14 on the
 server in the Windows installer configuration) and the CLINIC_BACKUP_TOTAL_MB
 budget, always keeping at least 3 verified backups (all of them when fewer than 3
 exist). "Verified" means the file's SHA-256 still equals the one recorded right after
 the decrypt check; a mismatch marks the backup corrupt. When the disk is too full to
 create the new backup, old ones (corrupt first, then oldest) are deleted only if that
-frees enough space under the same floor; otherwise nothing is deleted and the job stops. The external drive copy is an
-opt-in (CLINIC_EXTERNAL_BACKUP=1), off by default. Also warns when the HTTPS
-certificate is missing/unreadable or has < 60 days left.
+frees enough space under the same floor; otherwise nothing is deleted and the job
+stops. External destinations are blocked, even if legacy settings request them.
 
-The external drive is recognised by a marker file, not by drive letter, so a
-USB stick that comes back as E: or F: is still found. A drive on the same
-volume as the data folder is rejected: it would not survive an SSD failure.
-
-Exit codes: 0 = backup verified (external copy done or absent < 3 days),
-3 = backup verified but a warning needs attention, 1 = backup failed.
+Exit codes: 0 = backup verified, 3 = backup verified with a warning,
+1 = backup failed.
 """
 import argparse
 from datetime import datetime, timedelta, timezone
@@ -29,6 +23,8 @@ import string
 import subprocess
 import sys
 import tempfile
+
+from scripts.backup_policy import OFFSITE_COPY_ALLOWED, OFFSITE_WARNING, offsite_requested, require_local_destination
 
 MARKER_DIR = 'MinhDuc-SaoLuu'
 MARKER_FILE = 'minhduc-backup-target.json'
@@ -85,6 +81,8 @@ def find_external(roots, target_id, data_dir):
 def evaluate(state, external_config, now):
     """Pure decision: list of Vietnamese warnings for the operator."""
     warnings = []
+    if state.get('offsite_blocked'):
+        warnings.append(OFFSITE_WARNING)
     if state.get('last_error'):
         warnings.append('Sao lưu tối gần nhất THẤT BẠI: ' + state['last_error'])
     last_ok = parse(state.get('last_success_utc'))
@@ -302,11 +300,16 @@ def run(args, now=None):
         state = json.loads(state_path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         state = {}
+    state['offsite_blocked'] = not OFFSITE_COPY_ALLOWED and offsite_requested(os.environ)
     if getattr(args, 'catchup', False) and should_defer_catchup(state, now):
+        if state['offsite_blocked']:
+            state['warnings'] = evaluate(state, None, now)
+            write_json(state_path, state)
+            publish_alert(args.alert_file, state['warnings'], now)
         print('Sao lưu bù tạm hoãn trong giờ làm việc; lịch 20:00 tiếp tục chạy.')
         return 0
     external = None
-    if args.external_config and Path(args.external_config).exists():
+    if OFFSITE_COPY_ALLOWED and args.external_config and Path(args.external_config).exists():
         external = json.loads(Path(args.external_config).read_text(encoding='utf-8'))
     if not external_enabled(external):
         external = None
@@ -316,7 +319,10 @@ def run(args, now=None):
     corrupt = set()
     for key in ('external_error', 'over_budget', 'pruned', 'freed_for_space', 'space_error'):
         state.pop(key, None)
+    local_directory = False
     try:
+        directory = require_local_destination(directory)
+        local_directory = True
         # 0. Disk too full for the new backup: delete old ones (corrupt first, then oldest)
         #    only if that frees enough while keeping >= 3 verified; otherwise stop, delete nothing.
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -377,7 +383,7 @@ def run(args, now=None):
         state['last_failure_utc'] = now.isoformat()
         code = 1
     if items is None:
-        items = list_backups(directory) if directory.exists() else []
+        items = list_backups(directory) if local_directory and directory.exists() else []
     corrupt.update(i['name'] for i in items if i['corrupt'])
     state['backup_count'] = len(items)
     state['verified_count'] = sum(1 for i in items if i['verified'])

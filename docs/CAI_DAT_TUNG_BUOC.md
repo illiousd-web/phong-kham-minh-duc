@@ -16,7 +16,7 @@ Máy chủ của phòng khám dùng Windows **giao diện tiếng Anh**. Vì v�
 | Tài khoản Windows có quyền quản trị | Khi Windows hỏi, phải chọn được "Yes". |
 | Internet trong lúc cài | Cài xong thì phần mềm chạy trong mạng nội bộ, không cần Internet. |
 | Google Chrome trên máy chủ và máy trạm | Chưa có thì cài trước. Máy trạm Windows 7: xem mục 4a. |
-| **Một USB riêng để cất khóa sao lưu** | Bắt buộc. Cất nơi an toàn, không cắm thường trực vào máy chủ. |
+| **Giấy và chỗ cất khóa kín** | Dùng để cất bản giấy của khóa giải mã theo mục Rủi ro đã chấp nhận. |
 | Giấy bút | Ghi lại địa chỉ phần mềm và 8 ký tự "vân tay". |
 
 **Trước khi cài**, đặt giữ IP cho máy chủ trên modem (mục *DHCP Reservation*, *Address Reservation* hoặc *Static Lease*, tùy loại modem). Nếu không vào được modem, xem mục 8, lỗi "IP động".
@@ -68,7 +68,7 @@ Bộ cài làm 13 bước, mỗi bước in **[ĐẠT]**, **[LƯU Ý]** hoặc *
 
 **Khi thấy HOÀN TẤT**, làm ngay 3 việc:
 
-1. Mở thư mục `C:\ProgramData\MinhDuc\quantri` (dán đường dẫn này vào thanh địa chỉ của File Explorer), chép tệp **`backup.key`** sang **USB riêng**, cất nơi an toàn. **Mất tệp này thì không mở được bản sao lưu.**
+1. Cùng người hỗ trợ làm mục **Rủi ro đã chấp nhận** bên dưới để cất bản giấy của khóa giải mã.
 2. Nếu bộ cài báo cần khởi động lại: **Start → Power → Restart**.
 3. Bấm đúp biểu tượng **"Phòng khám Minh Đức"** trên Desktop, đăng nhập bằng tài khoản quản trị vừa tạo.
 
@@ -120,11 +120,22 @@ Windows 7 đã hết hỗ trợ từ 01/2020; bản Chrome cuối cho Windows 7 
   - Hết ngân sách dung lượng: chỉ xóa bản cũ nhất sau khi bản mới đã kiểm. Ổ gần đầy không đủ chỗ tạo bản mới: được xóa bản cũ nhất (bản hỏng trước) để lấy chỗ. Cả hai trường hợp **giữ tối thiểu 3 bản đã kiểm nếu đang có từ 3 bản trở lên; đang có ít hơn 3 thì giữ tất cả**. Xóa trong giới hạn đó vẫn không đủ chỗ thì **dừng, không xóa bản nào** và báo.
   - `KIEM_TRA` báo mục *Sao lưu* KHÔNG ĐẠT (kèm lý do và việc cần làm) khi vượt ngân sách, khi có dưới 3 bản đã kiểm, hoặc khi có bản hỏng.
   - Máy cài bằng bản cũ (giữ 30 bản) tự chuyển sang 14 khi chạy lại `CAI_DAT.bat` hoặc `CAP_NHAT.bat`, và chỉ xóa bớt sau lần sao lưu mới đầu tiên đã kiểm; mật khẩu không đổi.
-- **Không có bản sao lưu ngoài máy chủ: nếu máy chủ hỏng hoặc bị mất thì mất toàn bộ dữ liệu.**
 - **Chứng chỉ HTTPS** có hạn 1 năm. Khi còn **dưới 60 ngày**, hoặc khi chứng chỉ bị thiếu/hỏng, tệp cảnh báo trên Desktop và báo cáo `KIEM_TRA` sẽ nhắc. Làm theo mục 6a.
 - Không tắt **Microsoft Defender** hay **Windows Firewall**.
 
 ---
+
+## Rủi ro đã chấp nhận
+
+Theo quyết định ngày 10/12/2026, toàn bộ bản sao lưu chỉ nằm trên máy chủ. Hỏng ổ, mất máy hoặc mã độc tống tiền có thể làm mất cả dữ liệu đang dùng lẫn các bản sao lưu. Mất khóa giải mã đồng nghĩa mất khả năng dùng mọi bản sao lưu được mã hóa bằng khóa đó.
+
+Chủ máy và người hỗ trợ cất **bản giấy của khóa giải mã**, riêng với máy chủ. Khi ở trực tiếp trước máy chủ, mở PowerShell bằng quyền quản trị ngoài phiên ghi transcript hoặc chia sẻ màn hình, rồi hiển thị khóa dạng Base64:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\ProgramData\MinhDuc\quantri\backup.key'))
+```
+
+Chép tay đủ từng ký tự, phân biệt hoa/thường và giữ dấu `=` cuối. Đối chiếu lại với màn hình, đóng cửa sổ rồi niêm phong giấy ở nơi khóa kín. Không chụp ảnh, gửi chuỗi này qua mạng hay chép bản sao dữ liệu ra ngoài máy. Khi cần phục hồi, người hỗ trợ nhập lại chuỗi qua lời nhắc kín, giải mã Base64 thành đúng 32 byte trong một tệp đích mới được bảo vệ, rồi dùng chức năng **verify** với một bản sao lưu trước khi đưa khóa vào dùng. Không ghi đè khóa hiện có khi diễn tập.
 
 ## 6. Cập nhật phần mềm
 
@@ -132,7 +143,7 @@ Windows 7 đã hết hỗ trợ từ 01/2020; bản Chrome cuối cho Windows 7 
 2. Chọn lúc vắng bệnh nhân (máy trạm sẽ không vào được khoảng 5–10 phút).
 3. Mở `C:\MinhDuc\deploy\windows`, bấm đúp **`CAP_NHAT.bat`** → **Yes**.
 4. Bộ cập nhật hỏi dùng tệp `.zip` mới nhất trong Downloads → gõ **C**.
-5. Máy tự làm: sao lưu → kiểm bản sao lưu → dừng dịch vụ → thay mã → cài thư viện → cập nhật cấu trúc dữ liệu → bật dịch vụ → kiểm tra.
+5. Máy tự làm: dừng dịch vụ web → sao lưu → kiểm bản sao lưu → thay mã → cài thư viện → cập nhật cấu trúc dữ liệu → bật dịch vụ → kiểm tra.
    - Thấy **CẬP NHẬT THÀNH CÔNG** là xong.
    - Thấy **ĐÃ QUAY VỀ BẢN CŨ**: phần mềm vẫn chạy bản trước, dữ liệu được khôi phục về lúc trước cập nhật. Gửi thư mục `C:\ProgramData\MinhDuc\nhatky` cho người hỗ trợ.
 
@@ -197,7 +208,7 @@ In trang này, đánh dấu từng ô. Chỉ dùng dữ liệu giả lập khi t
 
 - [ ] Bộ cài báo **HOÀN TẤT**; mục KHÔNG ĐẠT duy nhất được chấp nhận ở máy mới cài là *Sao lưu* với lý do "mới có 1 bản đã kiểm, cần ít nhất 3" (sau 2 đêm phải ĐẠT).
 - [ ] Khi cài, **gõ mật khẩu có dấu** (ví dụ mật khẩu `postgres` nếu máy đã có PostgreSQL): bộ cài đạt và đăng nhập lại được bằng đúng mật khẩu đó. Ghi rõ ô nào đã gõ có dấu.
-- [ ] Đã chép `backup.key` sang USB riêng; USB này cất tách khỏi máy chủ.
+- [ ] Đã đối chiếu và niêm phong bản giấy của khóa giải mã, cất riêng với máy chủ.
 - [ ] Đã ghi địa chỉ phần mềm (`https://IP:8443`) và 8 ký tự vân tay chứng chỉ.
 - [ ] Khởi động lại máy chủ; **không đăng nhập Windows**, từ máy trạm vẫn mở được phần mềm (dịch vụ tự chạy).
 - [ ] Biểu tượng "Phòng khám Minh Đức" trên máy chủ mở Chrome, **không có cảnh báo chứng chỉ**.
@@ -224,6 +235,6 @@ In trang này, đánh dấu từng ô. Chỉ dùng dữ liệu giả lập khi t
 - Dịch vụ `MinhDuc` (WinSW) chạy `python -m scripts.with_env clinic.env scripts.run_lan`, khởi động trễ tự động, phụ thuộc `postgresql-x64-17`, tự chạy lại sau 10/30/60 giây; nhật ký xoay vòng 5 tệp × 5 MB trong `logs\service`, nhật ký ứng dụng như cũ.
 - PostgreSQL: thêm `include_if_exists = 'minhduc-8gb.conf'` cuối `postgresql.conf` (bản cũ lưu `postgresql.conf.truoc-minhduc-…`), `pg_hba.conf` chỉ còn 127.0.0.1/::1 SCRAM (bản cũ được lưu). Cơ sở dữ liệu tạo với bảng mã UTF8.
 - Tường lửa: nhóm quy tắc `MinhDuc`: cho phép TCP 8443 tới IP máy chủ, chỉ từ dải LAN hiện tại, hồ sơ Private/Domain; chặn 5432 từ mạng.
-- Sao lưu: tác vụ `MinhDuc - Sao luu 20h` chạy dưới SYSTEM, `scripts.backup_job`: sao lưu mã hóa → giải mã thử và kiểm SHA-256 từng tệp (bản lỗi bị xóa, không xóa bản cũ nào) → ghi tệp đánh dấu `.verified` → **chỉ sau đó** mới xóa theo số lượng (`CLINIC_BACKUP_KEEP=14`, do bộ cài quản lý, `CAI_DAT`/`CAP_NHAT` tự đặt lại) và theo ngân sách `CLINIC_BACKUP_TOTAL_MB`, luôn giữ tối thiểu 3 bản đã kiểm nếu đang có từ 3 bản (ít hơn thì giữ tất cả) → trạng thái `backup-status.json`, cảnh báo trên Desktop chung và nhật ký sự kiện Windows (sao lưu lỗi, bản hỏng, ổ gần đầy, vượt ngân sách, chứng chỉ HTTPS thiếu/hỏng/còn dưới 60 ngày). "Đã kiểm" = SHA-256 thực tế của tệp trùng SHA-256 ghi trong `.verified`. Trước khi tạo bản mới, nếu ổ không đủ chỗ thì chỉ xóa bản cũ (bản hỏng trước) khi việc đó đủ chỗ mà vẫn giữ mức tối thiểu trên; không thì dừng, không xóa. Ổ ngoài là tùy chọn ẩn, mặc định tắt: chỉ bật khi chạy `CAI_DAT` với biến môi trường `MINHDUC_SAO_LUU_NGOAI=1` (ghi `CLINIC_EXTERNAL_BACKUP=1` vào `clinic.env`).
+- Sao lưu: tác vụ `MinhDuc - Sao luu 20h` chạy dưới SYSTEM, `scripts.backup_job`: sao lưu mã hóa → giải mã thử và kiểm SHA-256 từng tệp (bản lỗi bị xóa, không xóa bản cũ nào) → ghi tệp đánh dấu `.verified` → **chỉ sau đó** mới xóa theo số lượng (`CLINIC_BACKUP_KEEP=14`, do bộ cài quản lý, `CAI_DAT`/`CAP_NHAT` tự đặt lại) và theo ngân sách `CLINIC_BACKUP_TOTAL_MB`, luôn giữ tối thiểu 3 bản đã kiểm nếu đang có từ 3 bản (ít hơn thì giữ tất cả) → trạng thái `backup-status.json`, cảnh báo trên Desktop chung và nhật ký sự kiện Windows (sao lưu lỗi, bản hỏng, ổ gần đầy, vượt ngân sách, chứng chỉ HTTPS thiếu/hỏng/còn dưới 60 ngày). "Đã kiểm" = SHA-256 thực tế của tệp trùng SHA-256 ghi trong `.verified`. Trước khi tạo bản mới, nếu ổ không đủ chỗ thì chỉ xóa bản cũ (bản hỏng trước) khi việc đó đủ chỗ mà vẫn giữ mức tối thiểu trên; không thì dừng, không xóa. Bộ cài và bộ cập nhật tắt cả hai đường sao chép ngoài máy. Nếu cấu hình bị bật lại, tác vụ chặn sao chép và KIEM_TRA hiển thị cảnh báo. Đích sao lưu phải là ổ cục bộ cố định của máy chủ.
 - Gia hạn chứng chỉ: `GIA_HAN_CHUNG_CHI.bat` → `scripts.install_cert` theo giai đoạn `prepare` (ghi `server.*.moi-<thời điểm>` cạnh tệp cũ) → đặt ACL, kiểm `NT SERVICE\MinhDuc` đọc được → `verify` → `commit` (bản cũ thành `server.*.cu-<thời điểm>`) → khởi động lại, kiểm số sê-ri chứng chỉ dịch vụ đang dùng; lỗi ở bất kỳ giai đoạn nào thì `rollback`, chỉ báo "đã trả chứng chỉ cũ" khi HTTPS sau khôi phục đạt (mã 50), khôi phục lỗi thì mã 51. Khóa máy chủ mới, cùng tên/IP, CA giữ nguyên. Kết quả ghi `nhatky\ket-qua-gia-han.json`. `CAI_DAT` chạy lại khi chứng chỉ còn dưới 60 ngày (cùng IP) cũng gia hạn theo cách này.
 - Cập nhật lỗi sau khi đã đổi cấu trúc dữ liệu: cơ sở dữ liệu lỗi được **đổi tên** thành `minhduc_loi_<thời điểm>` (không xóa), tệp đính kèm lỗi đổi tên `attachments.loi-<thời điểm>`; khôi phục từ bản sao lưu vừa kiểm tra.

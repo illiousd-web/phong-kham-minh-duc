@@ -26,6 +26,8 @@ from app.resources import LIMITS
 from app.storage import tree_bytes, require_space, free_bytes, StorageLimitError
 from app.ui_settings import FILE_NAME as SETTINGS_NAME, settings_path, load_settings, parse_settings, serialize, write_settings, DEFAULTS as SETTINGS_DEFAULTS
 
+from scripts.backup_policy import OFFSITE_COPY_ALLOWED, OFFSITE_WARNING, offsite_requested, require_local_destination
+
 MAGIC = b'MDCLINIC1'
 CHUNK = 1024*1024
 
@@ -166,14 +168,14 @@ def space_required(destination):
 def backup(destination, key_path, prune=True, enforce_budget=True):
     """prune/enforce_budget=False: caller (Windows scripts.backup_job) verifies the new
     file first and only then applies retention and the size budget."""
+    destination=require_local_destination(destination)
     key=key_bytes(key_path)
     keep=int(os.getenv('CLINIC_BACKUP_KEEP','7'))
     if not 2<=keep<=30:raise ValueError('Retention must keep 2 to 30 backups')
-    offsite=os.getenv('CLINIC_BACKUP_OFFSITE_DIR','')
-    required=os.getenv('CLINIC_REQUIRE_OFFSITE','0')
+    offsite=os.getenv('CLINIC_BACKUP_OFFSITE_DIR','') if OFFSITE_COPY_ALLOWED else ''
+    required=os.getenv('CLINIC_REQUIRE_OFFSITE','0') if OFFSITE_COPY_ALLOWED else '0'
     if required not in ('0','1'):raise ValueError('CLINIC_REQUIRE_OFFSITE must be 0 or 1')
     if required=='1' and not offsite:raise ValueError('An encrypted off-server backup destination is required')
-    destination=destination.resolve()
     destination.mkdir(parents=True,exist_ok=True,mode=0o700)
     uploads=Path(os.getenv('CLINIC_UPLOAD_DIR',str(DATA/'attachments')))
     with tempfile.TemporaryDirectory(prefix='.backup-',dir=destination) as temp:
@@ -381,6 +383,8 @@ def main():
         print('Backup key created. Store a separate offline copy.')
     elif args.command=='backup':
         if not args.directory:parser.error('--directory is required')
+        if not OFFSITE_COPY_ALLOWED and offsite_requested(os.environ):
+            print(OFFSITE_WARNING, file=sys.stderr)
         print(backup(args.directory,args.key))
     elif args.command=='verify':
         if not args.file:parser.error('--file is required')

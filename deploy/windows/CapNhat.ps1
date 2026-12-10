@@ -289,6 +289,10 @@ try {
     $guidance = @()
     try {
         $alert = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $Names.AlertFile
+        & {
+            Import-Module (Join-Path $newRoot 'deploy\windows\MinhDuc.Install.psm1') -Force -DisableNameChecking -Scope Local
+            Set-MinhDucLocalBackupPolicy -Paths $P
+        }
         # Dùng CLI trong gói mới vì bản đang cài có thể chưa có cờ --no-prune.
         $r = Invoke-Python -Paths $P -WorkingDirectory $newRoot -Quiet -OkCodes @(0, 3) -Arguments @('-m', 'scripts.with_env', $P.ClinicEnv, 'scripts.backup_job', '--key', $P.BackupKey,
             '--directory', $P.Backups, '--state', $P.BackupState, '--external-config', $P.ExternalCfg, '--alert-file', $alert, '--no-prune')

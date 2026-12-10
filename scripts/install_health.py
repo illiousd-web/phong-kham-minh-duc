@@ -22,6 +22,7 @@ import urllib.request
 
 from app import rust_core
 from scripts.backup_job import MIN_VERIFIED, list_backups
+from scripts.backup_policy import OFFSITE_WARNING, offsite_requested
 
 VN = timezone(timedelta(hours=7))
 VN_OFFSET_MINUTES = 7 * 60
@@ -97,6 +98,7 @@ def collect(env, state_file=None, ca_file=None, timeout=15, local_now=None):
         facts['ui_settings'] = 'missing'
     except (OSError, ValueError):
         facts['ui_settings'] = 'invalid'
+    facts['backup_offsite_requested'] = offsite_requested(env)
     backups = Path(env.get('CLINIC_BACKUP_DIR', str(data / 'backups')))
     try:
         backups_on_disk = list_backups(backups)
@@ -113,7 +115,7 @@ def collect(env, state_file=None, ca_file=None, timeout=15, local_now=None):
         if isinstance(state, dict):
             facts['backup_state'] = {k: state.get(k) for k in (
                 'last_success_utc', 'last_error', 'external_present', 'external_last_copy_utc', 'warnings',
-                'over_budget', 'corrupt')}
+                'over_budget', 'corrupt', 'offsite_blocked')}
             last_success = next((item for item in backups_on_disk if item['name'] == state.get('last_file')), None)
             facts['backup_latest_matches'] = bool(last_success and last_success['verified'] and
                 last_success['size'] == state.get('last_size_bytes') and
@@ -310,7 +312,9 @@ def evaluate(facts, now=None):
     else:
         add(title, False, 'Chưa xác nhận được lần sao lưu thành công gần nhất — chạy sao lưu hoặc báo người hỗ trợ')
     external = facts.get('external_declared')
-    if external:
+    if facts.get('backup_offsite_requested') or state.get('offsite_blocked'):
+        add('Sao lưu chỉ trên máy chủ', False, OFFSITE_WARNING + ' Báo người hỗ trợ kiểm tra cấu hình.')
+    elif external:
         copied = state.get('external_last_copy_utc')
         hours = _age_hours(copied, now) if copied else None
         add('Ổ sao lưu ngoài nhận bản sao trong 3 ngày qua', hours is not None and hours <= 72,
