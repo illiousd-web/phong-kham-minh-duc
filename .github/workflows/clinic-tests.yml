@@ -250,8 +250,8 @@ jobs:
           }
           python -c "from _minhduc_core import bmi; assert bmi('200', '80.2') == '20.1'"
           if ($LASTEXITCODE) { throw 'Rust wheel import' }
-          python -m pytest tests/test_ksk_mau03_bmi.py -q
-          if ($LASTEXITCODE) { throw 'Rust BMI equivalence tests' }
+          python -m pytest tests/test_ksk_mau03_bmi.py tests/test_rust_switches.py -q
+          if ($LASTEXITCODE) { throw 'Rust BMI equivalence and switch tests' }
       - name: Build CaiDat_PhongKhamMinhDuc.exe with Inno Setup
         shell: pwsh
         run: |
@@ -407,6 +407,10 @@ jobs:
             $env:MINHDUC_RUST_CORE = '1'
             & $py -c "from pathlib import Path; import _minhduc_core as core; from app import ksk_mau03_bmi as bmi; assert Path(core.__file__).resolve() == Path.cwd() / '_minhduc_core.pyd'; assert not list(Path.cwd().glob('_minhduc_core.cp3*.pyd')); assert bmi.calculate_bmi is core.bmi; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
             if ($LASTEXITCODE) { throw 'Packaged Rust BMI failed' }
+            # R1b: shadow returns Python and counts in memory (no CLINIC_MODE=lan here, so no file is written).
+            $env:MINHDUC_RUST_CORE = 'shadow'
+            & $py -c "from app import ksk_mau03_bmi as bmi, rust_core; assert bmi.calculate_bmi is not bmi._bmi_python; assert bmi.calculate_bmi('200', '80.2') == '20.1'; stats = rust_core.default_stats(); assert stats.path is None; assert {k: stats.totals()['bmi'][k] for k in rust_core.COUNTERS} == {'calls': 1, 'mismatches': 0, 'rust_errors': 0}"
+            if ($LASTEXITCODE) { throw 'Packaged Rust BMI shadow failed' }
           } finally {
             Remove-Item Env:\MINHDUC_RUST_CORE -ErrorAction SilentlyContinue
             Pop-Location
