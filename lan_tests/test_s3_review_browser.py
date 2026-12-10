@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 
 from playwright.sync_api import expect
+import pytest
 
 from tests.ksk_mau03_cases import setup_mau03
 from tests.s3_dues_cases import OVERDISCOUNT_REASON, overdiscount_visit, seed_dues_visits
@@ -81,3 +82,28 @@ def test_s3_allergy_display_reads_patient_after_reception_edit(login_ui5, client
     page.get_by_role('button', name='Mở hồ sơ Mẫu 03', exact=True).click()
     expect(page.locator('.mau03-identity [data-mau03-allergy]')).to_contain_text(current)
     settle(page)
+
+
+@pytest.mark.parametrize('width', [1366, 390])
+def test_s3_financial_settlements_show_review_without_fetching_detail(login_ui5, clients, width):
+    flagged, normal = seed_dues_visits(clients, [100_000, 100_000])
+    overdiscount_visit(clients, flagged)
+    with db(True) as c:
+        c.execute("UPDATE visits SET status='completed' WHERE id IN (?,?)", (flagged, normal))
+
+    page = go(login_ui5('admin', width=width), 'financial-settlements')
+    requests = []
+    page.on('request', lambda request: requests.append(request.url))
+    pick(page, 'financial-visit', flagged)
+    expect(page.get_by_text('CHƯA XÁC ĐỊNH', exact=True)).to_have_count(2)
+    expect(page.get_by_text(OVERDISCOUNT_REASON, exact=True)).to_be_visible()
+    expect(page.locator('[data-s2e-settlement]')).to_have_count(0)
+    no_horizontal_scroll(page)
+
+    pick(page, 'financial-visit', normal)
+    expect(page.get_by_role('button', name='Duyệt miễn thu')).to_be_enabled()
+    assert any(url.endswith(f'/api/visits/{normal}/settlement') for url in requests)
+    pick(page, 'financial-visit', flagged)
+    expect(page.get_by_text(OVERDISCOUNT_REASON, exact=True)).to_be_visible()
+    expect(page.locator('[data-s2e-settlement]')).to_have_count(0)
+    assert not any(f'/api/visits/{flagged}/settlement' in url for url in requests)

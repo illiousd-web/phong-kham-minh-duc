@@ -67,8 +67,23 @@ def test_s3_dues_lists_overdiscount_visit_without_blocking_other_visits(clients)
     assert flagged['needs_review'] is True
     assert flagged['review_reason'] == OVERDISCOUNT_REASON
     assert tuple(flagged[field] for field in fields) == (-25_000, 10_000, None, None, 0)
+    expected_waiting = {unpaid, overdiscounted, partial, unpriced}
+    assert {row['visit_id'] for row in rows if row['cashier_waiting']} == expected_waiting
+    assert checked(cashier.get('/api/queue-counts'))['cashier'] == len(expected_waiting)
     checked(manager.get(f'/api/visits/{overdiscounted}/settlement'), 409, OVERDISCOUNT_REASON)
     checked(cashier.post('/api/payments', json=payment(overdiscounted, 1_000)), 409, OVERDISCOUNT_REASON)
+
+    settled, = seed_dues_visits(clients, [100_000])
+    overdiscount_visit(clients, settled)
+    cashier_id = checked(cashier.get('/api/me'))['id']
+    with database.db(True) as c:
+        # Dữ liệu giả lập cũ có snapshot đã kết thúc, nhưng phí hiện hành đã âm.
+        c.execute("UPDATE visits SET status='completed' WHERE id=?", (settled,))
+        c.execute("""INSERT INTO visit_settlements(visit_id,actor_id,created_at,charged,paid,due,refund_due,kind)
+                     VALUES(?,?,?,100000,100000,0,0,'du_thu')""", (settled, cashier_id, main.NOW()))
+    row = next(row for row in checked(cashier.get('/api/dues')) if row['visit_id'] == settled)
+    assert row['needs_review'] and not row['cashier_waiting']
+    assert checked(cashier.get('/api/queue-counts'))['cashier'] == len(expected_waiting)
 
 
 def test_s3_dues_matches_settlement(clients):

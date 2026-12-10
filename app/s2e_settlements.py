@@ -4,7 +4,7 @@ from datetime import datetime
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .domain import invoice
+from .domain import invoice, invoice_review_reason
 from .financial_state import ensure_financial_open
 from .labels import VN_TZ
 from .self_review import require_current_roles
@@ -145,11 +145,21 @@ def install_settlements(app, db, principal, require, audit, now):
         where = 's.id IS NOT NULL' if closed else 's.id IS NULL'
         order = 's.id' if closed else 'v.id'
         with db() as c:
-            rows = [dict(row) for row in c.execute('''SELECT v.id AS visit_id,v.created_at,
+            rows = [dict(row) for row in c.execute('''WITH page AS (
+                SELECT v.id AS visit_id,v.created_at,
+                ''' + order + ''' AS sort_id,
                 p.code AS patient_code,p.full_name AS patient_name
                 FROM visits v JOIN patients p ON p.id=v.patient_id
                 LEFT JOIN active_visit_settlements s ON s.visit_id=v.id
                 WHERE v.status='completed'
                 AND NOT EXISTS (SELECT 1 FROM legacy_completed_visits legacy WHERE legacy.visit_id=v.id)
-                AND ''' + where + ' ORDER BY ' + order + ' DESC LIMIT 51 OFFSET ?', (offset,))]
+                AND ''' + where + ''' ORDER BY sort_id DESC LIMIT 51 OFFSET ?)
+                SELECT page.visit_id,page.created_at,page.patient_code,page.patient_name,
+                    COALESCE((SELECT SUM(amount) FROM effective_charges ch WHERE ch.visit_id=page.visit_id),0)
+                    - COALESCE((SELECT SUM(amount) FROM effective_adjustments a WHERE a.visit_id=page.visit_id
+                                AND a.kind='discount' AND a.status='approved'),0) AS charged
+                FROM page ORDER BY page.sort_id DESC''', (offset,))]
+        for row in rows:
+            reason = invoice_review_reason(row.pop('charged'))
+            row.update(needs_review=reason is not None, review_reason=reason)
         return {'items': rows[:50], 'has_more': len(rows) > 50}
