@@ -10,6 +10,7 @@ import pytest
 
 from app.database import db
 from app.manual_prices import VN
+from tests.cashier_queue_oracle import cashier_background_count
 from tests.test_workflows import client, token, prepare_visit
 from tests.test_price_import import workbook, upload
 
@@ -132,7 +133,6 @@ def test_unpriced_collection_receipt_and_complete_payment(actors):
 
 
 def test_unpriced_only_visit_remains_in_cashier_queue_even_if_known_balance_zero(actors):
-    before = client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier']
     sid = manual_service(actors, 'consultation')
     r = actors['letan']
     patient = client.post('/api/patients', headers=r, json={'full_name': 'Người bệnh C3 giả lập', 'date_of_birth': '1990-01-01', 'sex': 'Nữ', 'phone': '0900000011'}).json()['id']
@@ -145,7 +145,10 @@ def test_unpriced_only_visit_remains_in_cashier_queue_even_if_known_balance_zero
     assert overview['unpriced_count'] > 0 and overview['outstanding'] is None
     dues = client.get('/api/dues', headers=actors['thungan']).json()
     assert next(d for d in dues if d['visit_id'] == vid)['unpriced_count'] == 1
-    assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == before + 1
+    expected_waiting_ids = {vid}  # Lượt dựng với phí khám chưa có giá.
+    background = cashier_background_count(expected_waiting_ids)
+    total = client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier']
+    assert total - background == len(expected_waiting_ids)
     # Chưa có khoản nào có giá: 3 × 0 = 0 nên thu tạm nào cũng vượt trần, phải xác nhận.
     refused = payment(actors, vid, 50000)
     assert refused.status_code == 409 and 'vượt trần' in refused.json()['detail']
@@ -286,7 +289,6 @@ def test_report_day_uses_vietnam_midnight(actors):
 
 
 def test_unpriced_visit_older_than_latest_hundred_still_appears(actors):
-    before = client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier']
     _, vid = prepare_visit(); oid = order(actors, vid, manual_service(actors))
     assert line(actors, vid, oid)['amount'] is None
     newer = []
@@ -298,7 +300,10 @@ def test_unpriced_visit_older_than_latest_hundred_still_appears(actors):
     try:
         dues = client.get('/api/dues', headers=actors['thungan']).json()
         assert next(d for d in dues if d['visit_id'] == vid)['unpriced_count'] == 1
-        assert client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier'] == before + 1
+        expected_waiting_ids = {vid}  # 101 lượt mới hơn chưa phát sinh khoản thu.
+        background = cashier_background_count(expected_waiting_ids.union(newer))
+        total = client.get('/api/queue-counts', headers=actors['thungan']).json()['cashier']
+        assert total - background == len(expected_waiting_ids)
     finally:
         with db(True) as c:
             for item in newer:

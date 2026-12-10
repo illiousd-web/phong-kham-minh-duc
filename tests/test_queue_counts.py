@@ -1,4 +1,5 @@
 """Số đếm hàng chờ: chỉ trả con số, chỉ cho màn hình của vai trò, đúng phạm vi phân quyền."""
+from tests.cashier_queue_oracle import cashier_background_count
 from tests.test_workflows import client, token, prepare_visit
 
 
@@ -15,8 +16,7 @@ def test_counts_are_numbers_scoped_to_role():
 
 def test_counts_match_the_role_queue():
     cashier = token('thungan')
-    before = client.get('/api/queue-counts', headers=cashier).json()['cashier']
-    prepare_visit('bs_san')
+    _, visit = prepare_visit('bs_san')
     for user in ('bs_noi', 'bs_san'):
         h = token(user)
         visits = client.get('/api/visits', headers=h).json()
@@ -24,7 +24,10 @@ def test_counts_match_the_role_queue():
     h = token('letan')
     # Cùng điều kiện với hàng chờ Tiếp đón: lượt chưa hoàn tất, chưa hủy.
     assert client.get('/api/queue-counts', headers=h).json()['reception'] == sum(v['status'] not in ('completed', 'cancelled') for v in client.get('/api/visits', headers=h).json())
-    assert client.get('/api/queue-counts', headers=cashier).json()['cashier'] == before + 1
+    expected_waiting_ids = {visit}  # Lượt mới có phí khám và chưa thu tiền.
+    background = cashier_background_count(expected_waiting_ids)
+    total = client.get('/api/queue-counts', headers=cashier).json()['cashier']
+    assert total - background == len(expected_waiting_ids)
 
 
 def test_dues_not_readable_by_reception_but_by_cashier_role():
