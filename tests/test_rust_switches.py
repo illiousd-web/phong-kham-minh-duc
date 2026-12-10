@@ -1,4 +1,5 @@
 """R1b: công tắc Rust theo từng hàm, số đếm chạy đối chiếu và dòng KIEM_TRA."""
+from contextlib import contextmanager
 import json
 import logging
 from random import Random
@@ -148,6 +149,22 @@ def test_busy_lock_keeps_counts_for_the_next_call(monkeypatch, tmp_path, caplog)
     assert rust_core.read_stats(path)['bmi']['calls'] == 2
     assert stats.pending() == {}
     assert not caplog.records
+
+
+def test_unlock_failure_after_a_write_does_not_count_twice(monkeypatch, tmp_path, caplog):
+    @contextmanager
+    def lock_that_fails_on_release(path):
+        yield True
+        raise OSError('không mở được khóa')
+
+    monkeypatch.setattr(rust_core, '_process_lock', lock_that_fails_on_release)
+    path = tmp_path / rust_core.STATS_NAME
+    stats = rust_core.ShadowStats(path)
+    bmi = _shadow_bmi(monkeypatch, ksk_mau03_bmi._bmi_python, stats)
+    assert [bmi('160', '56'), bmi('160', '56')] == ['21.9', '21.9']
+    assert rust_core.read_stats(path)['bmi']['calls'] == 2
+    assert stats.pending() == {}
+    assert len(caplog.records) == 1
 
 
 def test_write_failure_warns_once_and_keeps_counts(monkeypatch, tmp_path, caplog):

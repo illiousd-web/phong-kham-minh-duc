@@ -250,7 +250,8 @@ class ShadowStats:
             for key, delta in self._pending.items():
                 _merge(stored.setdefault(key, _blank()), delta)
             _write_atomic(self.path, {'version': STATS_VERSION, 'functions': stored})
-        self._pending.clear()
+            # Xóa ngay sau khi ghi xong: lỗi lúc mở khóa không được làm đếm trùng ở lần sau.
+            self._pending.clear()
 
     def _warn(self, error):
         if not self._warned:
