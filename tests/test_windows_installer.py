@@ -216,6 +216,8 @@ def _good_facts():
         'disk_free_gib': 120.5, 'memory': {'total_mib': 7900, 'available_mib': 3000},
         'pagefile': {'auto': True, 'detail': 'Windows tự quản lý'}, 'env_acl_ok': True, 'env_acl_detail': 'ok',
         'ui_settings': 'file', 'utc_offset_minutes': 420,
+        'rust': {'functions': [{'key': 'bmi', 'label': 'BMI Mẫu 03', 'env': 'MINHDUC_RUST_CORE', 'attribute': 'bmi',
+                                'state': 'off', 'stats': None}]},
     }
 
 

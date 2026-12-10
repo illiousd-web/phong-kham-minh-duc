@@ -37,6 +37,16 @@ jobs:
           python -m maturin build --locked --release --interpreter python
           python -m pip install --no-deps target/wheels/*.whl
           python -c "from _minhduc_core import bmi; assert bmi('200', '80.2') == '20.1'"
+      - name: Rust format, lint and unit tests
+        working-directory: rust/minhduc_core
+        run: |
+          rustup component add clippy rustfmt
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          # Without the extension-module feature the test binary links the setup-python libpython.
+          export PYO3_PYTHON="$(command -v python)"
+          export LD_LIBRARY_PATH="$(python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          cargo test --locked --no-default-features
       - name: Ubuntu mirror and apt retry settings
         run: |
           sudo sed -i 's|https\?://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
@@ -240,8 +250,8 @@ jobs:
           }
           python -c "from _minhduc_core import bmi; assert bmi('200', '80.2') == '20.1'"
           if ($LASTEXITCODE) { throw 'Rust wheel import' }
-          python -m pytest tests/test_ksk_mau03_bmi.py -q
-          if ($LASTEXITCODE) { throw 'Rust BMI equivalence tests' }
+          python -m pytest tests/test_ksk_mau03_bmi.py tests/test_rust_switches.py -q
+          if ($LASTEXITCODE) { throw 'Rust BMI equivalence and switch tests' }
       - name: Build CaiDat_PhongKhamMinhDuc.exe with Inno Setup
         shell: pwsh
         run: |
@@ -395,8 +405,15 @@ jobs:
             & $py -c "import os; from app import ksk_mau03_bmi as bmi; assert 'MINHDUC_RUST_CORE' not in os.environ; assert bmi.calculate_bmi is bmi._bmi_python; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
             if ($LASTEXITCODE) { throw 'Default Python BMI failed' }
             $env:MINHDUC_RUST_CORE = '1'
-            & $py -c "from pathlib import Path; import _minhduc_core as core; from app import ksk_mau03_bmi as bmi; assert Path(core.__file__).resolve() == Path.cwd() / '_minhduc_core.cp312-win_amd64.pyd'; assert bmi.calculate_bmi is core.bmi; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
+            & $py -c "from pathlib import Path; import _minhduc_core as core; from app import ksk_mau03_bmi as bmi; assert Path(core.__file__).resolve() == Path.cwd() / '_minhduc_core.pyd'; assert not list(Path.cwd().glob('_minhduc_core.cp3*.pyd')); assert bmi.calculate_bmi is core.bmi; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
             if ($LASTEXITCODE) { throw 'Packaged Rust BMI failed' }
+            # R1b: shadow returns Python and counts in memory (no CLINIC_MODE=lan here, so no file is written).
+            $env:MINHDUC_RUST_CORE = 'shadow'
+            & $py -c "from app import ksk_mau03_bmi as bmi, rust_core; assert bmi.calculate_bmi is not bmi._bmi_python; assert bmi.calculate_bmi('200', '80.2') == '20.1'; stats = rust_core.default_stats(); assert stats.path is None; assert {k: stats.totals()['bmi'][k] for k in rust_core.COUNTERS} == {'calls': 1, 'mismatches': 0, 'rust_errors': 0}"
+            if ($LASTEXITCODE) { throw 'Packaged Rust BMI shadow failed' }
+            # KIEM_TRA loads the installed module in a separate process from C:\MinhDuc.
+            & $py -c "import os; from scripts import install_health as h; f = h.rust_facts(os.environ, os.environ['RUNNER_TEMP']); assert f['module'] == {'loaded': True, 'file': '_minhduc_core.pyd', 'missing': []}, f; assert f['stale_files'] == [], f; row = [r for r in h.evaluate({'rust': f}) if 'MINHDUC_RUST_CORE' in r['muc']][0]; assert row['dat'], row"
+            if ($LASTEXITCODE) { throw 'KIEM_TRA could not load the packaged Rust module' }
           } finally {
             Remove-Item Env:\MINHDUC_RUST_CORE -ErrorAction SilentlyContinue
             Pop-Location
@@ -553,6 +570,9 @@ jobs:
           & .\.github\scripts\Test-StartupRecoveryTask.ps1 -Mode PrepareUpdate
           & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_power_loss.py prepare-upgrade
           if ($LASTEXITCODE) { throw 'R1: amcheck was not installed with the expected permissions' }
+          # R0 packaged the Rust extension as _minhduc_core.cp312-win_amd64.pyd. CPython tries that
+          # tagged name before _minhduc_core.pyd, so the update must remove it.
+          Copy-Item -LiteralPath C:\MinhDuc\_minhduc_core.pyd -Destination C:\MinhDuc\_minhduc_core.cp312-win_amd64.pyd
       - name: Install the artifact EXE over the existing deployment using CapNhat.ps1
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'minhduc-exe\CaiDat_PhongKhamMinhDuc.exe'
@@ -578,6 +598,13 @@ jobs:
           $now = & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py count | Select-Object -Last 1
           if ($now -ne $env:COUNT_BEFORE) { throw "Data changed by update: $now vs $env:COUNT_BEFORE" }
           Write-Output 'PASS: CAP_NHAT thanh cong, du lieu giu nguyen'
+          if (Test-Path -LiteralPath C:\MinhDuc\_minhduc_core.cp312-win_amd64.pyd) { throw 'The R0 Rust extension name survived the update' }
+          Push-Location C:\MinhDuc
+          try {
+            & C:\MinhDuc\.venv\Scripts\python.exe -c "from pathlib import Path; import _minhduc_core as core; assert Path(core.__file__).name == '_minhduc_core.pyd', core.__file__"
+            if ($LASTEXITCODE) { throw 'The updated Rust extension was not the one loaded' }
+          } finally { Pop-Location }
+          Write-Output 'PASS: CAP_NHAT xoa tep Rust cp312 cu, Python nap _minhduc_core.pyd moi'
       - name: Verify the legacy daily state and the Enabled default for new catchup
         run: .\.github\scripts\Test-S2f2dBackupTaskStates.ps1 -Mode Success
       - name: CAP_NHAT registered the startup recovery task and it recovers only safe interruptions

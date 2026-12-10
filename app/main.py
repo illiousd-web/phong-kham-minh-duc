@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field, field_validator
 from .print_forms import pdf_document
-from .labels import parse_day
+from .labels import parse_day, vn_today
 
 BASE = Path(__file__).resolve().parent
 DB = Path(os.environ.get("CLINIC_DB_PATH", str(BASE.parent / "data" / "minh_duc_demo.sqlite3"))).resolve()
@@ -881,7 +881,9 @@ def overview(u=Depends(principal)):
                        known_outstanding=outstanding,
                        refund_due=None if summary['unpriced'] else per_visit['refund_due'],
                        unpriced_count=summary['unpriced'],
-                       stock_warning=c.execute("SELECT COUNT(*) FROM stock_lots WHERE quarantined=1 OR expiry_date<=date('now','+90 days')").fetchone()[0])
+                       # Mốc 90 ngày theo ngày Việt Nam, không theo ngày của CSDL (UTC/múi giờ phiên).
+                       stock_warning=c.execute("SELECT COUNT(*) FROM stock_lots WHERE quarantined=1 OR expiry_date<=?",
+                                               ((vn_today()+timedelta(days=90)).isoformat(),)).fetchone()[0])
         return out
 
 @app.get('/api/audit')

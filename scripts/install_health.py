@@ -13,17 +13,31 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import ssl
+import subprocess
 import sys
 import urllib.request
 
+from app import rust_core
 from scripts.backup_job import MIN_VERIFIED, list_backups
 
 VN = timezone(timedelta(hours=7))
 VN_OFFSET_MINUTES = 7 * 60
 CERT_WARNING_DAYS = 60  # cùng ngưỡng với lịch sao lưu (scripts.backup_job)
 GIB = 1024 ** 3
+CODE_ROOT = Path(__file__).resolve().parents[1]
+RUST_PROBE_SECONDS = 30
+# Nạp thử mô-đun Rust ở tiến trình riêng, tìm từ thư mục chương trình như dịch vụ.
+# Tệp .pyd hỏng chỉ làm hỏng tiến trình thử, không làm mất báo cáo.
+RUST_PROBE = (
+    'import json, os, sys\n'
+    'sys.path.insert(0, sys.argv[1])\n'
+    'import _minhduc_core as core\n'
+    'missing = [name for name in sys.argv[2:] if not callable(getattr(core, name, None))]\n'
+    'print(json.dumps({"file": os.path.basename(getattr(core, "__file__", "") or ""), "missing": missing}))\n'
+)
 
 
 def collect(env, state_file=None, ca_file=None, timeout=15, local_now=None):
@@ -105,6 +119,51 @@ def collect(env, state_file=None, ca_file=None, timeout=15, local_now=None):
                 last_success['size'] == state.get('last_size_bytes') and
                 ('last_sha256' not in state or last_success['sha256'] == state['last_sha256']) and
                 backups_on_disk[0]['verified'])
+    try:
+        facts['rust'] = rust_facts(env, data)
+    except Exception as error:
+        facts['rust_error'] = type(error).__name__  # thiếu dữ kiện thì mục công tắc Rust KHÔNG ĐẠT
+    return facts
+
+
+def _probe_rust(root, names, timeout=RUST_PROBE_SECONDS):
+    try:
+        done = subprocess.run([sys.executable, '-I', '-c', RUST_PROBE, str(root), *names], cwd=root,
+                              capture_output=True, encoding='utf-8', errors='replace', timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as error:
+        return {'loaded': False, 'error': type(error).__name__}
+    if done.returncode != 0:
+        lines = done.stderr.strip().splitlines()
+        reason = lines[-1].split(':', 1)[0].strip() if lines else ''
+        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.]{0,79}', reason):
+            reason = f'mã thoát {done.returncode}'
+        return {'loaded': False, 'error': reason}
+    try:
+        result = json.loads(done.stdout.strip().splitlines()[-1])
+        return {'loaded': True, 'file': str(result['file'])[:120], 'missing': [str(n) for n in result['missing']]}
+    except (IndexError, KeyError, TypeError, ValueError):
+        return {'loaded': False, 'error': 'không đọc được kết quả nạp thử'}
+
+
+def rust_facts(env, data, root=CODE_ROOT, timeout=RUST_PROBE_SECONDS):
+    """Công tắc Rust từng hàm, số đếm chạy đối chiếu và tệp mô-đun. Không có dữ liệu bệnh nhân."""
+    facts = {'functions': []}
+    try:
+        stored = rust_core.read_stats(Path(data) / 'logs' / rust_core.STATS_NAME)
+    except FileNotFoundError:
+        stored = {}
+    except (OSError, ValueError) as error:
+        stored = {}
+        facts['stats_error'] = type(error).__name__
+    for function in rust_core.FUNCTIONS.values():
+        facts['functions'].append({
+            'key': function.key, 'label': function.label, 'env': function.env, 'attribute': function.attribute,
+            'state': rust_core.switch_state(function, env), 'stats': stored.get(function.key),
+        })
+    if any(item['state'] in ('shadow', '1') for item in facts['functions']):
+        root = Path(root)
+        facts['stale_files'] = sorted(path.name for path in root.glob(rust_core.MODULE + '.*.pyd'))
+        facts['module'] = _probe_rust(root, [f.attribute for f in rust_core.FUNCTIONS.values()], timeout)
     return facts
 
 
@@ -116,6 +175,61 @@ def _offset_text(minutes):
 
 def _age_hours(value, now):
     return (now - datetime.fromisoformat(value)).total_seconds() / 3600
+
+
+def _vn_time(value):
+    return datetime.fromisoformat(value).astimezone(VN).strftime('%d/%m/%Y %H:%M') if value else '?'
+
+
+def _rust_counts(stats):
+    return (f"{stats['calls']} lần gọi, {stats['mismatches']} lệch, {stats['rust_errors']} lỗi Rust "
+            f"(đếm từ {_vn_time(stats.get('since_utc'))}, lần gọi gần nhất {_vn_time(stats.get('last_call_utc'))})")
+
+
+def _rust_rows(rust, add, error=None):
+    """Một dòng cho mỗi hàm Rust. Thiếu dữ kiện thì KHÔNG ĐẠT."""
+    if not isinstance(rust, dict) or not rust.get('functions'):
+        add('Công tắc Rust (hàm tính thử nghiệm)', False, 'Không đọc được công tắc Rust'
+            + (f' ({error})' if error else '') + ' — gửi báo cáo cho người hỗ trợ')
+        return
+    module = rust.get('module') or {}
+    stale = rust.get('stale_files') or []
+    for item in rust['functions']:
+        title = f"Công tắc Rust: {item['label']} ({item['env']})"
+        state, stats = item.get('state'), item.get('stats') or {}
+        turn_off = f"muốn tắt: xóa dòng {item['env']} trong clinic.env rồi khởi động lại dịch vụ MinhDuc"
+        if state == 'off':
+            add(title, True, 'Tắt: dùng Python (mặc định).' + (
+                f' Lần chạy đối chiếu trước: {_rust_counts(stats)}.' if stats.get('calls') else ''))
+            continue
+        if state not in ('shadow', '1'):
+            add(title, False, 'Giá trị không hợp lệ nên phần mềm đang dùng Python. Chỉ nhận shadow (chạy đối chiếu) '
+                f'hoặc 1 (dùng Rust); {turn_off}.')
+            continue
+        problems = []
+        if not module.get('loaded'):
+            problems.append(f"không nạp được mô-đun Rust ({module.get('error', 'không rõ')}), phần mềm đang dùng Python")
+        elif item.get('attribute') in (module.get('missing') or []):
+            problems.append('mô-đun Rust thiếu hàm này, phần mềm đang dùng Python')
+        if stale:
+            problems.append('còn tệp Rust cũ ' + ', '.join(stale) + ' trong thư mục chương trình, '
+                            'Python có thể nạp nhầm tệp này — chạy lại CAP_NHAT')
+        if state == 'shadow':
+            detail = 'Chạy đối chiếu, phần mềm luôn dùng kết quả Python: ' + (
+                _rust_counts(stats) if stats.get('calls') else
+                'chưa ghi nhận lần gọi nào (nếu vừa sửa clinic.env thì khởi động lại dịch vụ MinhDuc)')
+            if rust.get('stats_error'):
+                problems.append(f"không đọc được tệp số đếm {rust_core.STATS_NAME} ({rust['stats_error']})")
+            if stats.get('mismatches') or stats.get('rust_errors'):
+                problems.append(f"Rust khác Python hoặc báo lỗi, lần gần nhất {_vn_time(stats.get('last_problem_utc'))}; "
+                                'kết quả lưu vẫn là của Python, dữ liệu không bị ảnh hưởng')
+        else:
+            detail = 'Bật: dùng Rust, không chạy đối chiếu'
+        if module.get('file'):
+            detail += f". Tệp nạp: {module['file']}"
+        if problems:
+            detail += '. KHÔNG ĐẠT vì: ' + '; '.join(problems) + f'. Gửi báo cáo cho người hỗ trợ; {turn_off}'
+        add(title, not problems, detail + '.')
 
 
 def evaluate(facts, now=None):
@@ -217,6 +331,7 @@ def evaluate(facts, now=None):
         ('Chưa có tệp' if ui == 'missing' else 'Tệp hỏng' if ui == 'invalid' else 'Không kiểm được')
         + ': phần mềm đang dùng giá trị mặc định (ứng trước TẮT, phụ lục BẬT, thuốc kiểm soát BẬT). '
           'Quản trị vào menu Cài đặt, kiểm tra rồi bấm Lưu cài đặt; nếu vừa khôi phục, báo người hỗ trợ.')
+    _rust_rows(facts.get('rust'), add, facts.get('rust_error'))
     return rows
 
 
