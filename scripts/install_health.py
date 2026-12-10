@@ -21,13 +21,20 @@ import urllib.request
 from scripts.backup_job import MIN_VERIFIED, list_backups
 
 VN = timezone(timedelta(hours=7))
+VN_OFFSET_MINUTES = 7 * 60
 CERT_WARNING_DAYS = 60  # cùng ngưỡng với lịch sao lưu (scripts.backup_job)
 GIB = 1024 ** 3
 
 
-def collect(env, state_file=None, ca_file=None, timeout=15):
+def collect(env, state_file=None, ca_file=None, timeout=15, local_now=None):
     """Python-side facts. Every failure becomes a short reason, never a secret."""
     facts = {}
+    # Múi giờ Windows: lịch sao lưu 20:00 và đồng hồ nhân viên nhìn đều theo múi giờ này.
+    try:
+        offset = (local_now or datetime.now().astimezone()).utcoffset()
+        facts['utc_offset_minutes'] = int(offset.total_seconds() // 60)
+    except (OSError, OverflowError, ValueError):
+        pass  # thiếu dữ kiện thì mục múi giờ KHÔNG ĐẠT
     data = Path(env.get('CLINIC_DATA_DIR', '.'))
     try:
         import psycopg
@@ -101,6 +108,12 @@ def collect(env, state_file=None, ca_file=None, timeout=15):
     return facts
 
 
+def _offset_text(minutes):
+    sign = '+' if minutes >= 0 else '-'
+    hours, rest = divmod(abs(minutes), 60)
+    return f'UTC{sign}{hours:02d}:{rest:02d}'
+
+
 def _age_hours(value, now):
     return (now - datetime.fromisoformat(value)).total_seconds() / 3600
 
@@ -143,6 +156,13 @@ def evaluate(facts, now=None):
     task = facts.get('backup_task') or {}
     add('Lịch sao lưu 20:00 hằng ngày đã đăng ký', task.get('exists') and task.get('enabled', True),
         f"Lần chạy tiếp theo: {task.get('next_run', '?')}; kết quả lần trước: {task.get('last_result', '?')}")
+    offset = facts.get('utc_offset_minutes')
+    known = isinstance(offset, int) and not isinstance(offset, bool)
+    add('Múi giờ máy chủ là giờ Việt Nam (UTC+07:00)', known and offset == VN_OFFSET_MINUTES,
+        (f'Đang đặt {_offset_text(offset)}' if known else 'Không đọc được múi giờ')
+        + ('' if known and offset == VN_OFFSET_MINUTES else
+           ' — vào Settings → Time & language → Date & time, mục Time zone chọn (UTC+07:00) Bangkok, Hanoi, Jakarta, '
+           'rồi chạy lại KIEM_TRA; lịch sao lưu 20:00 chạy theo giờ của máy chủ'))
     state = facts.get('backup_state') or {}
     newest = state.get('last_success_utc')
     title = f'Sao lưu: bản mới nhất dưới 36 giờ, có từ {MIN_VERIFIED} bản đã kiểm, không vượt ngân sách'

@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from .clinic_profile import read_profile
-from .labels import VN_TZ, local_day
+from .labels import VN_TZ, local_day, vn_today
 from .resources import export_slot
 from .self_review import require_current_roles
 
@@ -356,7 +356,7 @@ def install_stock(app, db, principal, require, audit, now):
             replay = replayed_receipt(c, data, u)
             if replay:
                 return replay
-            if data.expiry_date < date.today():
+            if data.expiry_date < vn_today():
                 raise HTTPException(422, 'Không nhận thuốc đã hết hạn')
             med = c.execute('SELECT * FROM medicines WHERE id=?', (data.medicine_id,)).fetchone()
             if not med:
@@ -408,10 +408,10 @@ def install_stock(app, db, principal, require, audit, now):
                     raise HTTPException(422, 'Hủy hết hạn phải chọn rõ lô đã hết hạn')
                 # Separate disposal route; dispensing/internal FEFO remains unchanged.
                 lots = c.execute('''SELECT id,quantity,unit_cost FROM stock_lots WHERE id=? AND medicine_id=?
-                    AND quarantined=0 AND expiry_date<? AND quantity>0''', (data.lot_id, data.medicine_id, date.today().isoformat())).fetchall()
+                    AND quarantined=0 AND expiry_date<? AND quantity>0''', (data.lot_id, data.medicine_id, vn_today().isoformat())).fetchall()
             else:
                 lots = c.execute('''SELECT id,quantity,unit_cost FROM stock_lots WHERE medicine_id=? AND quarantined=0
-                    AND expiry_date>=? AND quantity>0 ORDER BY expiry_date,id''', (data.medicine_id, date.today().isoformat())).fetchall()
+                    AND expiry_date>=? AND quantity>0 ORDER BY expiry_date,id''', (data.medicine_id, vn_today().isoformat())).fetchall()
             if sum(l['quantity'] for l in lots) < data.quantity:
                 raise HTTPException(409, 'Không đủ tồn khả dụng hoặc lô không phù hợp')
             stamp = now()

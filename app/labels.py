@@ -50,6 +50,11 @@ def parse_day(value):
 VN_TZ = timezone(timedelta(hours=7))  # Việt Nam không đổi giờ mùa hè; tránh phụ thuộc tzdata trên Windows
 
 
+def vn_today():
+    """Ngày hôm nay theo giờ Việt Nam, không theo múi giờ cài trên máy chủ (hạn dùng thuốc)."""
+    return datetime.now(VN_TZ).date()
+
+
 def local_day(value):
     """Timestamps are stored in UTC; staff read Vietnamese local dates."""
     text = str(value or '').strip()

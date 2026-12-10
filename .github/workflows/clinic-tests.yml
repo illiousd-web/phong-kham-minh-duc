@@ -294,6 +294,14 @@ jobs:
         with:
           name: CaiDat_PhongKhamMinhDuc
           path: ${{ runner.temp }}/minhduc-exe
+      - name: Use the clinic server time zone (UTC+07:00) before any task is registered
+        # Hosted runners use UTC; KIEM_TRA reports a non-Vietnam time zone as KHONG DAT.
+        run: |
+          Set-TimeZone -Id 'SE Asia Standard Time'
+          [System.TimeZoneInfo]::ClearCachedData()
+          $tz = Get-TimeZone
+          if ($tz.Id -ne 'SE Asia Standard Time' -or $tz.BaseUtcOffset -ne [timespan]'07:00') { throw "Unexpected time zone $($tz.Id)" }
+          Write-Output ('PASS: mui gio may CI -> ' + $tz.Id)
       - name: Installer logic checks (PowerShell 5.1)
         run: .\deploy\windows\Test-Installer.ps1
       - name: Installer logic checks (PowerShell 7)
