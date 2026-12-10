@@ -28,7 +28,7 @@ def medical(clients,visit):
 def medicine(clients,quantity=40):
     m=clients['manager'].post('/api/catalog/medicines',json={'name':'Thuốc thường giả lập '+secrets.token_hex(4),'base_unit':'viên'}).json()['id']
     assert clients['manager'].put(f'/api/medicines/{m}/price',json={'unit_price':1000}).status_code==200
-    assert clients['pharmacy'].post('/api/stock/receipts',json={'medicine_id':m,'lot_number':'LOT-'+secrets.token_hex(4),'expiry_date':'2029-01-01','quantity':quantity,'request_key':secrets.token_hex(8)}).status_code==201
+    assert clients['pharmacy'].post('/api/stock/receipts',json={'medicine_id':m,'lot_number':'LOT-'+secrets.token_hex(4),'expiry_date':'2099-01-01','quantity':quantity,'request_key':secrets.token_hex(8)}).status_code==201
     return m
 
 
@@ -203,7 +203,7 @@ def test_controlled_separate_permissions_two_person_custody_and_return(clients):
         assert med.status_code==201,med.text;medicine_id=med.json()['id']
         assert clients['manager'].post(f'/api/medicines/{medicine_id}/units',json={'name':'hộp','base_factor':10}).status_code==403
         assert manager.put(f'/api/medicines/{medicine_id}/price',json={'unit_price':2000,'reason':'Duyệt giá giả lập có kiểm soát'}).status_code==200
-        receipt={'medicine_id':medicine_id,'lot_number':'CONTROL-FAKE-'+secrets.token_hex(4),'expiry_date':'2029-01-01','quantity':5,'reason':'Nhập thuốc giả lập theo sổ riêng','register_ref':'SO-GIA-LAP-001','request_key':secrets.token_hex(12)}
+        receipt={'medicine_id':medicine_id,'lot_number':'CONTROL-FAKE-'+secrets.token_hex(4),'expiry_date':'2099-01-01','quantity':5,'reason':'Nhập thuốc giả lập theo sổ riêng','register_ref':'SO-GIA-LAP-001','request_key':secrets.token_hex(12)}
         assert clients['pharmacy'].post('/api/controlled-receipts',json=receipt).status_code==403
         stock=pharma.post('/api/controlled-receipts',json=receipt);assert stock.status_code==201,stock.text
         requestid=stock.json()['id']

@@ -25,7 +25,7 @@ def med(clients):
     return mid
 
 
-def receive(owner, mid, qty=10, cost=1300, lot=None, expiry='2029-01-01'):
+def receive(owner, mid, qty=10, cost=1300, lot=None, expiry='2099-01-01'):
     return checked(owner.post('/api/stock/receipts', json={
         'medicine_id': mid, 'quantity': qty, 'lot_number': lot or 'S2B-' + secrets.token_hex(6),
         'expiry_date': expiry, 'supplier': 'Nhà cung cấp giả lập', 'invoice_no': 'HĐ-GIẢ-LẬP',
@@ -44,12 +44,12 @@ def assert_private(data):
 
 def check_cost_and_report(clients, ids, visit, db, owner):
     mid = med(clients)
-    first = receive(owner, mid, 3, 1300, expiry='2028-01-01')
-    second = receive(owner, mid, 9, 2700, expiry='2029-01-01')
+    first = receive(owner, mid, 3, 1300, expiry='2098-01-01')
+    second = receive(owner, mid, 9, 2700, expiry='2099-01-01')
     # Neither quarantined nor expired lots may become FEFO candidates.
     with db(True) as c:
         c.execute('''INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity,quarantined,unit_cost)
-            VALUES(?,?,?,?,?,?)''', (mid, 'CACH-LY-' + secrets.token_hex(4), '2028-01-01', 8, 1, 1))
+            VALUES(?,?,?,?,?,?)''', (mid, 'CACH-LY-' + secrets.token_hex(4), '2098-01-01', 8, 1, 1))
         c.execute('''INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity,quarantined,unit_cost)
             VALUES(?,?,?,?,?,?)''', (mid, 'HET-HAN-' + secrets.token_hex(4), '2020-01-01', 6, 0, 2))
     visit_row = checked(clients['doctor'].get(f'/api/visits/{visit}'))
@@ -126,7 +126,7 @@ def check_permissions(clients, owner, first, issued, disp):
                 assert forbidden not in text
         assert actor.put(f'/api/stock/lots/{first["stock_lot_id"]}/cost', json={'unit_cost': 1, 'reason': 'Sai quyền'}).status_code == 403
         assert actor.put('/api/medicines/1/min-stock', json={'min_stock': 1}).status_code == 403
-        response = actor.post('/api/stock/receipts', json={'medicine_id': 1, 'quantity': 1, 'lot_number': 'SAI-QUYEN', 'expiry_date': '2029-01-01', 'unit_cost': 1, 'request_key': secrets.token_hex(8)})
+        response = actor.post('/api/stock/receipts', json={'medicine_id': 1, 'quantity': 1, 'lot_number': 'SAI-QUYEN', 'expiry_date': '2099-01-01', 'unit_cost': 1, 'request_key': secrets.token_hex(8)})
         assert response.status_code == 403
     # Admin sees money but keeps the original pharmacy-only stock mutation boundary.
     admin_doc = checked(clients['admin'].get('/api/stock/documents/receipts/' + str(first['id'])))
@@ -155,7 +155,7 @@ def check_legacy_cost(clients, db, owner):
     mid = med(clients)
     with db(True) as c:
         c.execute('INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity) VALUES(?,?,?,?)',
-                  (mid, 'CU-' + secrets.token_hex(5), '2029-01-01', 17))
+                  (mid, 'CU-' + secrets.token_hex(5), '2099-01-01', 17))
         lid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
     row = next(x for x in checked(owner.get('/api/stock')) if x['id'] == lid)
     assert row['unit_cost'] is None and row['inventory_value'] is None and row['cost_status'] == 'chưa có giá'
@@ -178,7 +178,7 @@ def check_legacy_cost(clients, db, owner):
     assert not any(x['medicine_id'] == mid for x in checked(owner.get('/api/stock?stock_filter=below_minimum')))
     unpriced_mid = med(clients)
     unpriced = checked(clients['pharmacy'].post('/api/stock/receipts', json={'medicine_id': unpriced_mid,
-        'lot_number': 'CHUA-GIA-' + secrets.token_hex(4), 'quantity': 2, 'expiry_date': '2029-01-01', 'request_key': secrets.token_hex(8)}), 201)
+        'lot_number': 'CHUA-GIA-' + secrets.token_hex(4), 'quantity': 2, 'expiry_date': '2099-01-01', 'request_key': secrets.token_hex(8)}), 201)
     checked(owner.put(f'/api/stock/lots/{unpriced["stock_lot_id"]}/cost', json={'unit_cost': 1800, 'reason': 'Bổ sung từ chứng từ giả lập'}))
     saved = checked(owner.get(f'/api/stock/documents/receipts/{unpriced["id"]}'))
     assert saved['total_amount'] is None and saved['items'][0]['unit_cost'] is None
@@ -212,7 +212,7 @@ def check_report_period_boundaries(clients, db, owner):
     mid = med(clients)
     with db(True) as c:
         c.execute('INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity,unit_cost) VALUES(?,?,?,?,?)',
-                  (mid, 'MOC-GIO-' + secrets.token_hex(5), '2029-01-01', 57, 3000))
+                  (mid, 'MOC-GIO-' + secrets.token_hex(5), '2099-01-01', 57, 3000))
         lid = c.execute('SELECT last_insert_rowid()').fetchone()[0]
         actor = c.execute('SELECT created_by FROM stock_receipts ORDER BY id LIMIT 1').fetchone()[0]
         for kind, qty, stamp in [('receipt', 10, '2026-01-01T23:30:00+00:00'), ('issue', 3, '2026-01-02T18:30:00+00:00')]:
@@ -285,8 +285,8 @@ def check_report_exports(owner, row):
 def check_return_profit(clients, visit, db, owner, half, approval_next_day=False):
     mid = med(clients)
     # Two different original lot costs: full 20,000; half (1 + 4 units) 10,000.
-    receive(owner, mid, 2, 1000, expiry='2028-01-01')
-    receive(owner, mid, 8, 2250, expiry='2029-01-01')
+    receive(owner, mid, 2, 1000, expiry='2098-01-01')
+    receive(owner, mid, 8, 2250, expiry='2099-01-01')
     visit_row = checked(clients['doctor'].get(f'/api/visits/{visit}'))
     checked(clients['doctor'].put(f'/api/visits/{visit}/clinical', json={
         'version': visit_row['version'], 'diagnosis': 'Kiểm trả thuốc giả lập'}))
@@ -369,7 +369,7 @@ def check_resent_documents_are_not_duplicated(clients, db, owner_factory):
     """T4: gửi lại cùng mã thao tác sau mất phản hồi không nhập/xuất lần hai."""
     owner = owner_factory()
     mid = med(clients)
-    receipt = {'medicine_id': mid, 'quantity': 10, 'lot_number': 'T4-' + secrets.token_hex(6), 'expiry_date': '2029-01-01',
+    receipt = {'medicine_id': mid, 'quantity': 10, 'lot_number': 'T4-' + secrets.token_hex(6), 'expiry_date': '2099-01-01',
                'supplier': 'Nhà cung cấp giả lập', 'invoice_no': 'HĐ-T4', 'invoice_date': '2026-11-15',
                'unit_cost': 1300, 'vat_rate': 5, 'request_key': secrets.token_hex(12)}
     first = checked(owner.post('/api/stock/receipts', json=receipt), 201)
@@ -452,7 +452,7 @@ def check_resent_documents_are_not_duplicated(clients, db, owner_factory):
     class LaterDate(date):
         @classmethod
         def today(cls):
-            return cls(2030, 1, 2)
+            return cls(2100, 1, 2)  # sau hạn 01/01/2099 của lô ở trên
     with patch('app.stock.vn_today', LaterDate.today):
         replay = checked(owner.post('/api/stock/receipts', json=receipt), 201)
         assert replay['id'] == first['id'] and replay['status'] == 'already_recorded'
@@ -462,7 +462,7 @@ def check_resent_documents_are_not_duplicated(clients, db, owner_factory):
 
 def check_missing_request_key_rejected(clients, owner):
     mid = med(clients)
-    receipt = {'medicine_id': mid, 'quantity': 1, 'lot_number': 'T4-THIEU-' + secrets.token_hex(4), 'expiry_date': '2029-01-01'}
+    receipt = {'medicine_id': mid, 'quantity': 1, 'lot_number': 'T4-THIEU-' + secrets.token_hex(4), 'expiry_date': '2099-01-01'}
     issue = {'medicine_id': mid, 'quantity': 1, 'purpose': 'Thiếu mã thao tác'}
     for path, body in (('/api/stock/receipts', receipt), ('/api/stock/issues', issue)):
         for key in (None, 'ngan'):
@@ -480,7 +480,7 @@ def check_lot_quantity_ceiling(clients, db, owner):
         c.execute('UPDATE stock_lots SET quantity=? WHERE id=?', (near_max, receipt['stock_lot_id']))
         before_docs = c.execute('SELECT COUNT(*) FROM stock_receipts').fetchone()[0]
     response = owner.post('/api/stock/receipts', json={
-        'medicine_id': mid, 'quantity': 10, 'lot_number': lot, 'expiry_date': '2029-01-01',
+        'medicine_id': mid, 'quantity': 10, 'lot_number': lot, 'expiry_date': '2099-01-01',
         'supplier': 'Nhà cung cấp giả lập', 'invoice_no': 'HĐ-GIẢ-LẬP', 'invoice_date': '2026-11-15',
         'unit_cost': 1300, 'vat_rate': 5, 'request_key': secrets.token_hex(12)})
     assert response.status_code == 409, response.text
@@ -490,7 +490,7 @@ def check_lot_quantity_ceiling(clients, db, owner):
         assert c.execute('SELECT COUNT(*) FROM stock_receipts').fetchone()[0] == before_docs
     # Đúng trần vẫn nhập được.
     checked(owner.post('/api/stock/receipts', json={
-        'medicine_id': mid, 'quantity': 5, 'lot_number': lot, 'expiry_date': '2029-01-01',
+        'medicine_id': mid, 'quantity': 5, 'lot_number': lot, 'expiry_date': '2099-01-01',
         'supplier': 'Nhà cung cấp giả lập', 'invoice_no': 'HĐ-GIẢ-LẬP', 'invoice_date': '2026-11-15',
         'unit_cost': 1300, 'vat_rate': 5, 'request_key': secrets.token_hex(12)}), 201)
 

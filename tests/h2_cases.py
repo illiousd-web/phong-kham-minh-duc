@@ -123,7 +123,7 @@ def old_history(db, mid, count):
     """Biến động nhiều năm trước: không ảnh hưởng tồn đầu/cuối của kỳ hiện tại."""
     with db(True) as c:
         c.execute('INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity,unit_cost) VALUES(?,?,?,?,?)',
-                  (mid, 'H2-CU-' + secrets.token_hex(4), '2029-01-01', count, 900))
+                  (mid, 'H2-CU-' + secrets.token_hex(4), '2099-01-01', count, 900))
         lot = c.execute('SELECT last_insert_rowid()').fetchone()[0]
         user = c.execute('SELECT MIN(id) FROM users').fetchone()[0]
         for i in range(count):

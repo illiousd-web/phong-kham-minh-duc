@@ -125,7 +125,7 @@ def test_stock_receipt_tracks_lots_but_blocks_controlled_medicine():
     meds=client.get('/api/medicines',headers=pharma).json()
     ordinary=next(m for m in meds if not m['controlled'])
     restricted=next(m for m in meds if m['controlled'])
-    payload={'medicine_id':ordinary['id'],'lot_number':'LOT-TEST-909','expiry_date':'2028-12-31','quantity':37}
+    payload={'medicine_id':ordinary['id'],'lot_number':'LOT-TEST-909','expiry_date':'2098-12-31','quantity':37}
     key=lambda:{'request_key':secrets.token_hex(8)}  # mỗi lần gửi là một phiếu riêng
     first=client.post('/api/stock/receipts',headers=pharma,json={**payload,**key()})
     second=client.post('/api/stock/receipts',headers=pharma,json={**payload,**key()})
