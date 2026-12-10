@@ -405,7 +405,7 @@ jobs:
             & $py -c "import os; from app import ksk_mau03_bmi as bmi; assert 'MINHDUC_RUST_CORE' not in os.environ; assert bmi.calculate_bmi is bmi._bmi_python; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
             if ($LASTEXITCODE) { throw 'Default Python BMI failed' }
             $env:MINHDUC_RUST_CORE = '1'
-            & $py -c "from pathlib import Path; import _minhduc_core as core; from app import ksk_mau03_bmi as bmi; assert Path(core.__file__).resolve() == Path.cwd() / '_minhduc_core.cp312-win_amd64.pyd'; assert bmi.calculate_bmi is core.bmi; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
+            & $py -c "from pathlib import Path; import _minhduc_core as core; from app import ksk_mau03_bmi as bmi; assert Path(core.__file__).resolve() == Path.cwd() / '_minhduc_core.pyd'; assert not list(Path.cwd().glob('_minhduc_core.cp3*.pyd')); assert bmi.calculate_bmi is core.bmi; assert bmi.calculate_bmi('200', '80.2') == '20.1'"
             if ($LASTEXITCODE) { throw 'Packaged Rust BMI failed' }
           } finally {
             Remove-Item Env:\MINHDUC_RUST_CORE -ErrorAction SilentlyContinue
@@ -563,6 +563,9 @@ jobs:
           & .\.github\scripts\Test-StartupRecoveryTask.ps1 -Mode PrepareUpdate
           & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_power_loss.py prepare-upgrade
           if ($LASTEXITCODE) { throw 'R1: amcheck was not installed with the expected permissions' }
+          # R0 packaged the Rust extension as _minhduc_core.cp312-win_amd64.pyd. CPython tries that
+          # tagged name before _minhduc_core.pyd, so the update must remove it.
+          Copy-Item -LiteralPath C:\MinhDuc\_minhduc_core.pyd -Destination C:\MinhDuc\_minhduc_core.cp312-win_amd64.pyd
       - name: Install the artifact EXE over the existing deployment using CapNhat.ps1
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'minhduc-exe\CaiDat_PhongKhamMinhDuc.exe'
@@ -588,6 +591,13 @@ jobs:
           $now = & C:\MinhDuc\.venv\Scripts\python.exe .github\scripts\windows_e2e.py count | Select-Object -Last 1
           if ($now -ne $env:COUNT_BEFORE) { throw "Data changed by update: $now vs $env:COUNT_BEFORE" }
           Write-Output 'PASS: CAP_NHAT thanh cong, du lieu giu nguyen'
+          if (Test-Path -LiteralPath C:\MinhDuc\_minhduc_core.cp312-win_amd64.pyd) { throw 'The R0 Rust extension name survived the update' }
+          Push-Location C:\MinhDuc
+          try {
+            & C:\MinhDuc\.venv\Scripts\python.exe -c "from pathlib import Path; import _minhduc_core as core; assert Path(core.__file__).name == '_minhduc_core.pyd', core.__file__"
+            if ($LASTEXITCODE) { throw 'The updated Rust extension was not the one loaded' }
+          } finally { Pop-Location }
+          Write-Output 'PASS: CAP_NHAT xoa tep Rust cp312 cu, Python nap _minhduc_core.pyd moi'
       - name: Verify the legacy daily state and the Enabled default for new catchup
         run: .\.github\scripts\Test-S2f2dBackupTaskStates.ps1 -Mode Success
       - name: CAP_NHAT registered the startup recovery task and it recovers only safe interruptions
