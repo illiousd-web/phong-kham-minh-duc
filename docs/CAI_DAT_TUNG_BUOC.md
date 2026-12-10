@@ -175,6 +175,7 @@ Khi bộ cài dừng, dòng **DỪNG LẠI** màu đỏ cho biết lý do; các 
 | *"IP … đang do modem tự cấp (IP động)"* | Cách 1: vào trang quản trị modem (thường in ở mặt dưới modem), đặt giữ IP cho máy chủ. Cách 2: **Settings → Network & internet → Ethernet → IP assignment → Edit → Manual**, bật **IPv4**, nhập đúng các số bộ cài in ra. Xong chạy lại, gõ **C** khi được hỏi. |
 | *"IP máy đã đổi từ … sang …"* | Đặt lại IP cũ cho máy chủ (hoặc giữ IP trên modem) rồi chạy lại. Không tự đổi sang IP mới vì máy trạm và chứng chỉ đang dùng IP cũ. |
 | *"Ổ C chỉ còn … GB trống"* | **Settings → System → Storage → Temporary files** để dọn tệp tạm, dọn Thùng rác. Không xóa tệp sao lưu. |
+| Báo cáo kiểm tra: *"[KHÔNG ĐẠT] Múi giờ máy chủ là giờ Việt Nam (UTC+07:00)"* | **Settings → Time & language → Date & time**, mục **Time zone** chọn **(UTC+07:00) Bangkok, Hanoi, Jakarta**; kiểm đồng hồ góc màn hình đúng giờ Việt Nam. Chạy lại `KIEM_TRA.bat`, xem mục *Lịch sao lưu*: lần chạy tiếp theo phải là 20:00; nếu không, báo người hỗ trợ. Không chỉnh tay giờ để "cho khớp" khi múi giờ còn sai. |
 | *"Máy chưa vào được Internet"* | Kiểm tra dây mạng/modem, mở thử một trang web, chạy lại. |
 | *"có mã kiểm tra SHA256 không khớp"* | Tệp tải về bị lỗi hoặc bị thay đổi; bộ cài đã xóa và **không chạy**. Chạy lại sau ít phút. Lặp lại nhiều lần: báo người hỗ trợ. |
 | *"Cài PostgreSQL thất bại"* hoặc *"Cài Python thất bại"* | Khởi động lại máy, chạy lại `CAI_DAT.bat`. |

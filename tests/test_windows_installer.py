@@ -215,7 +215,7 @@ def _good_facts():
         'backup_latest_matches': True,
         'disk_free_gib': 120.5, 'memory': {'total_mib': 7900, 'available_mib': 3000},
         'pagefile': {'auto': True, 'detail': 'Windows tự quản lý'}, 'env_acl_ok': True, 'env_acl_detail': 'ok',
-        'ui_settings': 'file',
+        'ui_settings': 'file', 'utc_offset_minutes': 420,
     }
 
 
@@ -246,6 +246,9 @@ def test_health_all_pass():
     ({'env_acl_ok': False}, 'Tệp cấu hình'),
     ({'ui_settings': 'missing'}, 'ui_settings.json'),
     ({'ui_settings': 'invalid'}, 'ui_settings.json'),
+    ({'utc_offset_minutes': -480}, 'Múi giờ'),
+    ({'utc_offset_minutes': 0}, 'Múi giờ'),
+    ({'utc_offset_minutes': None}, 'Múi giờ'),
     ({'external_declared': True, 'backup_state': {'last_success_utc': NOW.isoformat(), 'verified_count': 3,
                                                    'external_last_copy_utc': (NOW - timedelta(days=4)).isoformat()}}, 'Ổ sao lưu ngoài'),
 ])
@@ -438,6 +441,36 @@ def test_install_key_stops_on_unreadable_backup_directory(tmp_path, monkeypatch)
     with pytest.raises(PermissionError):
         prepare_install_key(key, backups, tmp_path / 'backup-status.json', tmp_path / 'clinic.env', lambda: False)
     assert not key.exists()
+
+
+def test_health_time_zone_row_names_the_offset_and_the_fix():
+    row = next(r for r in install_health.evaluate({**_good_facts(), 'utc_offset_minutes': -480}, NOW)
+               if r['muc'].startswith('Múi giờ'))
+    assert not row['dat'] and 'UTC-08:00' in row['chi_tiet'] and '(UTC+07:00) Bangkok, Hanoi, Jakarta' in row['chi_tiet']
+    good = next(r for r in install_health.evaluate(_good_facts(), NOW) if r['muc'].startswith('Múi giờ'))
+    assert good['dat'] and good['chi_tiet'] == 'Đang đặt UTC+07:00'
+
+
+def test_collect_reads_time_zone_offset(tmp_path):
+    env = {'CLINIC_DATA_DIR': str(tmp_path)}
+    pacific = datetime(2026, 12, 10, 20, 0, tzinfo=timezone(timedelta(hours=-8)))
+    assert install_health.collect(env, timeout=1, local_now=pacific)['utc_offset_minutes'] == -480
+    hanoi = datetime(2026, 12, 10, 20, 0, tzinfo=timezone(timedelta(hours=7)))
+    assert install_health.collect(env, timeout=1, local_now=hanoi)['utc_offset_minutes'] == 420
+
+
+def test_collect_reads_the_operating_system_time_zone(tmp_path, monkeypatch):
+    import time
+    if not hasattr(time, 'tzset'):
+        pytest.skip('Cần time.tzset để giả lập múi giờ hệ điều hành')
+    monkeypatch.setenv('TZ', 'XXX8')  # UTC-08:00, như máy để mặc định múi giờ Mỹ
+    time.tzset()
+    try:
+        facts = install_health.collect({'CLINIC_DATA_DIR': str(tmp_path)}, timeout=1)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert facts['utc_offset_minutes'] == -480
 
 
 def test_health_missing_windows_facts_fail_not_pass():
