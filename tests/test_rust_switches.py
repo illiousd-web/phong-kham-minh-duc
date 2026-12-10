@@ -236,3 +236,157 @@ def test_native_module_shadow_writes_zero_mismatches(monkeypatch, tmp_path):
     stored = rust_core.read_stats(path)['bmi']
     assert {name: stored[name] for name in rust_core.COUNTERS} == {'calls': 200, 'mismatches': 0, 'rust_errors': 0}
     assert json.loads(path.read_text(encoding='utf-8'))['version'] == rust_core.STATS_VERSION
+
+
+# ---------- KIEM_TRA: công tắc Rust và số lệch ----------
+
+from datetime import datetime, timezone  # noqa: E402
+
+from scripts import install_health  # noqa: E402
+
+NOW = datetime(2026, 12, 10, 16, 0, tzinfo=timezone.utc)
+LOADED = {'loaded': True, 'file': '_minhduc_core.pyd', 'missing': []}
+
+
+def _write_counts(monkeypatch, data, answers):
+    stats = rust_core.ShadowStats(data / 'logs' / rust_core.STATS_NAME)
+    sequence = iter(answers)
+
+    def rust(height_cm, weight_kg):
+        answer = next(sequence)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    bmi = _shadow_bmi(monkeypatch, rust, stats)
+    for _ in answers:
+        assert bmi('173.4', '68.9') == '22.9'
+    monkeypatch.delitem(sys.modules, rust_core.MODULE)
+
+
+def _rust_row(monkeypatch, tmp_path, env, probe=LOADED, stale=()):
+    root = tmp_path / 'MinhDuc'
+    root.mkdir(exist_ok=True)
+    for name in stale:
+        (root / name).write_bytes(b'R0')
+    calls = []
+
+    def fake_probe(probe_root, names, timeout=None):
+        calls.append((probe_root, tuple(names)))
+        return dict(probe)
+
+    monkeypatch.setattr(install_health, '_probe_rust', fake_probe)
+    facts = install_health.rust_facts(env, tmp_path, root=root)
+    rows = [r for r in install_health.evaluate({'rust': facts}, NOW) if r['muc'].startswith('Công tắc Rust')]
+    assert len(rows) == len(rust_core.FUNCTIONS)
+    assert rows[0]['muc'] == 'Công tắc Rust: BMI Mẫu 03 (MINHDUC_RUST_CORE)'
+    return rows[0], facts, calls
+
+
+def test_kiem_tra_default_reports_python_without_loading_rust(monkeypatch, tmp_path):
+    row, facts, calls = _rust_row(monkeypatch, tmp_path, {})
+    assert row['dat'] and row['chi_tiet'] == 'Tắt: dùng Python (mặc định).'
+    assert calls == [] and 'module' not in facts
+
+
+def test_kiem_tra_shadow_mismatch_fails_with_counts_but_no_measurements(monkeypatch, tmp_path):
+    _write_counts(monkeypatch, tmp_path, ['22.9', '99.9', '22.9'])
+    row, facts, calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': 'shadow'})
+    assert not row['dat']
+    assert '3 lần gọi, 1 lệch, 0 lỗi Rust' in row['chi_tiet']
+    assert 'dữ liệu không bị ảnh hưởng' in row['chi_tiet']
+    assert 'xóa dòng MINHDUC_RUST_CORE trong clinic.env' in row['chi_tiet']
+    assert 'Tệp nạp: _minhduc_core.pyd' in row['chi_tiet']
+    assert calls and calls[0][1] == tuple(f.attribute for f in rust_core.FUNCTIONS.values())
+    stamp = facts['functions'][0]['stats']['since_utc']
+    assert datetime.fromisoformat(stamp).astimezone(install_health.VN).strftime('%d/%m/%Y %H:%M') in row['chi_tiet']
+    text = install_health.render([row], {'rust': facts}, now=NOW)
+    assert not any(value in text for value in ('173', '68.9', '22.9', '99.9'))
+
+
+def test_kiem_tra_shadow_rust_error_fails(monkeypatch, tmp_path):
+    _write_counts(monkeypatch, tmp_path, ['22.9', ValueError('x')])
+    row, _facts, _calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': 'shadow'})
+    assert not row['dat'] and '2 lần gọi, 0 lệch, 1 lỗi Rust' in row['chi_tiet']
+
+
+def test_kiem_tra_shadow_without_mismatch_passes(monkeypatch, tmp_path):
+    _write_counts(monkeypatch, tmp_path, ['22.9'] * 4)
+    row, _facts, _calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': 'shadow'})
+    assert row['dat'] and '4 lần gọi, 0 lệch, 0 lỗi Rust' in row['chi_tiet'], row
+    assert 'luôn dùng kết quả Python' in row['chi_tiet']
+
+
+def test_kiem_tra_shadow_before_any_call_passes_with_restart_hint(monkeypatch, tmp_path):
+    row, _facts, _calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': 'shadow'})
+    assert row['dat'] and 'chưa ghi nhận lần gọi nào' in row['chi_tiet'] and 'khởi động lại dịch vụ' in row['chi_tiet']
+
+
+def test_kiem_tra_previous_shadow_counts_stay_visible_when_off(monkeypatch, tmp_path):
+    _write_counts(monkeypatch, tmp_path, ['99.9'])
+    row, _facts, calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': '0'})
+    assert row['dat'] and 'Lần chạy đối chiếu trước: 1 lần gọi, 1 lệch' in row['chi_tiet']
+    assert calls == []
+
+
+@pytest.mark.parametrize('probe, stale, reason', [
+    ({'loaded': False, 'error': 'ImportError'}, (), 'không nạp được mô-đun Rust (ImportError)'),
+    ({'loaded': True, 'file': '_minhduc_core.pyd', 'missing': ['bmi']}, (), 'mô-đun Rust thiếu hàm này'),
+    (LOADED, ('_minhduc_core.cp312-win_amd64.pyd',), 'còn tệp Rust cũ _minhduc_core.cp312-win_amd64.pyd'),
+])
+@pytest.mark.parametrize('switch', ['shadow', '1'])
+def test_kiem_tra_flags_rust_that_cannot_run(monkeypatch, tmp_path, probe, stale, reason, switch):
+    row, _facts, _calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': switch}, probe=probe, stale=stale)
+    assert not row['dat'] and reason in row['chi_tiet'], row
+
+
+def test_kiem_tra_rust_mode_one_passes_when_loaded(monkeypatch, tmp_path):
+    row, _facts, _calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': '1'})
+    assert row['dat'] and row['chi_tiet'] == 'Bật: dùng Rust, không chạy đối chiếu. Tệp nạp: _minhduc_core.pyd.'
+
+
+@pytest.mark.parametrize('value', ['true', 'Shadow', 'bat-roi'])
+def test_kiem_tra_invalid_switch_value_fails(monkeypatch, tmp_path, value):
+    row, _facts, calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': value})
+    assert not row['dat'] and 'Giá trị không hợp lệ' in row['chi_tiet'] and value not in row['chi_tiet']
+    assert calls == []
+
+
+def test_kiem_tra_unreadable_counts_fail_in_shadow(monkeypatch, tmp_path):
+    (tmp_path / 'logs').mkdir()
+    (tmp_path / 'logs' / rust_core.STATS_NAME).write_text('{', encoding='utf-8')
+    row, facts, _calls = _rust_row(monkeypatch, tmp_path, {'MINHDUC_RUST_CORE': 'shadow'})
+    assert facts['stats_error'] == 'JSONDecodeError'
+    assert not row['dat'] and 'không đọc được tệp số đếm' in row['chi_tiet']
+
+
+def test_kiem_tra_missing_rust_facts_fail():
+    rows = [r for r in install_health.evaluate({}, NOW) if r['muc'].startswith('Công tắc Rust')]
+    assert len(rows) == 1 and not rows[0]['dat']
+    rows = [r for r in install_health.evaluate({'rust_error': 'PermissionError'}, NOW) if r['muc'].startswith('Công tắc Rust')]
+    assert not rows[0]['dat'] and '(PermissionError)' in rows[0]['chi_tiet']
+
+
+def test_kiem_tra_collect_reports_a_failed_rust_check(monkeypatch, tmp_path):
+    def broken(env, data):
+        raise PermissionError('denied')
+
+    monkeypatch.setattr(install_health, 'rust_facts', broken)
+    facts = install_health.collect({'CLINIC_DATA_DIR': str(tmp_path)}, timeout=1)
+    assert 'rust' not in facts and facts['rust_error'] == 'PermissionError'
+
+
+def test_kiem_tra_collect_includes_rust_switches(tmp_path):
+    facts = install_health.collect({'CLINIC_DATA_DIR': str(tmp_path)}, timeout=1)
+    assert [item['state'] for item in facts['rust']['functions']] == ['off']
+
+
+def test_kiem_tra_probe_loads_the_module_from_the_program_folder(tmp_path):
+    good, broken = tmp_path / 'good', tmp_path / 'broken'
+    good.mkdir()
+    broken.mkdir()
+    (good / '_minhduc_core.py').write_text('def bmi(height_cm, weight_kg):\n    return "20.1"\n', encoding='utf-8')
+    (broken / '_minhduc_core.py').write_text('raise OSError("bị chặn")\n', encoding='utf-8')
+    assert install_health._probe_rust(good, ['bmi', 'demo']) == {
+        'loaded': True, 'file': '_minhduc_core.py', 'missing': ['demo']}
+    assert install_health._probe_rust(broken, ['bmi']) == {'loaded': False, 'error': 'OSError'}

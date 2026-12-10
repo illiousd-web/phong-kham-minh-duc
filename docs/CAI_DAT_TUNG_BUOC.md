@@ -159,7 +159,7 @@ Dùng khi tệp cảnh báo hoặc `KIEM_TRA` báo *"Chứng chỉ HTTPS còn �
 
 Bấm đúp **`C:\MinhDuc\deploy\windows\KIEM_TRA.bat`** → **Yes**. Sau khoảng 30 giây, trên Desktop có tệp **`MinhDuc-KiemTra-ngày-giờ.txt`**. Gửi tệp này cho người hỗ trợ (Zalo, email). Tệp **không chứa mật khẩu và không chứa dữ liệu bệnh nhân**; có địa chỉ IP nội bộ của máy chủ, không đăng công khai.
 
-Báo cáo gồm: dịch vụ web và PostgreSQL, kết nối cơ sở dữ liệu, trang đăng nhập HTTPS, hạn chứng chỉ, tường lửa, lịch sao lưu, tuổi bản sao lưu gần nhất và số bản đã kiểm, dung lượng trống, RAM, tệp hoán đổi, quyền tệp cấu hình.
+Báo cáo gồm: dịch vụ web và PostgreSQL, kết nối cơ sở dữ liệu, trang đăng nhập HTTPS, hạn chứng chỉ, tường lửa, lịch sao lưu, tuổi bản sao lưu gần nhất và số bản đã kiểm, dung lượng trống, RAM, tệp hoán đổi, quyền tệp cấu hình, công tắc Rust của từng hàm tính thử nghiệm (mặc định *Tắt: dùng Python*).
 
 ---
 
@@ -176,6 +176,7 @@ Khi bộ cài dừng, dòng **DỪNG LẠI** màu đỏ cho biết lý do; các 
 | *"IP máy đã đổi từ … sang …"* | Đặt lại IP cũ cho máy chủ (hoặc giữ IP trên modem) rồi chạy lại. Không tự đổi sang IP mới vì máy trạm và chứng chỉ đang dùng IP cũ. |
 | *"Ổ C chỉ còn … GB trống"* | **Settings → System → Storage → Temporary files** để dọn tệp tạm, dọn Thùng rác. Không xóa tệp sao lưu. |
 | Báo cáo kiểm tra: *"[KHÔNG ĐẠT] Múi giờ máy chủ là giờ Việt Nam (UTC+07:00)"* | **Settings → Time & language → Date & time**, mục **Time zone** chọn **(UTC+07:00) Bangkok, Hanoi, Jakarta**; kiểm đồng hồ góc màn hình đúng giờ Việt Nam. Chạy lại `KIEM_TRA.bat`, xem mục *Lịch sao lưu*: lần chạy tiếp theo phải là 20:00; nếu không, báo người hỗ trợ. Không chỉnh tay giờ để "cho khớp" khi múi giờ còn sai. |
+| Báo cáo kiểm tra: *"[KHÔNG ĐẠT] Công tắc Rust: …"* | Chỉ xảy ra khi `clinic.env` có dòng công tắc Rust (thường do người hỗ trợ bật thử). Khi *chạy đối chiếu* (`shadow`), phần mềm luôn lưu kết quả Python, dòng này chỉ báo số lần Rust khác Python hoặc báo lỗi. Gửi báo cáo cho người hỗ trợ. Muốn tắt ngay: mở `C:\ProgramData\MinhDuc\clinic.env` bằng quyền quản trị, xóa dòng tên biến ghi trong ngoặc (ví dụ `MINHDUC_RUST_CORE=shadow`), lưu, khởi động lại dịch vụ **MinhDuc** (hoặc khởi động lại máy), chạy lại `KIEM_TRA.bat`. Không xóa tệp `logs\rust-doi-chieu.json`: đó là số đếm người hỗ trợ cần xem. |
 | *"Máy chưa vào được Internet"* | Kiểm tra dây mạng/modem, mở thử một trang web, chạy lại. |
 | *"có mã kiểm tra SHA256 không khớp"* | Tệp tải về bị lỗi hoặc bị thay đổi; bộ cài đã xóa và **không chạy**. Chạy lại sau ít phút. Lặp lại nhiều lần: báo người hỗ trợ. |
 | *"Cài PostgreSQL thất bại"* hoặc *"Cài Python thất bại"* | Khởi động lại máy, chạy lại `CAI_DAT.bat`. |

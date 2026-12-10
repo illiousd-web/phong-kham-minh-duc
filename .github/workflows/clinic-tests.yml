@@ -411,6 +411,9 @@ jobs:
             $env:MINHDUC_RUST_CORE = 'shadow'
             & $py -c "from app import ksk_mau03_bmi as bmi, rust_core; assert bmi.calculate_bmi is not bmi._bmi_python; assert bmi.calculate_bmi('200', '80.2') == '20.1'; stats = rust_core.default_stats(); assert stats.path is None; assert {k: stats.totals()['bmi'][k] for k in rust_core.COUNTERS} == {'calls': 1, 'mismatches': 0, 'rust_errors': 0}"
             if ($LASTEXITCODE) { throw 'Packaged Rust BMI shadow failed' }
+            # KIEM_TRA loads the installed module in a separate process from C:\MinhDuc.
+            & $py -c "import os; from scripts import install_health as h; f = h.rust_facts(os.environ, os.environ['RUNNER_TEMP']); assert f['module'] == {'loaded': True, 'file': '_minhduc_core.pyd', 'missing': []}, f; assert f['stale_files'] == [], f; row = [r for r in h.evaluate({'rust': f}) if 'MINHDUC_RUST_CORE' in r['muc']][0]; assert row['dat'], row"
+            if ($LASTEXITCODE) { throw 'KIEM_TRA could not load the packaged Rust module' }
           } finally {
             Remove-Item Env:\MINHDUC_RUST_CORE -ErrorAction SilentlyContinue
             Pop-Location
