@@ -1,9 +1,9 @@
 """Shared v0.5 invariants. Call only inside db(True) for mutations."""
 import json
-from datetime import date
 from fastapi import HTTPException
 
 from .financial_state import ensure_financial_open
+from .labels import vn_today
 
 
 def ensure_open(v):
@@ -95,13 +95,13 @@ def dispense_rx(c,rid,u,audit,now):
         if not it['active'] or not it['unit_price']:raise HTTPException(409,'Thuốc chưa có giá hoặc hết hiệu lực')
         needs[it['medicine_id']]=needs.get(it['medicine_id'],0)+it['quantity']
     for mid,qty in needs.items():
-        total=c.execute('SELECT COALESCE(SUM(quantity),0) FROM stock_lots WHERE medicine_id=? AND quarantined=0 AND expiry_date>=?',(mid,date.today().isoformat())).fetchone()[0]
+        total=c.execute('SELECT COALESCE(SUM(quantity),0) FROM stock_lots WHERE medicine_id=? AND quarantined=0 AND expiry_date>=?',(mid,vn_today().isoformat())).fetchone()[0]
         if total<qty:raise HTTPException(409,'Không đủ tồn kho hợp lệ cho toàn đơn')
     c.execute('INSERT INTO dispensations(prescription_id,visit_id,dispensed_by,dispensed_at) VALUES(?,?,?,?)',(rid,rx['visit_id'],u['id'],now()))
     did=c.execute('SELECT last_insert_rowid()').fetchone()[0];total=0;parts=[]
     for it in items:
         remain=it['quantity']
-        lots=c.execute('SELECT id,quantity,unit_cost FROM stock_lots WHERE medicine_id=? AND quarantined=0 AND expiry_date>=? AND quantity>0 ORDER BY expiry_date,id',(it['medicine_id'],date.today().isoformat())).fetchall()
+        lots=c.execute('SELECT id,quantity,unit_cost FROM stock_lots WHERE medicine_id=? AND quarantined=0 AND expiry_date>=? AND quantity>0 ORDER BY expiry_date,id',(it['medicine_id'],vn_today().isoformat())).fetchall()
         for lot in lots:
             if not remain:break
             take=min(remain,lot['quantity']);remain-=take

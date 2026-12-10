@@ -5,7 +5,7 @@ from fastapi import Depends,HTTPException,Query
 from pydantic import BaseModel,Field
 from .domain import ensure_open,authorize_order,invoice,revision
 from .financial_state import ensure_financial_open
-from .labels import VN_TZ
+from .labels import VN_TZ, vn_today
 from .self_review import (CONTROLLED_RETURN_ITEMS, FinancialReview, audit_self_review,
                           mark_self_review, require_current_roles,
                           self_review_reason)
@@ -279,7 +279,7 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
     def controlled_receipt(data:ControlledReceipt,u=Depends(principal)):
         require(u,'pharmacy');require(u,'controlled_pharmacy')
         try:
-            if date.fromisoformat(data.expiry_date)<date.today():raise ValueError()
+            if date.fromisoformat(data.expiry_date)<vn_today():raise ValueError()
         except ValueError:raise HTTPException(422,'Hạn dùng không hợp lệ')
         with db(True) as c:
             roles = require_current_roles(c, u, 'pharmacy')
@@ -309,7 +309,7 @@ def install_v050(app,db,principal,require,audit,visit_access,now):
             if r['requested_by']==u['id']:raise HTTPException(403,'Không tự duyệt nhập kiểm soát')
             state='approved' if data.approve else 'rejected'
             if data.approve:
-                if r['expiry_date']<date.today().isoformat():raise HTTPException(409,'Thuốc hết hạn trong thời gian chờ')
+                if r['expiry_date']<vn_today().isoformat():raise HTTPException(409,'Thuốc hết hạn trong thời gian chờ')
                 if c.execute('SELECT 1 FROM stock_lots WHERE medicine_id=? AND lot_number=?',(r['medicine_id'],r['lot_number'])).fetchone():raise HTTPException(409,'Lô kiểm soát đã có; không nhập trùng')
                 c.execute('INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity) VALUES(?,?,?,?)',(r['medicine_id'],r['lot_number'],r['expiry_date'],r['quantity']))
                 lid=c.execute('SELECT last_insert_rowid()').fetchone()[0]

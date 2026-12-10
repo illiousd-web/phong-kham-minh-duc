@@ -349,7 +349,8 @@ def check_receipt_retry_after_expiry(clients, db, owner, monkeypatch):
         def today(cls):
             return cls.current
 
-    monkeypatch.setattr(stock, 'date', StockDate)
+    # Hạn dùng so với ngày Việt Nam (app.labels.vn_today); giả lập đồng hồ tại đó.
+    monkeypatch.setattr(stock, 'vn_today', StockDate.today)
     mid = med(clients)
     payload = {'medicine_id': mid, 'quantity': 10, 'lot_number': 'R2A-' + secrets.token_hex(6),
                'expiry_date': StockDate.current.isoformat(), 'request_key': secrets.token_hex(12)}
@@ -452,7 +453,7 @@ def check_resent_documents_are_not_duplicated(clients, db, owner_factory):
         @classmethod
         def today(cls):
             return cls(2030, 1, 2)
-    with patch('app.stock.date', LaterDate):
+    with patch('app.stock.vn_today', LaterDate.today):
         replay = checked(owner.post('/api/stock/receipts', json=receipt), 201)
         assert replay['id'] == first['id'] and replay['status'] == 'already_recorded'
         assert owner.post('/api/stock/receipts', json={**receipt, 'request_key': secrets.token_hex(12)}).status_code == 422
