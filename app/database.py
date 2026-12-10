@@ -50,7 +50,6 @@ class PGConnection:
             raise RuntimeError('Giao dịch truy cập không được sửa dữ liệu nghiệp vụ')
         if sql == 'SELECT last_insert_rowid()':
             return SavedID(self.last_id)
-        sql = sql.replace("date('now','+90 days')", "to_char(CURRENT_DATE + 90, 'YYYY-MM-DD')")
         # Existing SQL has no question marks in string literals. Percent signs in
         # LIKE patterns are parameters; psycopg sees only placeholders here.
         sql = sql.replace('?', '%s')

@@ -7,5 +7,12 @@ edition = "2021"
 name = "_minhduc_core"
 crate-type = ["cdylib"]
 
+[features]
+# maturin builds with the default features. `cargo test --no-default-features`
+# links libpython so the pure Rust unit tests can run.
+default = ["extension-module"]
+extension-module = ["pyo3/extension-module"]
+
 [dependencies]
-pyo3 = { version = "=0.25.1", features = ["extension-module"] }
+# abi3-py312: one Windows file `_minhduc_core.pyd` for CPython 3.12 and later.
+pyo3 = { version = "=0.25.1", features = ["abi3-py312"] }

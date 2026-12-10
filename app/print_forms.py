@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape
 from io import BytesIO
 from pathlib import Path
 from datetime import datetime
-from .labels import vi, CATEGORY, METHOD, show_day, lab_rows
+from .labels import vi, CATEGORY, METHOD, show_day, lab_rows, VN_TZ
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -78,7 +78,7 @@ def pdf_document(kind:str, d:dict)->bytes:
             'rx':'ĐƠN THUỐC NGOẠI TRÚ','follow_up':'GIẤY HẸN TÁI KHÁM','receipt':'PHIẾU THU'}
     receipt_titles={'provisional':'PHIẾU THU TẠM','advance':'PHIẾU THU TIỀN ỨNG TRƯỚC'}
     story.append(Paragraph(receipt_titles.get(d.get('receipt_kind'),titles[kind]) if kind=='receipt' else titles[kind],title))
-    story.append(Paragraph(f'Mã tham chiếu: {p(doc_id)} · Ngày in: {datetime.now().strftime("%d/%m/%Y %H:%M")}',subtitle))
+    story.append(Paragraph(f'Mã tham chiếu: {p(doc_id)} · Ngày in: {datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M")}',subtitle))
     story.append(Spacer(1,3*mm))
     story.append(Paragraph('BẢN THỬ NGHIỆM — DỮ LIỆU MÔ PHỎNG — KHÔNG CÓ GIÁ TRỊ Y KHOA / KẾ TOÁN',note))
     story.append(Spacer(1,4*mm))

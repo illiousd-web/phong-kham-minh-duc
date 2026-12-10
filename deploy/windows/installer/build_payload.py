@@ -8,7 +8,9 @@ from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[3]
-RUST_PYD = '_minhduc_core.cp312-win_amd64.pyd'
+# abi3 (CPython 3.12+). CPython tries the tagged name _minhduc_core.cp312-win_amd64.pyd
+# before this one, so the old R0 file must never ship next to it.
+RUST_PYD = '_minhduc_core.pyd'
 SOURCE_FILES = {
     'requirements.lock', 'requirements.txt', 'schema.postgresql.sql', 'schema.sql',
     'deploy/postgresql/minhduc-8gb.conf', 'deploy/postgresql-roles.sql',

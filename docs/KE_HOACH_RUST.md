@@ -7,7 +7,7 @@ Lập ngày 10/12/2026 trên `main` tại `6e459e3`, theo yêu cầu của chủ
 1. **Làm được theo kiểu bọc dần, nhưng số đo hiện có không cho thấy cần Rust vì tốc độ.** Đợt C5 run 60 (`docs/HIEU_NANG.md`, runner Windows của CI giới hạn hai CPU logic, 8 GiB) đạt 12/12 thao tác: trung vị cao nhất 0,486 s, P95 cao nhất 0,522 s, in PDF trung vị 0,121 s. RAM dịch vụ đo ở run 55 là 112,001 MB. Các chỗ chậm ở run 55–59 do truy vấn lặp, tải và vẽ quá nhiều dòng, view quét bảng điều chỉnh rỗng; đã sửa bằng phân trang và đổi cách truy vấn. Tài liệu không ghi nguyên nhân nào do Python tính chậm. Lượt CI của PR này (run 48565655074, 10/12/2026) đo lại cùng 12 thao tác trên máy ảo CI: `main` và nhánh đều đạt 12/12; trung vị cao nhất 0,887 s ở `main`, 0,878 s ở nhánh; P95 cao nhất 1,078 s và 1,085 s. Vẫn dưới ngưỡng 1,5/3 s nhưng biên hẹp hơn run 60, nên phải theo dõi tiếp. Chưa đo trên máy i3 thật.
 2. **Lợi ích thật nằm ở hàm tính thuần:** kiểu dữ liệu chặt, số học số nguyên, kiểm tương đương được bằng máy. **Rủi ro lớn nhất** là viết lại phần tiền và giao thức khóa ghi đang chạy đúng và đã có nhiều test.
 3. **Đề xuất:** làm giai đoạn 1 theo từng hàm; giai đoạn 2 theo từng mẫu in. Giai đoạn 3–5 chỉ mở khi qua cổng quyết định ở mục 5. Dừng ở bất kỳ giai đoạn nào cũng là kết quả hợp lệ; mã Python không bị xóa nếu chưa đổi mặc định và chưa qua hai bản phát hành.
-4. **Đã làm trong PR này (R1a):** chế độ chạy đối chiếu `MINHDUC_RUST_CORE=shadow` cho hàm BMI của R0. Hàm luôn trả kết quả Python, gọi thêm Rust để so, lệch thì chỉ ghi cảnh báo, không ghi số đo của bệnh nhân. Mặc định vẫn là Python. **Bước nên làm ở PR sau:** R1b, xem mục 6.
+4. **Đã làm:** R1a (PR #105): chế độ chạy đối chiếu `MINHDUC_RUST_CORE=shadow` cho hàm BMI của R0. Hàm luôn trả kết quả Python, gọi thêm Rust để so, lệch thì chỉ ghi cảnh báo, không ghi số đo của bệnh nhân. R1b (PR #106): công tắc theo từng hàm, đếm số lần gọi và số lệch, `KIEM_TRA` hiện số đếm, `.pyd` dạng `abi3`, `cargo fmt/clippy/test` trong CI. Mặc định vẫn là Python. Xem mục 6.
 
 ## 1. Căn cứ
 
@@ -27,16 +27,16 @@ Lập ngày 10/12/2026 trên `main` tại `6e459e3`, theo yêu cầu của chủ
 
 - Crate `rust/minhduc_core`, PyO3 `=0.25.1`, maturin 1.9.4, Rust 1.88.0 ghim trong `rust-toolchain.toml`, có `Cargo.lock`, build với `--locked`. Một hàm `bmi` dùng số nguyên, làm tròn nửa lên.
 - Công tắc `MINHDUC_RUST_CORE=1`, đọc một lần lúc nạp mô-đun (`app/ksk_mau03_bmi.py`). Không nạp được mô-đun thì ghi một cảnh báo và dùng Python.
-- Bộ cài thêm đúng một tệp `_minhduc_core.cp312-win_amd64.pyd` ở gốc gói, có SHA-256 trong manifest (`deploy/windows/installer/build_payload.py:11`, `:94–97`).
+- Bộ cài thêm đúng một tệp `_minhduc_core.cp312-win_amd64.pyd` ở gốc gói, có SHA-256 trong manifest (`deploy/windows/installer/build_payload.py`). R1b đổi thành `_minhduc_core.pyd` dạng `abi3`.
 - Tương đương: 10.000 cặp sinh có seed và 33 ca biên, đi qua `ksk_mau03_fields.clean_fields`, trùng 100%.
 - Chi phí đo trên CI run 47159912172 của PR #95 (thời điểm bắt đầu/kết thúc của từng bước, lấy qua API GitHub): bước build Rust Linux 16 s; bước build và test Rust Windows 74 s; job `windows-build-exe` 1 phút 36 giây, so với mốc 29 giây ghi trong PR #95 (cùng cách đo từ lúc job bắt đầu tới lúc xong). Artifact ZIP bộ cài 5.050.266 byte so với 4.955.790 byte, tăng 94.476 byte (1,9%). Build wheel Linux release trên máy cục bộ 10,63 s (theo mô tả PR #95).
 
 ### Bài học rút từ mã R0
 
 1. **Hợp đồng đầu vào của hàm Rust hẹp hơn Python.** `bmi` Rust chỉ nhận chuỗi đã chuẩn hóa, tối đa hai chữ số thập phân, 0,01–999,00 (`rust/minhduc_core/src/lib.rs:3–16`). `_bmi_python` nhận mọi chuỗi `Decimal` đọc được. Tương đương chỉ được chứng minh **qua đường gọi thật** `clean_fields`. Mỗi hàm sau phải ghi rõ miền đầu vào và kiểm qua đúng đường gọi, không chỉ gọi hàm trần.
-2. **Một công tắc chung không hợp với bọc dần.** Khi có hàm thứ hai, `MINHDUC_RUST_CORE=1` sẽ bật mọi hàm cùng lúc. Cần công tắc theo từng hàm.
+2. **Một công tắc chung không hợp với bọc dần.** Khi có hàm thứ hai, `MINHDUC_RUST_CORE=1` sẽ bật mọi hàm cùng lúc. Cần công tắc theo từng hàm. *Đã làm ở R1b (`app/rust_core.py`).*
 3. **Đổi công tắc phải khởi động lại dịch vụ.** Dịch vụ Windows chạy `scripts.with_env clinic.env scripts.run_lan` (`deploy/windows/MinhDuc.Install.psm1:406`), nên bật/tắt là sửa một dòng trong `clinic.env` rồi khởi động lại dịch vụ, không cần cài lại. Chạy lại CAI_DAT giữ các dòng đã có trong `clinic.env` (`scripts/install_env.py:113 merge`).
-4. **Tệp `.pyd` gắn với CPython 3.12** (`cp312`), tên bị kiểm cứng ở `build_payload.py:11`. Nâng Python là phải build và sửa tên. Dùng `abi3` của PyO3 sẽ giảm ràng buộc này.
+4. **Tệp `.pyd` gắn với CPython 3.12** (`cp312`), tên bị kiểm cứng ở `build_payload.py`. Nâng Python là phải build và sửa tên. Dùng `abi3` của PyO3 sẽ giảm ràng buộc này. *Đã làm ở R1b: `abi3-py312`, tên `_minhduc_core.pyd`. CPython trên Windows thử tên có thẻ `cp312` trước tên không thẻ, nên tệp R0 còn sót sẽ được nạp thay tệp mới; CAP_NHAT chép mã bằng `robocopy /MIR` nên xóa tệp cũ, `windows-install-e2e` kiểm việc này.*
 5. **Tệp native bị khóa khi tiến trình đang chạy.** Repo đã phải xử lý `_rust.pyd` của cryptography khi thay môi trường Python (`MinhDuc.Install.psm1:1369`). Mỗi tệp `.pyd`/`.exe` mới là thêm một tệp có thể bị khóa lúc cập nhật.
 6. **R0 chưa có cách thử trên máy thật mà vẫn an toàn.** R1a bổ sung chế độ đối chiếu.
 
@@ -77,7 +77,7 @@ Không đưa vào giai đoạn này: `app/document_signatures.py:96 content_hash
 
 **Dừng/quay lui.** Một lệch chưa giải thích được trong 1 tuần: tắt công tắc hàm đó. Hai hàm liên tiếp phải sửa hợp đồng đầu vào mới trùng: dừng giai đoạn, xem lại cách làm. Build Windows hỏng vì công cụ Rust quá 2 lần trong một tháng: dừng.
 
-**Bộ cài, máy chủ, máy trạm, CI.** Vẫn một tệp `.pyd`; mỗi hàm thêm vài KB (*ước tính*, theo R0 cả crate kèm PyO3 là 94.476 byte nén). Tệp `.pyd` tự build chưa ký số; nếu Windows chặn nạp, mã bắt `ImportError`/`OSError` và dùng Python. Chưa kiểm trên máy bật Smart App Control [CẦN ĐỐI CHIẾU]. Không thêm tiến trình, RAM không đáng kể trên i3/8 GB. Máy trạm Windows 7 + Chrome 109 không đổi vì chỉ dùng trình duyệt. LAN/offline không đổi. CI: thêm `cargo test`, `cargo clippy -D warnings`, `cargo fmt --check` vào job `test` hiện có, khoảng 1 phút (*ước tính*).
+**Bộ cài, máy chủ, máy trạm, CI.** Vẫn một tệp `.pyd`; mỗi hàm thêm vài KB (*ước tính*, theo R0 cả crate kèm PyO3 là 94.476 byte nén). Tệp `.pyd` tự build chưa ký số; nếu Windows chặn nạp, mã bắt `ImportError`/`OSError` và dùng Python. Chưa kiểm trên máy bật Smart App Control [CẦN ĐỐI CHIẾU]. Không thêm tiến trình, RAM không đáng kể trên i3/8 GB. Máy trạm Windows 7 + Chrome 109 không đổi vì chỉ dùng trình duyệt. LAN/offline không đổi. CI: thêm `cargo test`, `cargo clippy -D warnings`, `cargo fmt --check` vào job `test` hiện có; đã làm ở R1b, bước này chạy 16 giây trên CI run 48592373831 của PR #106 (thời điểm bắt đầu/kết thúc của bước, lấy qua API GitHub).
 
 **Ước tính.** 1–2 ngày công mỗi hàm sau khi xong khung R1b; 15 hàm, tổng 3–6 tuần một người (*ước tính*: R0 là một hàm 3 dòng Python cộng toàn bộ đóng gói và CI; các hàm sau dùng lại đóng gói nên phần chính là test).
 
@@ -166,16 +166,17 @@ Làm cả 5 giai đoạn: khoảng 9–14 tháng công một người biết Rus
 2. **Ai đọc và bảo trì mã Rust?** `AGENTS.md` giao việc rà PR cho Claude, chủ dự án là người bấm Merge. Chưa có quy định ai sửa mã Rust khi cần gấp mà không có công cụ AI; mỗi giai đoạn thêm Rust là thêm phần mã chỉ người biết Rust sửa được.
 3. **Có ký mã cho tệp `.pyd`/`.exe` không?** Giai đoạn 1–2 có đường lui tự động về Python khi tệp bị chặn. Từ giai đoạn 3, dịch vụ Rust bị Smart App Control hoặc phần mềm diệt virus chặn là mất chức năng nếu không thiết kế đường lui tương tự; ký mã giảm rủi ro này nhưng tốn chi phí chứng thư.
 4. **Có chấp nhận thêm dịch vụ Windows thứ hai không** (giai đoạn 3–5).
-5. **Giữ Python 3.12 hay chuyển `abi3`** cho tệp `.pyd`.
+5. ~~**Giữ Python 3.12 hay chuyển `abi3`** cho tệp `.pyd`.~~ Chủ dự án chốt chuyển `abi3` ngày 10/12/2026; đã làm ở R1b.
 
 **Cổng mở giai đoạn 3:** chỉ mở khi có ít nhất một trong hai: số đo trên máy chủ thật vượt ngưỡng C5, hoặc chủ dự án chốt mục tiêu khác ngoài tốc độ và có người bảo trì Rust. Không có thì dừng sau giai đoạn 2.
 
 ## 6. Bước tiếp theo
 
-- **Đã làm (R1a, PR này):** `MINHDUC_RUST_CORE=shadow` cho BMI; test ở `tests/test_ksk_mau03_bmi.py`. Muốn chạy đối chiếu trên máy chủ: mở `C:\ProgramData\MinhDuc\clinic.env` bằng quyền quản trị, thêm dòng `MINHDUC_RUST_CORE=shadow`, khởi động lại dịch vụ; sau đó xem `C:\ProgramData\MinhDuc\logs\server.log` có dòng "khác Python" hoặc "báo lỗi" hay không. Bỏ dòng đó rồi khởi động lại dịch vụ là về như cũ.
-- **PR sau (R1b), chưa thêm hàm Rust mới:**
-  1. Công tắc theo hàm `MINHDUC_RUST_<TÊN>`, giữ `MINHDUC_RUST_CORE` cho BMI để không phá hướng dẫn của PR #95.
-  2. Đếm số lần gọi và số lệch theo hàm; `KIEM_TRA` hiện công tắc nào đang bật và số lệch, không ghi dữ liệu bệnh nhân.
-  3. Chuyển `.pyd` sang `abi3-py312`, sửa tên tệp ở `build_payload.py` và bước kiểm của `windows-install-e2e`.
-  4. Thêm `cargo test`, `cargo clippy -D warnings`, `cargo fmt --check` vào CI.
-- **R2:** `labels.parse_day`, `local_day`, `show_day` theo đúng quy trình mục 3.1.
+- **Đã làm (R1a, PR #105):** `MINHDUC_RUST_CORE=shadow` cho BMI; test ở `tests/test_ksk_mau03_bmi.py`.
+- **Đã làm (R1b, PR #106), chưa thêm hàm Rust mới:**
+  1. Công tắc theo hàm trong `app/rust_core.py` (`FUNCTIONS`): mỗi hàm một biến `MINHDUC_RUST_<TÊN>`, BMI giữ `MINHDUC_RUST_CORE`. Chỉ nhận đúng `shadow` hoặc `1`; giá trị khác là Python.
+  2. Chạy đối chiếu đếm số lần gọi, số lệch, số lần Rust báo lỗi của từng hàm. Ở chế độ LAN, số đếm cộng dồn vào `C:\ProgramData\MinhDuc\logs\rust-doi-chieu.json`; 2 worker ghi chung qua khóa liên tiến trình; tệp không có tham số hay kết quả. `KIEM_TRA` có một dòng *"Công tắc Rust: …"* cho mỗi hàm: tắt, đối chiếu (số lần gọi, số lệch, đếm từ ngày nào) hoặc bật; có lệch hoặc lỗi Rust thì KHÔNG ĐẠT. Test: `tests/test_rust_switches.py`.
+  3. `.pyd` dạng `abi3-py312`, tên `_minhduc_core.pyd`; `windows-install-e2e` kiểm cài mới nạp đúng tệp này và CAP_NHAT xóa tệp R0 `_minhduc_core.cp312-win_amd64.pyd`.
+  4. `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (4 bài) trong job `test`.
+- **Chạy đối chiếu trên máy chủ thật, khi chủ dự án đồng ý:** mở `C:\ProgramData\MinhDuc\clinic.env` bằng quyền quản trị, thêm dòng `MINHDUC_RUST_CORE=shadow`, khởi động lại dịch vụ MinhDuc. Sau đó chạy `KIEM_TRA.bat` định kỳ, xem dòng *"Công tắc Rust: BMI Mẫu 03"*: số lần gọi phải tăng, số lệch và số lỗi Rust phải là 0. Tiêu chí đổi mặc định ở mục 3.1 (ít nhất 4 tuần, 0 lệch). Muốn dừng: xóa dòng đó, khởi động lại dịch vụ; tệp số đếm vẫn giữ để đối chiếu.
+- **R2:** `labels.parse_day`, `local_day`, `show_day` theo đúng quy trình mục 3.1, công tắc riêng trong `app/rust_core.py`.
