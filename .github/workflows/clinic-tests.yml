@@ -37,6 +37,16 @@ jobs:
           python -m maturin build --locked --release --interpreter python
           python -m pip install --no-deps target/wheels/*.whl
           python -c "from _minhduc_core import bmi; assert bmi('200', '80.2') == '20.1'"
+      - name: Rust format, lint and unit tests
+        working-directory: rust/minhduc_core
+        run: |
+          rustup component add clippy rustfmt
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          # Without the extension-module feature the test binary links the setup-python libpython.
+          export PYO3_PYTHON="$(command -v python)"
+          export LD_LIBRARY_PATH="$(python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          cargo test --locked --no-default-features
       - name: Ubuntu mirror and apt retry settings
         run: |
           sudo sed -i 's|https\?://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
