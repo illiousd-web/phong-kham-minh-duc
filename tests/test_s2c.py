@@ -16,6 +16,7 @@ from app.s2c_forms import from_context, from_m6, laboratory, render, order_check
 from scripts.build_s2c_assets import catalog_items
 from tests.s2c_cases import check_signing, document, image_count, signature_image
 from tests.test_s2a import actors as get_actors
+from tests.vn_day import years_before
 
 
 @pytest.fixture(scope='module')
@@ -70,7 +71,7 @@ def test_stale_content_hash_missing_image_and_audit_rollback(actors):
 def test_under_72_months_without_weight_blocked_on_every_print_route(actors, kind):
     clients, ids = actors
     d = clients['doctor']
-    born = date.today().replace(year=date.today().year-5).isoformat()
+    born = years_before(date.today(), 5).isoformat()  # 29/02 năm nhuận vẫn chạy được.
     vid, oid, url, word_url = document(clients, ids, db, 1, kind)
     # Simulate a historical pediatric record with missing weight; do not change save/lock gates.
     with db(True) as c:

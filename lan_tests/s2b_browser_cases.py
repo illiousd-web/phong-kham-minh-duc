@@ -103,7 +103,7 @@ def check_stock_390px_sticky_resize_cost_privacy_and_forms(https_server, clients
         receipt.locator('[name=invoice_no]').fill('HĐ-UI-GIẢ-LẬP')
         receipt.locator('[name=invoice_date]').fill('15/11/2026')
         receipt.locator('[name=lot_number]').fill(f'S2B-UI-{mid}')
-        receipt.locator('[name=expiry_date]').fill('01/01/2029')
+        receipt.locator('[name=expiry_date]').fill('01/01/2099')
         receipt.locator('[name=quantity]').fill('5')
         receipt.locator('[name=unit_cost]').fill('1200')
         receipt.locator('[name=vat_rate]').fill('5')

@@ -25,6 +25,7 @@ import pymupdf
 import pytest
 from playwright.sync_api import expect, sync_playwright
 from tests.s2c_cases import signature_image
+from tests.vn_day import assert_same_vn_day, wait_for_room_in_vn_day
 
 from .conftest import IDS, PASSWORDS, db
 from .browser_helpers import go, pick, send, settle, submit
@@ -38,6 +39,9 @@ GROUPS = [('Khám', 'consultation'), ('Xét nghiệm', 'lab'),
           ('Siêu âm', 'ultrasound'), ('X-quang', 'xray'),
           ('Điện tim', 'ecg'), ('Thủ thuật', 'procedure')]
 ROLES = ('reception', 'nurse', 'doctor', 'technician', 'cashier', 'pharmacy', 'manager', 'admin')
+# Cả kịch bản phải nằm trong một ngày Việt Nam. Trên 52 lượt CI, từ lúc dựng tới bài cuối
+# mất trung vị 82 giây, lâu nhất 138 giây; chừa 10 phút.
+C4_NEEDS_SECONDS = 600
 
 
 def ok(response, status=200):
@@ -608,6 +612,8 @@ class Day:
 
 @pytest.fixture(scope='module')
 def day(https_server):
+    # Trước khi đăng nhập: nhật ký đăng nhập cũng thuộc ngày của kịch bản.
+    wait_for_room_in_vn_day(C4_NEEDS_SECONDS)
     origin, certdir = https_server
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     errors = []
@@ -685,6 +691,7 @@ def day(https_server):
         (EVIDENCE / 'so-doi-chieu.json').write_text(json.dumps({'chromium': browser.version,
             'today': str(scenario.today), 'visits': scenario.visits, 'lots': scenario.lots}, ensure_ascii=False, indent=2, default=str), encoding='utf-8')
         yield scenario
+        assert_same_vn_day(scenario.today, what='Kịch bản C4')
 
 
 def test_tung_luot_khop_tung_dong(day):

@@ -32,7 +32,7 @@ def old_data(c,v042):
     c.execute("INSERT INTO orders(visit_id,category,name,status,requested_by,result_text,created_at) VALUES(1,'lab','Chỉ định cũ','approved',1,'OLD_RESULT_MARKER','2026-11-08')")
     c.execute("INSERT INTO prescriptions(visit_id,doctor_id,drug_lines,created_at) VALUES(1,1,'Đơn văn bản cũ phải giữ','2026-11-08')")
     c.execute("INSERT INTO medicines(name,base_unit) VALUES('Thuốc cũ giả lập','viên')")
-    c.execute("INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity) VALUES(1,'OLD-LOT','2029-01-01',9)")
+    c.execute("INSERT INTO stock_lots(medicine_id,lot_number,expiry_date,quantity) VALUES(1,'OLD-LOT','2099-01-01',9)")
     c.execute("INSERT INTO payments(visit_id,amount,method,created_by,created_at,idempotency_key) VALUES(1,100000,'cash',1,'2026-11-08','OLD-FAKE-PAYMENT')")
     c.execute("INSERT INTO audit_log(user_id,event,object_type,created_at) VALUES(1,'old_legacy','fake','2026-11-08')")
     if v042:

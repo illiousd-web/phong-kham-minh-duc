@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def legacy(c):
     c.execute("INSERT INTO users(id,username,full_name,salt,password_hash) VALUES(1,'s2b_old','Giả lập cũ','00','FAKE')")
     c.execute("INSERT INTO medicines(id,name,base_unit) VALUES(1,'Thuốc cũ giả lập','viên')")
-    c.execute("INSERT INTO stock_lots(id,medicine_id,lot_number,expiry_date,quantity) VALUES(1,1,'LOT-CU','2029-01-01',19)")
+    c.execute("INSERT INTO stock_lots(id,medicine_id,lot_number,expiry_date,quantity) VALUES(1,1,'LOT-CU','2099-01-01',19)")
     c.execute("INSERT INTO stock_movements(id,stock_lot_id,movement_type,quantity,created_by,created_at) VALUES(1,1,'receipt',20,1,'2026-01-01')")
     c.execute("INSERT INTO stock_movements(id,stock_lot_id,movement_type,quantity,created_by,created_at) VALUES(2,1,'issue',1,1,'2026-01-02')")
 

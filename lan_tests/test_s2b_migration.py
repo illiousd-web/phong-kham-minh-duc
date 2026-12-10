@@ -140,7 +140,7 @@ def test_postgres_016_backup_restore_keeps_schema_acl_sequences_and_stock(tmp_pa
             raw.execute("INSERT INTO stock_receipts(document_no,created_by,created_at) VALUES('PN-2026-0007',1,'2026-11-15')")
             raw.execute("INSERT INTO stock_issues(document_no,reason,purpose,created_by,created_at) VALUES('PX-2026-0009','internal','Giả lập',1,'2026-11-15')")
             raw.execute("INSERT INTO stock_document_sequences VALUES('PN',2026,7),('PX',2026,9)")
-            raw.execute("INSERT INTO stock_lots(id,medicine_id,lot_number,expiry_date,quantity,unit_cost,vat_rate,receipt_id) VALUES(2,1,'S2B-RESTORE','2029-01-01',4,1300,5,1)")
+            raw.execute("INSERT INTO stock_lots(id,medicine_id,lot_number,expiry_date,quantity,unit_cost,vat_rate,receipt_id) VALUES(2,1,'S2B-RESTORE','2099-01-01',4,1300,5,1)")
             raw.execute("INSERT INTO stock_movements(id,stock_lot_id,movement_type,quantity,created_by,created_at,unit_cost,vat_rate,receipt_id) VALUES(3,2,'receipt',5,1,'2026-11-15',1300,5,1)")
             raw.execute("INSERT INTO stock_movements(id,stock_lot_id,movement_type,quantity,created_by,created_at,unit_cost,issue_id) VALUES(4,2,'issue',1,1,'2026-11-15',1300,1)")
             raw.execute("SELECT setval(pg_get_serial_sequence('stock_lots','id'),2)")
