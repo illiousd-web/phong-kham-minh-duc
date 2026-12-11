@@ -223,6 +223,7 @@ function Invoke-QuayVe {
 
 $exitCode = 0
 $transcript = $false
+$transcriptGuard = $null
 $window = $null
 $committed = $false
 try {
@@ -235,7 +236,9 @@ try {
     $window = Enter-MinhDucMaintenanceWindow -Name $Names.Service -Paths $P -ScriptName 'CapNhat.ps1' -GuardHttps
     New-Item -ItemType Directory -Force -Path $P.Updates -ErrorAction Stop | Out-Null
     Set-SecureAcl -Path $P.Updates -Directory
-    Start-Transcript -Path (Join-Path $P.Journal ('cap-nhat-' + $Stamp + '.log')) -ErrorAction Stop | Out-Null
+    $transcriptPath = Join-Path $P.Journal ('cap-nhat-' + $Stamp + '-' + $PID + '.log')
+    $transcriptGuard = Open-MinhDucTranscriptGuard $transcriptPath
+    Start-Transcript -LiteralPath $transcriptPath -ErrorAction Stop | Out-Null
     $transcript = $true
     Save-InitialBackupTaskSnapshot -Window $window
     Write-Host 'CẬP NHẬT PHẦN MỀM PHÒNG KHÁM ĐA KHOA MINH ĐỨC' -ForegroundColor Cyan
@@ -481,6 +484,10 @@ try {
         if ($committed) { Add-UpdateWarning $_.Exception.Message }
         else { Write-Loi $_.Exception.Message; if (-not $exitCode) { $exitCode = 1 } }
     } finally {
+        if ($transcriptGuard) {
+            Limit-MinhDucTranscripts $P $transcriptPath
+            $transcriptGuard.Dispose()
+        }
         if ($window) {
             try { Exit-MinhDucMaintenanceWindow -Window $window -KeepPending }
             catch {

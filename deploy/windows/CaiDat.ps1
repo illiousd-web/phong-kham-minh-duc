@@ -487,12 +487,15 @@ function Step-BieuTuong {
 # ---------------------------------------------------------------------------
 $exitCode = 0
 $transcript = $false
+$transcriptGuard = $null
 try {
     if (-not (Test-Admin)) { Stop-CaiDat 'Cần chạy bằng quyền Administrator.' @('Bấm đúp CAI_DAT.bat và chọn "Có" (Yes) khi Windows hỏi.') 30 }
     Write-Host 'CÀI ĐẶT PHẦN MỀM PHÒNG KHÁM ĐA KHOA MINH ĐỨC — MÁY CHỦ' -ForegroundColor Cyan
     Write-Host 'Không tắt cửa sổ này cho tới khi thấy dòng "HOÀN TẤT" hoặc "DỪNG LẠI".'
     Step-ThuMucDuLieu
-    Start-Transcript -Path (Join-Path $P.Journal ('cai-dat-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')) | Out-Null
+    $transcriptPath = Join-Path $P.Journal ('cai-dat-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + $PID + '.log')
+    $transcriptGuard = Open-MinhDucTranscriptGuard $transcriptPath
+    Start-Transcript -LiteralPath $transcriptPath -ErrorAction Stop | Out-Null
     $transcript = $true
     $snap = Step-KiemTraMay
     Step-CaiPython
@@ -534,6 +537,12 @@ try {
     }
     $exitCode = [int]$code
 } finally {
-    if ($transcript) { Stop-Transcript | Out-Null }
+    try { if ($transcript) { Stop-Transcript | Out-Null } }
+    finally {
+        if ($transcriptGuard) {
+            Limit-MinhDucTranscripts $P $transcriptPath
+            $transcriptGuard.Dispose()
+        }
+    }
 }
 exit $exitCode

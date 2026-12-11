@@ -1014,6 +1014,31 @@ function Wait-Https {
 # ---------------------------------------------------------------------------
 # Thu thập dữ kiện Windows cho báo cáo sức khỏe (không có mật khẩu/bệnh nhân)
 # ---------------------------------------------------------------------------
+# Keep a handle for the entire transcript, including intervals when PowerShell
+# closes its own write handle. A crashed process releases its guard.
+function Open-MinhDucTranscriptGuard([string]$Path) {
+    [IO.FileStream]::new($Path + '.active', [IO.FileMode]::OpenOrCreate,
+        [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+}
+
+function Limit-MinhDucTranscripts($Paths, [string]$Current) {
+    try {
+        $files = foreach ($dir in @($Paths.Journal, $Paths.Updates)) {
+            if (Test-Path -LiteralPath $dir) {
+                Get-ChildItem -LiteralPath $dir -File -Filter '*.log' -ErrorAction Stop |
+                    Where-Object { $_.Name -match '^(cai-dat|cap-nhat)-\d{8}-\d{6}(?:-\d+)*\.log$' }
+            }
+        }
+        foreach ($file in @($files | Sort-Object LastWriteTimeUtc, FullName -Descending | Select-Object -Skip 20)) {
+            if ($file.FullName -eq $Current) { continue }
+            try { $guard = Open-MinhDucTranscriptGuard $file.FullName }
+            catch [IO.IOException] { continue } # A concurrent run is still writing this transcript.
+            try { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop }
+            finally { $guard.Dispose() }
+        }
+    } catch { Write-Warning ('Chưa dọn hết transcript cũ: ' + $_.Exception.Message) }
+}
+
 function Get-WindowsFacts {
     param([Parameter(Mandatory = $true)]$Paths)
     $facts = [ordered]@{}
@@ -1064,6 +1089,9 @@ function Get-WindowsFacts {
     $facts['python_version'] = ($py -replace 'Python ', '')
     $pgExe = Join-Path $Paths.PgBin 'postgres.exe'
     $pg = if (Test-Path -LiteralPath $pgExe) { (Invoke-Native -FilePath $pgExe -Arguments @('--version') -Quiet).Output -join '' } else { 'chưa cài' }
+    $facts['postgres_log_dir'] = Join-Path $Paths.PgData 'log'
+    $facts['service_log_dir'] = Join-Path $Paths.Logs 'service'
+    $facts['transcript_dirs'] = @($Paths.Journal, $Paths.Updates)
     $facts['postgres_version'] = ($pg -replace '^.*\) ', '')
     return $facts
 }

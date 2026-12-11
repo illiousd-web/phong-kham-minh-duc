@@ -953,3 +953,54 @@ jobs:
         env:
           MATRIX_SOURCE: ${{ matrix.source }}
         run: .\.github\scripts\Test-UpgradeMatrix.ps1 -Source $env:MATRIX_SOURCE -ArtifactDirectory "$env:RUNNER_TEMP\minhduc-exe"
+
+  windows-install-e2e-disk-pressure:
+    name: windows-install-e2e / disk pressure
+    needs: windows-build-exe
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      MINHDUC_ADMIN_NAME: Quan tri CI gia lap
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaiDat_PhongKhamMinhDuc
+          path: ${{ runner.temp }}/minhduc-exe
+      - name: Verify downloaded Windows installer artifact
+        run: .\.github\scripts\Test-InstallerArtifact.ps1 -Directory "$env:RUNNER_TEMP\minhduc-exe"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the Windows fixture and install the current EXE
+        run: |
+          Set-TimeZone -Id 'SE Asia Standard Time'
+          $pw = [guid]::NewGuid().ToString('N') + 'Ci!9x'
+          Write-Output "::add-mask::$pw"
+          $env:MINHDUC_ADMIN_PASSWORD = $pw
+          $env:MINHDUC_ADMIN_USER = 'quantri.ci'
+          Add-Content -Path $env:GITHUB_ENV -Value "MINHDUC_ADMIN_PASSWORD=$pw", "MINHDUC_ADMIN_USER=$env:MINHDUC_ADMIN_USER"
+          Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue | ForEach-Object {
+            Stop-Service $_.Name -Force -ErrorAction SilentlyContinue
+            sc.exe delete $_.Name | Out-Null
+          }
+          Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item 'HKLM:\SOFTWARE\PostgreSQL' -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' |
+            Where-Object { $_.PSChildName -like 'PostgreSQL*' } |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          & "$env:pythonLocation\python.exe" -m pip install -r requirements-test.lock
+          if ($LASTEXITCODE) { throw 'Runner Python test dependencies failed' }
+          $exe = "$env:RUNNER_TEMP\minhduc-exe\CaiDat_PhongKhamMinhDuc.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ChapNhanIPDong=1' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer EXE exit $($p.ExitCode)" }
+          & "$env:pythonLocation\python.exe" .github\scripts\windows_e2e.py fresh-install-report
+          if ($LASTEXITCODE) { throw 'Unexpected fresh install health report' }
+      - name: Rehearse disk pressure, verify backups and audit, then resume writes
+        run: .\.github\scripts\Test-DiskPressure.ps1
