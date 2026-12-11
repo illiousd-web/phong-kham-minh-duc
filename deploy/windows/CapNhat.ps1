@@ -289,10 +289,6 @@ try {
     $guidance = @()
     try {
         $alert = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $Names.AlertFile
-        & {
-            Import-Module (Join-Path $newRoot 'deploy\windows\MinhDuc.Install.psm1') -Force -DisableNameChecking -Scope Local
-            Set-MinhDucLocalBackupPolicy -Paths $P
-        }
         # Dùng CLI trong gói mới vì bản đang cài có thể chưa có cờ --no-prune.
         $r = Invoke-Python -Paths $P -WorkingDirectory $newRoot -Quiet -OkCodes @(0, 3) -Arguments @('-m', 'scripts.with_env', $P.ClinicEnv, 'scripts.backup_job', '--key', $P.BackupKey,
             '--directory', $P.Backups, '--state', $P.BackupState, '--external-config', $P.ExternalCfg, '--alert-file', $alert, '--no-prune')
@@ -356,6 +352,7 @@ try {
     if (-not $r.Ok) { $r.Output | Select-Object -Last 5 | ForEach-Object { Write-Thongtin $_ }; throw 'Migration thất bại.' }
     $r = Invoke-Python -Paths $P -Quiet -Arguments @('-m', 'scripts.install_db', '--clinic-env', $P.ClinicEnv, '--owner-env', $P.OwnerEnv, 'grant')
     if (-not $r.Ok) { throw 'Cấp quyền thất bại.' }
+    Write-Dat 'Đã tắt cả hai đường sao chép ngoài máy. Chỉ sao lưu trên máy chủ.'
     $amcheck = Invoke-Python -Paths $P -Quiet -Arguments @('-m', 'scripts.install_db', '--clinic-env', $P.ClinicEnv, '--super-env', $P.SuperEnv, 'enable-amcheck')
     if ($amcheck.Ok) { Write-Dat 'Đã bật kiểm tra cấu trúc CSDL sau khi bật máy.' }
     else { Add-UpdateWarning 'Chưa bật được kiểm tra cấu trúc CSDL sau khi bật máy. Báo người hỗ trợ.' }
