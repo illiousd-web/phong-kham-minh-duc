@@ -25,6 +25,23 @@ Máy chủ của phòng khám dùng Windows **giao diện tiếng Anh**. Vì v�
 
 ## 2. Tải và giải nén
 
+Nếu được cấp bộ cài EXE, lấy đủ ba tệp của **cùng một bản build** từ nguồn phát hành do người hỗ trợ xác nhận. Để chúng trong cùng thư mục.
+
+- `CaiDat_PhongKhamMinhDuc.exe`
+- `CaiDat_PhongKhamMinhDuc.exe.sha256`
+- `minhduc-program-files.txt` (manifest liệt kê các tệp chương trình và mã băm)
+
+**Trước khi chạy EXE**, mở PowerShell tại thư mục đó và chạy:
+
+```powershell
+Get-Content .\CaiDat_PhongKhamMinhDuc.exe.sha256
+Get-FileHash -Algorithm SHA256 -Path .\CaiDat_PhongKhamMinhDuc.exe, .\minhduc-program-files.txt
+```
+
+So đủ 64 ký tự ở cột `Hash` của từng tệp với dòng cùng tên trong tệp `.sha256`. Chữ hoa và chữ thường tương đương. Nếu thiếu tệp hoặc mã băm lệch, dừng và lấy lại cả bộ từ nguồn đã xác nhận. Khi cả hai mã khớp, chạy EXE và chờ kết quả cài đặt.
+
+Nếu được cấp bộ cài ZIP, làm theo các bước dưới đây.
+
 1. Tải tệp cài đặt `.zip` do người hỗ trợ gửi (hoặc từ GitHub: nút **Code** → **Download ZIP**).
 2. **Bỏ chặn tệp tải về** (bắt buộc, nếu không Windows sẽ chặn bộ cài):
    - Bấm chuột phải vào tệp `.zip` → **Properties**.
@@ -139,8 +156,12 @@ Chép tay đủ từng ký tự, phân biệt hoa/thường và giữ dấu `=` 
 
 ## 6. Cập nhật phần mềm
 
+Nâng cấp giữ dữ liệu trên PostgreSQL LAN. Bộ cài LAN **không hỗ trợ tự chuyển dữ liệu SQLite demo sang PostgreSQL LAN**.
+
+Job `windows-install-e2e / upgrade` ghi số giây HTTPS gián đoạn cho từng lần nâng cấp và quay lui trong phần **Summary** của GitHub Actions. Số đo lấy từ lần trả lời tốt cuối cùng đến lần trả lời tốt đầu tiên sau mỗi đoạn gián đoạn, với mẫu HTTPS cách nhau 250 ms khi máy đáp ứng bình thường. Số đo trên máy ảo CI chỉ để tham khảo. Khi chưa có bản phát hành chính thức, ca S-4b-3 cài từ mã nguồn `68e03da` để tạo máy cũ.
+
 1. Tải tệp cập nhật `.zip` vào thư mục **Downloads** của máy chủ. Bỏ chặn tệp như mục 2.
-2. Chọn lúc vắng bệnh nhân (máy trạm sẽ không vào được khoảng 5–10 phút).
+2. Chọn lúc vắng bệnh nhân vì máy trạm sẽ tạm mất kết nối trong lúc cập nhật.
 3. Mở `C:\MinhDuc\deploy\windows`, bấm đúp **`CAP_NHAT.bat`** → **Yes**.
 4. Bộ cập nhật hỏi dùng tệp `.zip` mới nhất trong Downloads → gõ **C**.
 5. Máy tự làm: dừng dịch vụ web → sao lưu → kiểm bản sao lưu → thay mã → cài thư viện → cập nhật cấu trúc dữ liệu → bật dịch vụ → kiểm tra.
