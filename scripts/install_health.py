@@ -169,9 +169,13 @@ def _probe_rust(root, names, timeout=RUST_PROBE_SECONDS):
         return {'loaded': False, 'error': 'không đọc được kết quả nạp thử'}
 
 
-def rust_facts(env, data, root=CODE_ROOT, timeout=RUST_PROBE_SECONDS):
+def rust_facts(env, data, root=CODE_ROOT, timeout=RUST_PROBE_SECONDS, *, include_dates=False):
     """Công tắc Rust từng hàm, số đếm chạy đối chiếu và tệp mô-đun. Không có dữ liệu bệnh nhân."""
     facts = {'functions': []}
+    functions = tuple(rust_core.FUNCTIONS.values())
+    if include_dates:
+        functions += rust_core.DATE_FUNCTIONS
+        facts['show_all_counts'] = True
     try:
         stored = rust_core.read_stats(Path(data) / 'logs' / rust_core.STATS_NAME)
     except FileNotFoundError:
@@ -179,15 +183,16 @@ def rust_facts(env, data, root=CODE_ROOT, timeout=RUST_PROBE_SECONDS):
     except (OSError, ValueError) as error:
         stored = {}
         facts['stats_error'] = type(error).__name__
-    for function in rust_core.FUNCTIONS.values():
+    for function in functions:
         facts['functions'].append({
             'key': function.key, 'label': function.label, 'env': function.env, 'attribute': function.attribute,
             'state': rust_core.switch_state(function, env), 'stats': stored.get(function.key),
+            'shadow_only': function.shadow_only,
         })
     if any(item['state'] in ('shadow', '1') for item in facts['functions']):
         root = Path(root)
         facts['stale_files'] = sorted(path.name for path in root.glob(rust_core.MODULE + '.*.pyd'))
-        facts['module'] = _probe_rust(root, [f.attribute for f in rust_core.FUNCTIONS.values()], timeout)
+        facts['module'] = _probe_rust(root, [f.attribute for f in functions], timeout)
     return facts
 
 
@@ -221,14 +226,19 @@ def _rust_rows(rust, add, error=None):
     for item in rust['functions']:
         title = f"Công tắc Rust: {item['label']} ({item['env']})"
         state, stats = item.get('state'), item.get('stats') or {}
+        show_all = rust.get('show_all_counts')
+        counts = _rust_counts(stats) if stats.get('calls') else '0 lần gọi, 0 lệch, 0 lỗi Rust'
+        warning = (' CẢNH BÁO: đã ghi nhận lệch hoặc lỗi Rust.'
+                   if show_all and (stats.get('mismatches') or stats.get('rust_errors')) else '')
         turn_off = f"muốn tắt: xóa dòng {item['env']} trong clinic.env rồi khởi động lại dịch vụ MinhDuc"
         if state == 'off':
             add(title, True, 'Tắt: dùng Python (mặc định).' + (
-                f' Lần chạy đối chiếu trước: {_rust_counts(stats)}.' if stats.get('calls') else ''))
+                f' Lần chạy đối chiếu trước: {counts}.' if show_all or stats.get('calls') else '') + warning)
             continue
         if state not in ('shadow', '1'):
-            add(title, False, 'Giá trị không hợp lệ nên phần mềm đang dùng Python. Chỉ nhận shadow (chạy đối chiếu) '
-                f'hoặc 1 (dùng Rust); {turn_off}.')
+            allowed = 'shadow (chạy đối chiếu)' if item.get('shadow_only') else 'shadow (chạy đối chiếu) hoặc 1 (dùng Rust)'
+            add(title, False, f'Giá trị không hợp lệ nên phần mềm đang dùng Python. Chỉ nhận {allowed}; {turn_off}.'
+                + (f' Số đếm: {counts}.' if show_all else '') + warning)
             continue
         problems = []
         if not module.get('loaded'):
@@ -240,8 +250,10 @@ def _rust_rows(rust, add, error=None):
                             'Python có thể nạp nhầm tệp này — chạy lại CAP_NHAT')
         if state == 'shadow':
             detail = 'Chạy đối chiếu, phần mềm luôn dùng kết quả Python: ' + (
-                _rust_counts(stats) if stats.get('calls') else
+                counts if stats.get('calls') else
                 'chưa ghi nhận lần gọi nào (nếu vừa sửa clinic.env thì khởi động lại dịch vụ MinhDuc)')
+            if show_all and not stats.get('calls'):
+                detail += f'. Số đếm: {counts}'
             if rust.get('stats_error'):
                 problems.append(f"không đọc được tệp số đếm {rust_core.STATS_NAME} ({rust['stats_error']})")
             if stats.get('mismatches') or stats.get('rust_errors'):
@@ -249,11 +261,13 @@ def _rust_rows(rust, add, error=None):
                                 'kết quả lưu vẫn là của Python, dữ liệu không bị ảnh hưởng')
         else:
             detail = 'Bật: dùng Rust, không chạy đối chiếu'
+            if show_all:
+                detail += f'. Số đếm: {counts}'
         if module.get('file'):
             detail += f". Tệp nạp: {module['file']}"
         if problems:
             detail += '. KHÔNG ĐẠT vì: ' + '; '.join(problems) + f'. Gửi báo cáo cho người hỗ trợ; {turn_off}'
-        add(title, not problems, detail + '.')
+        add(title, not problems, detail + '.' + warning)
 
 
 def evaluate(facts, now=None):
@@ -397,8 +411,16 @@ def main(argv=None):
     facts = {}
     if args.windows_facts:
         facts.update(json.loads(Path(args.windows_facts).read_text(encoding='utf-8-sig')))
-    facts.update(collect(os.environ, args.state))
-    facts['log_usage'] = log_usage(facts, Path(os.environ.get('CLINIC_DATA_DIR', '.')))
+    collected = collect(os.environ, args.state)
+    data = Path(os.environ.get('CLINIC_DATA_DIR', '.'))
+    if 'rust' in collected:
+        try:
+            collected['rust'] = rust_facts(os.environ, data, include_dates=True)
+        except Exception as error:
+            del collected['rust']
+            collected['rust_error'] = type(error).__name__
+    facts.update(collected)
+    facts['log_usage'] = log_usage(facts, data)
     rows = evaluate(facts)
     text = render(rows, facts, args.title)
     if args.output:

@@ -35,9 +35,7 @@ def vi(code, table=STATUS):
     return table.get(str(code), str(code))
 
 
-def parse_day(value):
-    """Accept dd/mm/yyyy (what staff type) or yyyy-mm-dd (browser/ISO); return ISO or None."""
-    text = str(value or '').strip()
+def _parse_day_python(text):
     if not text:
         return None
     m = re.fullmatch(r'(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})', text)
@@ -48,6 +46,14 @@ def parse_day(value):
     if m:
         return date(*(int(x) for x in m.groups())).isoformat()
     raise ValueError('Ngày phải theo dạng ngày/tháng/năm, ví dụ 05/12/2026')
+
+
+_parse_date = rust_core.select(rust_core.PARSE_DAY, _parse_day_python, logging.getLogger(__name__))
+
+
+def parse_day(value):
+    """Accept dd/mm/yyyy (what staff type) or yyyy-mm-dd (browser/ISO); return ISO or None."""
+    return _parse_date(str(value or '').strip())
 
 
 VN_TZ = timezone(timedelta(hours=7))  # Việt Nam không đổi giờ mùa hè; tránh phụ thuộc tzdata trên Windows
