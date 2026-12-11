@@ -278,11 +278,16 @@ jobs:
           & $compiler "/DPayloadDir=$payload" "/O$output" deploy/windows/installer/MinhDuc.iss
           if ($LASTEXITCODE) { throw "Inno Setup compile exit $LASTEXITCODE" }
           $exe = Get-Item (Join-Path $output 'CaiDat_PhongKhamMinhDuc.exe')
+          python .github/scripts/installer_artifact.py $output --manifest (Join-Path $payload 'minhduc-program-files.txt')
+          if ($LASTEXITCODE) { throw 'Installer artifact SHA-256 verification failed' }
           "CaiDat_PhongKhamMinhDuc.exe: $($exe.Length) bytes" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: CaiDat_PhongKhamMinhDuc
-          path: ${{ runner.temp }}/minhduc-exe/CaiDat_PhongKhamMinhDuc.exe
+          path: |
+            ${{ runner.temp }}/minhduc-exe/CaiDat_PhongKhamMinhDuc.exe
+            ${{ runner.temp }}/minhduc-exe/CaiDat_PhongKhamMinhDuc.exe.sha256
+            ${{ runner.temp }}/minhduc-exe/minhduc-program-files.txt
           if-no-files-found: error
   windows-install-e2e:
     # Hosted Windows VM: install and upgrade from the built EXE, exercise the
@@ -304,6 +309,8 @@ jobs:
         with:
           name: CaiDat_PhongKhamMinhDuc
           path: ${{ runner.temp }}/minhduc-exe
+      - name: Verify downloaded Windows installer artifact
+        run: .\.github\scripts\Test-InstallerArtifact.ps1 -Directory "$env:RUNNER_TEMP\minhduc-exe"
       - name: Use the clinic server time zone (UTC+07:00) before any task is registered
         # Hosted runners use UTC; KIEM_TRA reports a non-Vietnam time zone as KHONG DAT.
         run: |
@@ -910,3 +917,39 @@ jobs:
           name: windows-install-evidence
           path: ${{ runner.temp }}/evidence
           retention-days: 7
+
+  windows-install-e2e-upgrade:
+    name: windows-install-e2e / upgrade (${{ matrix.label }})
+    needs: windows-build-exe
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # No releases existed at S-4b-3. Replace the fallback with at most two released versions.
+          - label: '68e03da fallback'
+            source: '68e03da7ea1a0341ba59d6f7442e6f98ac989478'
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaiDat_PhongKhamMinhDuc
+          path: ${{ runner.temp }}/minhduc-exe
+      - name: Verify downloaded Windows installer artifact
+        run: .\.github\scripts\Test-InstallerArtifact.ps1 -Directory "$env:RUNNER_TEMP\minhduc-exe"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Rehearse post-migration rollback and EXE upgrade with HTTPS data comparisons
+        env:
+          MATRIX_SOURCE: ${{ matrix.source }}
+        run: .\.github\scripts\Test-UpgradeMatrix.ps1 -Source $env:MATRIX_SOURCE -ArtifactDirectory "$env:RUNNER_TEMP\minhduc-exe"
