@@ -24,7 +24,19 @@ function Invoke-Checked {
     return $LASTEXITCODE
 }
 
-$runnerPython = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
+[string]$runnerPython = ''
+if ($env:pythonLocation) {
+    $runnerPython = Join-Path $env:pythonLocation 'python.exe'
+} else {
+    $runnerPython = Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty Source |
+        Where-Object { $_ -notmatch '[\\/]WindowsApps[\\/]' -and (Test-Path -LiteralPath $_ -PathType Leaf) } |
+        Select-Object -First 1
+}
+if (-not $runnerPython -or $runnerPython -match '[\\/]WindowsApps[\\/]' -or
+    -not (Test-Path -LiteralPath $runnerPython -PathType Leaf)) {
+    throw 'No valid runner Python found. Check actions/setup-python and pythonLocation. WindowsApps aliases are excluded.'
+}
 $testRequirements = Join-Path $repo 'requirements-test.lock'
 try {
     [void](Invoke-Checked $runnerPython @('-m', 'pip', 'install', '-r', $testRequirements))
