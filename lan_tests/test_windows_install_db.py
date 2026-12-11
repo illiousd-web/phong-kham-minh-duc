@@ -207,7 +207,7 @@ def test_nightly_job_backup_verify_external_copy_and_rollback(creds, tmp_path):
     with psycopg.connect(app_url(creds)) as c:
         assert c.execute("SELECT has_function_privilege('pg_catalog.bt_index_check(regclass,boolean)','EXECUTE')").fetchone() == (False,)
 
-    # Hidden opt-in: external drive copies only when CLINIC_EXTERNAL_BACKUP=1.
+    # Legacy opt-in is blocked. The local verified backup remains usable.
     env = {**os.environ, **_lan_env(tmp_path, creds), 'CLINIC_MIN_FREE_MB': '256', 'CLINIC_BACKUP_KEEP': '30',
            'CLINIC_EXTERNAL_BACKUP': '1'}
     key = tmp_path / 'backup.key'
@@ -227,15 +227,16 @@ def test_nightly_job_backup_verify_external_copy_and_rollback(creds, tmp_path):
     args = ['--key', str(key), '--directory', str(tmp_path / 'backups'), '--state', str(state),
             '--external-config', str(config), '--alert-file', str(alert)]
     result = run_job(env, marker, args)
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 3, result.stdout + result.stderr
     saved = json.loads(state.read_text(encoding='utf-8'))
-    assert saved['last_success_utc'] and saved['external_present'] and saved['warnings'] == []
-    assert len(list(marker.glob('minhduc-*.mdbackup'))) == 1 and not alert.exists()
+    assert saved['last_success_utc'] and saved['offsite_blocked']
+    assert 'Đã chặn cấu hình sao lưu ngoài máy' in alert.read_text(encoding='utf-8-sig')
+    assert not list(marker.glob('minhduc-*.mdbackup'))
     assert not [p for p in marker.iterdir() if p.suffix == '.key'], 'Key must never be copied to the external drive'
-    # Drive unplugged: local backup still verified; warning only after 3 days.
+    # Even if the drive is absent, the same policy applies and the local backup is verified.
     result = run_job(env, tmp_path / 'unplugged', args)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(state.read_text(encoding='utf-8'))['external_present'] is False
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert json.loads(state.read_text(encoding='utf-8'))['offsite_blocked'] is True
     assert len(list((tmp_path / 'backups').glob('minhduc-*.mdbackup'))) == 2
     # Broken key: job reports failure (exit 1) and writes the alert; old backups stay.
     bad = tmp_path / 'bad.key'

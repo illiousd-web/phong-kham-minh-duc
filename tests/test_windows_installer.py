@@ -846,7 +846,10 @@ def test_external_drive_is_hidden_opt_in(monkeypatch):
     assert backup_job.external_enabled({'id': 'x'}) is True and backup_job.external_enabled(None) is False
     cai_dat = (WIN / 'CaiDat.ps1').read_text(encoding='utf-8-sig')
     question = cai_dat.index('Có ổ USB hoặc ổ cứng gắn ngoài')
-    assert cai_dat.rfind("MINHDUC_SAO_LUU_NGOAI -eq '1'", 0, question) != -1, 'question only behind the hidden option'
+    step = cai_dat.index('function Step-SaoLuu')
+    assert "$allowExternalBackup = $false" in cai_dat[step:question]
+    assert "if ($allowExternalBackup -and $env:MINHDUC_SAO_LUU_NGOAI -eq '1')" in cai_dat[step:question]
+    assert 'Set-MinhDucLocalBackupPolicy -Paths $P' in cai_dat[question:cai_dat.index('function ', question)]
 
 
 

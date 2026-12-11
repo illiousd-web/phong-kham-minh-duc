@@ -119,25 +119,25 @@ def merge(existing, wanted):
     return result
 
 
-def apply_managed(path):
+def apply_managed(path, settings=MANAGED):
     """Update only the managed keys in an existing env file; returns changed keys.
 
     Rewrites the file only when something changes, so file hashes stay stable."""
     values = read_env(path)
     if not values:
         return []
-    changed = [k for k, v in MANAGED.items() if values.get(k) != v]
+    changed = [k for k, v in settings.items() if values.get(k) != v]
     if changed:
         lines = Path(path).read_text(encoding='utf-8-sig').splitlines()
         out, seen = [], set()
         for line in lines:
             key = line.split('=', 1)[0].strip() if '=' in line and not line.lstrip().startswith('#') else None
-            if key in MANAGED:
-                out.append(f'{key}={MANAGED[key]}')
+            if key in settings:
+                out.append(f'{key}={settings[key]}')
                 seen.add(key)
             else:
                 out.append(line)
-        out += [f'{k}={v}' for k, v in MANAGED.items() if k not in seen]
+        out += [f'{k}={v}' for k, v in settings.items() if k not in seen]
         pending = Path(path).with_name('.' + Path(path).name + '.tmp')
         with open(pending, 'w', encoding='utf-8', newline='\n') as handle:
             handle.write('\n'.join(out) + '\n')

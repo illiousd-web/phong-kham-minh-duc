@@ -383,6 +383,7 @@ jobs:
       - name: Install from the artifact EXE after the interrupted first attempt
         env:
           MINHDUC_ADMIN_NAME: Quan tri CI gia lap
+          MINHDUC_SAO_LUU_NGOAI: '1'
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'minhduc-exe\CaiDat_PhongKhamMinhDuc.exe'
           $p = Start-Process -FilePath $exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ChapNhanIPDong=1 /LOG=`"$env:RUNNER_TEMP\minhduc-install.log`"" -Wait -PassThru
@@ -487,6 +488,8 @@ jobs:
       - name: Backup job, verification and restore into a separate empty database
         run: |
           $py = 'C:\MinhDuc\.venv\Scripts\python.exe'
+          .\.github\scripts\Test-LocalBackupPolicy.ps1 -Mode Fresh
+          .\.github\scripts\Test-LocalBackupPolicy.ps1 -Mode Runtime
           Push-Location C:\MinhDuc
           & $py -m scripts.with_env C:\ProgramData\MinhDuc\clinic.env scripts.backup_job --key C:\ProgramData\MinhDuc\quantri\backup.key --directory C:\ProgramData\MinhDuc\backups --state C:\ProgramData\MinhDuc\backup-status.json
           if ($LASTEXITCODE) { throw "backup_job exit $LASTEXITCODE" }
@@ -575,6 +578,7 @@ jobs:
           Copy-Item -LiteralPath C:\MinhDuc\_minhduc_core.pyd -Destination C:\MinhDuc\_minhduc_core.cp312-win_amd64.pyd
       - name: Install the artifact EXE over the existing deployment using CapNhat.ps1
         run: |
+          .\.github\scripts\Test-LocalBackupPolicy.ps1 -Mode EnableLegacy
           $exe = Join-Path $env:RUNNER_TEMP 'minhduc-exe\CaiDat_PhongKhamMinhDuc.exe'
           $p = Start-Process -FilePath $exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$env:RUNNER_TEMP\minhduc-upgrade.log`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Upgrade EXE exit $($p.ExitCode)" }
@@ -583,6 +587,7 @@ jobs:
           .\.github\scripts\Test-InstallerExe.ps1 -Mode Links
       - name: Verify update result
         run: |
+          .\.github\scripts\Test-LocalBackupPolicy.ps1 -Mode Upgraded
           & .\.github\scripts\Test-S1BackupTasks.ps1 -Mode New
           foreach ($f in 'C:\ProgramData\MinhDuc\clinic.env','C:\ProgramData\MinhDuc\quantri\owner.env') {
             $t = [IO.File]::ReadAllText($f)

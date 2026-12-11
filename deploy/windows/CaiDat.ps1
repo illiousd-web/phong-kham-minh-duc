@@ -396,9 +396,9 @@ function Step-TuongLua {
 
 function Step-SaoLuu {
     Write-Buoc "Bước 11/${Tong}: Lịch sao lưu 20:00 hằng ngày, giữ 14 bản trên máy chủ"
-    # Phòng khám đã chốt KHÔNG dùng ổ ngoài. Tính năng giữ ở dạng tùy chọn ẩn: chỉ bật khi
-    # đặt biến môi trường MINHDUC_SAO_LUU_NGOAI=1 trước khi chạy CAI_DAT (mặc định tắt).
-    if ($env:MINHDUC_SAO_LUU_NGOAI -eq '1') {
+    # Giữ mã khai báo ổ cũ cho đường lùi bằng bản phát hành khác.
+    $allowExternalBackup = $false
+    if ($allowExternalBackup -and $env:MINHDUC_SAO_LUU_NGOAI -eq '1') {
         # Ổ ngoài: nhận biết bằng tệp đánh dấu, không phụ thuộc chữ cái ổ đĩa.
         if (-not (Test-Path -LiteralPath $P.ExternalCfg)) {
             $letter = $OSaoLuuNgoai
@@ -426,6 +426,7 @@ function Step-SaoLuu {
     } else {
         Write-Luu 'Chỉ sao lưu trên máy chủ (giữ 14 bản), không dùng ổ ngoài. Máy chủ hỏng hoặc bị mất thì mất toàn bộ dữ liệu.'
     }
+    Set-MinhDucLocalBackupPolicy -Paths $P
     $alert = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $Names.AlertFile
     Set-MinhDucBackupTasks -Paths $P
     Set-MinhDucStartupRecoveryTask -Paths $P

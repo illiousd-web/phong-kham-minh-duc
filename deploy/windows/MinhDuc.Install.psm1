@@ -384,6 +384,34 @@ function Set-EnvValue {
     [IO.File]::WriteAllText($Path, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
 }
 
+function Set-MinhDucLocalBackupPolicy($Paths) {
+    $disabled = [ordered]@{
+        CLINIC_EXTERNAL_BACKUP = '0'
+        CLINIC_BACKUP_OFFSITE_DIR = ''
+        CLINIC_REQUIRE_OFFSITE = '0'
+    }
+    foreach ($path in @($Paths.ClinicEnv, $Paths.OwnerEnv)) {
+        $lines = @([IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8))
+        $seen = @{}
+        $changed = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $pair = $lines[$i].Trim() -split '=', 2
+            if ($pair.Count -ne 2 -or -not $disabled.Contains($pair[0])) { continue }
+            $key = $pair[0]
+            $expected = $key + '=' + $disabled[$key]
+            if ($lines[$i] -cne $expected) { $lines[$i] = $expected; $changed = $true }
+            $seen[$key] = $true
+        }
+        foreach ($key in $disabled.Keys) {
+            if (-not $seen.ContainsKey($key)) { $lines += ($key + '=' + $disabled[$key]); $changed = $true }
+        }
+        if ($changed) {
+            [IO.File]::WriteAllText($path, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+        }
+    }
+    Write-Dat 'Đã tắt cả hai đường sao chép ngoài máy. Chỉ sao lưu trên máy chủ.'
+}
+
 function Read-EnvFile {
     param([Parameter(Mandatory = $true)][string]$Path)
     $values = @{}
@@ -1031,7 +1059,6 @@ function Get-WindowsFacts {
     }
     $facts['env_acl_ok'] = $aclOk
     $facts['env_acl_detail'] = ($details -join '; ')
-    $facts['external_declared'] = ((Test-Path -LiteralPath $Paths.ExternalCfg) -and (Read-EnvFile -Path $Paths.ClinicEnv)['CLINIC_EXTERNAL_BACKUP'] -eq '1')
     $facts['windows'] = ([string]$os.Caption + ' (bản ' + $os.BuildNumber + ')')
     $py = if (Test-Path -LiteralPath $Paths.BasePython) { (Invoke-Native -FilePath $Paths.BasePython -Arguments @('--version') -Quiet).Output -join '' } else { 'chưa cài' }
     $facts['python_version'] = ($py -replace 'Python ', '')

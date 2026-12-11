@@ -37,7 +37,7 @@ def test_replaced_upload_removed_only_after_commit_and_rollback_keeps_old(client
     with db() as c:assert c.execute('SELECT file_key FROM orders WHERE id=?',(oid,)).fetchone()[0]==second
 
 
-def test_backup_stream_has_no_plain_tar_and_offsite_failure_preserves_old(tmp_path,monkeypatch):
+def test_backup_stream_has_no_plain_tar_and_offsite_failure_preserves_old(tmp_path,monkeypatch,capsys):
     from scripts import backup_lan as backup
     key=tmp_path/'backup.key';key.write_bytes(secrets.token_bytes(32))
     directory=tmp_path/'local';offsite=tmp_path/'offsite';offsite.mkdir()
@@ -53,19 +53,37 @@ def test_backup_stream_has_no_plain_tar_and_offsite_failure_preserves_old(tmp_pa
     for n in ('older1','older2'):shutil.copyfile(first,directory/f'minhduc-{n}.mdbackup')
     before=set(directory.glob('*.mdbackup'))
     monkeypatch.setenv('CLINIC_BACKUP_OFFSITE_DIR',str(tmp_path/'not-mounted'))
-    with pytest.raises(ValueError,match='not available'):backup.backup(directory,key)
+    monkeypatch.setenv('CLINIC_BACKUP_KEEP','4')
+    monkeypatch.setattr('sys.argv', ['backup_lan', 'backup', '--directory', str(directory), '--key', str(key)])
+    backup.main()
+    output = capsys.readouterr()
+    assert 'Đã chặn cấu hình sao lưu ngoài máy' in output.err
     assert before.issubset(set(directory.glob('*.mdbackup')))
+    assert not (tmp_path/'not-mounted').exists()
     monkeypatch.setenv('CLINIC_BACKUP_OFFSITE_DIR',str(offsite))
+    monkeypatch.setenv('CLINIC_BACKUP_KEEP','2')
     new=backup.backup(directory,key)
-    assert backup.checksum(new)==backup.checksum(offsite/new.name)
+    assert new.exists() and not list(offsite.iterdir())
+    verified = tmp_path/'verified'
+    verified.mkdir()
+    manifest = backup.unpack_verified(new,key,verified)
+    assert backup.checksum(verified/'database.dump') == manifest['files']['database.dump']
     assert len(list(directory.glob('*.mdbackup')))==2
 
 
-def test_backup_budget_and_required_offsite_fail_without_pruning(tmp_path,monkeypatch):
+def test_backup_budget_and_required_offsite_fail_without_pruning(tmp_path,monkeypatch,capsys):
     from scripts import backup_lan as backup
     key=tmp_path/'key';key.write_bytes(secrets.token_bytes(32))
     monkeypatch.setenv('CLINIC_REQUIRE_OFFSITE','1');monkeypatch.delenv('CLINIC_BACKUP_OFFSITE_DIR',raising=False)
-    with pytest.raises(ValueError,match='off-server'):backup.backup(tmp_path/'local',key)
+    directory = tmp_path/'required-local'
+    monkeypatch.setattr('sys.argv', ['backup_lan', 'backup', '--directory', str(directory), '--key', str(key)])
+    backup.main()
+    output = capsys.readouterr()
+    assert 'Đã chặn cấu hình sao lưu ngoài máy' in output.err
+    archive, = directory.glob('*.mdbackup')
+    verified = tmp_path/'verified-required'
+    verified.mkdir()
+    backup.unpack_verified(archive,key,verified)
     monkeypatch.setenv('CLINIC_REQUIRE_OFFSITE','0')
     monkeypatch.setattr(backup,'LIMITS',replace(backup.LIMITS,backup_total_bytes=1))
     with pytest.raises(backup.StorageLimitError):backup.backup(tmp_path/'local',key)
