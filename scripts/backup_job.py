@@ -130,9 +130,28 @@ def cert_days_left(cert_path, now):
 def write_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    pending = path.with_name('.' + path.name + '.tmp')
-    pending.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
-    os.replace(pending, path)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name + '.', suffix='.tmp')
+    pending = Path(name)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as file:
+            json.dump(data, file, ensure_ascii=False, indent=2)
+        os.replace(pending, path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def record_offsite_warning(path):
+    try:
+        state = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        state = {}
+    if not isinstance(state, dict):
+        state = {}
+    warnings = state.get('warnings')
+    warnings = warnings if isinstance(warnings, list) else []
+    state['offsite_blocked'] = True
+    state['warnings'] = [OFFSITE_WARNING, *(warning for warning in warnings if warning != OFFSITE_WARNING)]
+    write_json(path, state)
 
 
 def publish_alert(alert_file, warnings, now):

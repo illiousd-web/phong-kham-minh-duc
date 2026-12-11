@@ -384,7 +384,9 @@ def main():
     elif args.command=='backup':
         if not args.directory:parser.error('--directory is required')
         if not OFFSITE_COPY_ALLOWED and offsite_requested(os.environ):
+            from scripts.backup_job import record_offsite_warning
             print(OFFSITE_WARNING, file=sys.stderr)
+            record_offsite_warning(DATA / 'backup-status.json')
         print(backup(args.directory,args.key))
     elif args.command=='verify':
         if not args.file:parser.error('--file is required')
