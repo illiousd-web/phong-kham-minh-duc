@@ -11,7 +11,6 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or (Test-Path $code) -or (Test-
     throw 'The upgrade matrix requires a clean GitHub-hosted Windows VM'
 }
 $work = Join-Path $env:RUNNER_TEMP 'minhduc-upgrade-matrix'
-New-Item -ItemType Directory -Path $work | Out-Null
 $probe = Join-Path $PSScriptRoot 'windows_upgrade_data.py'
 $installedPython = Join-Path $code '.venv\Scripts\python.exe'
 $fixture = Join-Path $work 'synthetic-fixture.json'
@@ -24,6 +23,16 @@ function Invoke-Checked {
     if ($LASTEXITCODE -notin $Expected) { throw "$Command exit $LASTEXITCODE (expected $($Expected -join ', '))" }
     return $LASTEXITCODE
 }
+
+$runnerPython = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
+$testRequirements = Join-Path $repo 'requirements-test.lock'
+try {
+    [void](Invoke-Checked $runnerPython @('-m', 'pip', 'install', '-r', $testRequirements))
+    [void](Invoke-Checked $runnerPython @('-c', 'import httpx, psycopg'))
+} catch {
+    throw "Upgrade matrix runner Python preflight failed ($runnerPython). It must install requirements-test.lock and import httpx and psycopg. $($_.Exception.Message)"
+}
+New-Item -ItemType Directory -Path $work | Out-Null
 
 function Get-TaskState {
     Import-Module (Join-Path $code $installerModule) -Force -DisableNameChecking
@@ -98,7 +107,7 @@ try {
         Pop-Location
     }
     if ($exit -eq 40) {
-        [void](Invoke-Checked $installedPython @((Join-Path $PSScriptRoot 'windows_e2e.py'), 'fresh-install-report'))
+        [void](Invoke-Checked $runnerPython @((Join-Path $PSScriptRoot 'windows_e2e.py'), 'fresh-install-report'))
     }
     $oldCode = (Get-FileHash -LiteralPath (Join-Path $code 'app\main.py')).Hash
     $oldModule = (Get-FileHash -LiteralPath (Join-Path $code $installerModule)).Hash
@@ -108,7 +117,7 @@ try {
         throw 'Source installation does not match the pinned commit'
     }
     $tasks = Get-TaskState
-    [void](Invoke-Checked $installedPython @($probe, 'seed', $fixture))
+    [void](Invoke-Checked $runnerPython @($probe, 'seed', $fixture))
 
     Push-Location $code
     try {
@@ -121,8 +130,6 @@ try {
         Pop-Location
     }
 
-    $runnerPython = (Get-Command python.exe -ErrorAction Stop).Source
-    [void](Invoke-Checked $runnerPython @('-m', 'pip', 'install', '-r', (Join-Path $repo 'requirements-test.lock')))
     $fault = Join-Path $work 'fault'
     $zip = Join-Path $work 'fault.zip'
     [void](Invoke-Checked git @('-C', $repo, 'worktree', 'add', '--detach', $fault, 'HEAD'))
@@ -149,8 +156,8 @@ try {
     if ((Get-FileHash -LiteralPath (Join-Path $code 'app\main.py')).Hash -ne $oldCode -or
         (Get-FileHash -LiteralPath (Join-Path $code $installerModule)).Hash -ne $oldModule) { throw 'Old service code was not restored' }
     if ((Get-TaskState) -cne $tasks) { throw 'Backup schedules or their enabled state were not restored' }
-    [void](Invoke-Checked $installedPython @($probe, 'verify-migration-rollback', $fixture))
-    [void](Invoke-Checked $installedPython @($probe, 'compare', $fixture))
+    [void](Invoke-Checked $runnerPython @($probe, 'verify-migration-rollback', $fixture))
+    [void](Invoke-Checked $runnerPython @($probe, 'compare', $fixture))
 
     Invoke-Measured 'EXE upgrade' {
         $exe = Join-Path $ArtifactDirectory 'CaiDat_PhongKhamMinhDuc.exe'
@@ -167,7 +174,7 @@ try {
         $deployed = & git -C $repo hash-object "--path=$file" (Join-Path $code $file)
         if ($LASTEXITCODE -or $deployed -cne $expected) { throw "EXE did not deploy $file from HEAD" }
     }
-    [void](Invoke-Checked $installedPython @($probe, 'compare', $fixture))
+    [void](Invoke-Checked $runnerPython @($probe, 'compare', $fixture))
 } finally {
     Remove-Item -LiteralPath $fixture -Force -ErrorAction SilentlyContinue
 }
