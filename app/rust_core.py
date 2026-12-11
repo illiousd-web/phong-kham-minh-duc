@@ -3,7 +3,7 @@
 Mỗi hàm Rust có một biến môi trường riêng; giá trị phải khớp đúng chữ:
 - không đặt, để trống, ``0`` hoặc giá trị khác: dùng Python (mặc định);
 - ``shadow``: chạy đối chiếu, luôn trả kết quả Python, gọi thêm Rust để so;
-- ``1``: dùng Rust.
+- ``1``: dùng Rust nếu hàm hỗ trợ chế độ chạy chính.
 Công tắc đọc một lần lúc nạp mô-đun, nên sửa clinic.env xong phải khởi động lại dịch vụ.
 
 Khi chạy đối chiếu, mỗi tiến trình đếm số lần gọi, số lần lệch và số lần Rust báo lỗi.
@@ -41,6 +41,7 @@ class RustFunction:
     env: str        # biến môi trường của công tắc
     label: str      # tên hiện trong nhật ký và KIEM_TRA
     attribute: str  # tên hàm trong mô-đun Rust
+    shadow_only: bool = False
 
 
 # BMI giữ MINHDUC_RUST_CORE để không phá hướng dẫn của PR #95.
@@ -49,11 +50,15 @@ FUNCTIONS = {
     'bmi': RustFunction(key='bmi', env='MINHDUC_RUST_CORE', label='BMI Mẫu 03', attribute='bmi'),
 }
 
+# R2-A records shadow counters without changing the existing KIEM_TRA rows.
+SHOW_DAY = RustFunction(key='show_day', env='MINHDUC_RUST_SHOW_DAY', label='Định dạng ngày',
+                        attribute='show_day', shadow_only=True)
+
 
 def switch_state(function, environ=None):
-    """'off', 'shadow', '1' hoặc 'invalid'. Phần mềm chỉ dùng Rust với 'shadow' và '1'."""
+    """Trả trạng thái cho hàm. Hàm chỉ đối chiếu coi '1' là cấu hình không hợp lệ."""
     value = (os.environ if environ is None else environ).get(function.env)
-    if value in ('shadow', '1'):
+    if value == 'shadow' or (value == '1' and not function.shadow_only):
         return value
     return 'off' if value in (None, '', '0') else 'invalid'
 

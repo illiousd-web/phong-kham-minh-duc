@@ -64,6 +64,29 @@ Lập ngày 10/12/2026 trên `main` tại `6e459e3`, theo yêu cầu của chủ
 | 5 | `app/m5.py:173 evaluate` | Cờ H/L/Bất thường của xét nghiệm: ảnh hưởng trực tiếp đọc kết quả |
 | 6 | `app/m6.py:18 fold`, `:22 norm_strength` | Chuẩn hóa Unicode: bảng Unicode của Python 3.12 và của crate Rust có thể khác phiên bản |
 
+#### Kiểm kê R2-A trên `cedff1d`
+
+Bảng bao quát 14 hàm còn lại trong danh sách giai đoạn 1. Các vị trí tính tại base. Cột tiền, CSDL và I/O xét trực tiếp trong hàm. “Gián tiếp” ghi rõ nơi kết quả được dùng. Test tích hợp được ghi khi chưa có assertion trực tiếp.
+
+| Hàm tại base | Nhóm | Tiền | CSDL | I/O | Test Python hiện có |
+|---|---|---|---|---|---|
+| `app/labels.py:35 parse_day` | Kiểm và chuẩn hóa ngày | Không | Không | Không | `tests/test_v041_fixes.py::test_lab_rows_never_drop_lines`, `test_patient_requires_survey_fields_and_normalises_input` |
+| `app/labels.py:58 local_day` | Ngày Việt Nam | Gián tiếp dùng lọc báo cáo thu/hoàn | Không | Không | `tests/test_v041_fixes.py::test_lab_rows_never_drop_lines` qua `show_day`, `tests/test_h1_reports.py::test_h1_refunds_waiver_and_timestamp_formats` |
+| `app/labels.py:69 show_day` | Định dạng ngày | Không tính tiền | Không | Không | `tests/test_v041_fixes.py::test_lab_rows_never_drop_lines`, `tests/test_print_vn_time.py::test_printed_intake_form_uses_vietnam_time` |
+| `app/m5.py:23 number` | Kiểm số xét nghiệm | Không | Không | Không | `tests/test_m5.py::test_m5_invalid_numbers_ranges_and_source_contract` |
+| `app/m5.py:30 rounded_number` | Làm tròn số xét nghiệm | Không | Không | Không | `tests/test_m5.py::test_m5_closed_correction_rounding_snapshot_audit_and_print` qua phiếu |
+| `app/m5.py:35 display_number` | Định dạng số xét nghiệm | Không | Không | Không | `tests/test_m5.py::test_m5_closed_correction_rounding_snapshot_audit_and_print` qua phiếu |
+| `app/m5.py:39 strict_upper` | Đọc cận trên loại trừ | Không | Không | Không | Chưa thấy assertion trực tiếp. `tests/test_m5.py::test_m5_reference_boundaries_sex_no_reference_and_vietnam_sample_age` kiểm cận số thông thường |
+| `app/m5.py:165 age_at` | Tuổi khi lấy mẫu | Không | Không | Không | `tests/test_m5.py::test_m5_reference_boundaries_sex_no_reference_and_vietnam_sample_age` |
+| `app/ksk_mau03_fields.py:132 age_at` | Tuổi khi khám | Không | Không | Không | `tests/test_ksk_mau03.py::test_ksk_mau03_sqlite` qua biểu mẫu |
+| `app/administrative.py:30 months_old` | Tuổi theo tháng | Không | Không | Đọc đồng hồ nếu thiếu `now` | `tests/test_administrative.py::test_child_prescribing_vietnam_boundary` |
+| `app/m6.py:49 quantity` | Số lượng cấp thuốc | Gián tiếp đi vào luồng kê/cấp thuốc | Không | Không | `tests/test_m6.py::test_m6_quantity_and_legacy_address` |
+| `app/m5.py:173 evaluate` | Cờ và khoảng tham chiếu xét nghiệm | Không | Không | Không | `tests/test_m5.py::test_m5_reference_boundaries_sex_no_reference_and_vietnam_sample_age` |
+| `app/m6.py:18 fold` | Chuẩn hóa Unicode trong nghiệp vụ thuốc | Không | Không | Không | `tests/test_m6.py::test_allergy_matching_by_component_case_and_accents` qua đối chiếu thành phần |
+| `app/m6.py:22 norm_strength` | Chuẩn hóa hàm lượng thuốc | Không | Không | Không | `tests/test_m6.py::test_m6_clinical_prescription_end_to_end` qua gộp thuốc |
+
+R2-A chọn một hàm, `show_day`, vì đã có test định dạng và chỉ đổi cách trình bày. Python tiếp tục chuẩn hóa múi giờ qua `local_day`. Rust đối chiếu phần đổi thứ tự ngày, tháng, năm trên cùng chuỗi đầu vào. Các hàm liên quan đến kiểm ngày nhập, tuổi, xét nghiệm và thuốc giữ đường hiện tại. Xem [công tắc và cách kiểm](RUST.md).
+
 Không đưa vào giai đoạn này: `app/document_signatures.py:96 content_hash` (phải trùng từng byte với `json.dumps(..., ensure_ascii=False, sort_keys=True, separators=(',', ':'))`, lệch là chữ ký cũ mất hiệu lực); `app/stock.py:53 amount` và `app/domain.py:34 invoice_balance` là tiền, để giai đoạn 5.
 
 **Chạy song song và đối chiếu.** Công tắc riêng `MINHDUC_RUST_<TÊN>` nhận `shadow` hoặc `1`. Chế độ đối chiếu như R1a: Python trả kết quả, Rust chỉ để so. Lỗi của Python giữ nguyên; Rust lỗi không được làm hỏng thao tác.
@@ -179,4 +202,4 @@ Làm cả 5 giai đoạn: khoảng 9–14 tháng công một người biết Rus
   3. `.pyd` dạng `abi3-py312`, tên `_minhduc_core.pyd`; `windows-install-e2e` kiểm cài mới nạp đúng tệp này và CAP_NHAT xóa tệp R0 `_minhduc_core.cp312-win_amd64.pyd`.
   4. `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (4 bài) trong job `test`.
 - **Chạy đối chiếu trên máy chủ thật, khi chủ dự án đồng ý:** mở `C:\ProgramData\MinhDuc\clinic.env` bằng quyền quản trị, thêm dòng `MINHDUC_RUST_CORE=shadow`, khởi động lại dịch vụ MinhDuc. Sau đó chạy `KIEM_TRA.bat` định kỳ, xem dòng *"Công tắc Rust: BMI Mẫu 03"*: số lần gọi phải tăng, số lệch và số lỗi Rust phải là 0. Tiêu chí đổi mặc định ở mục 3.1 (ít nhất 4 tuần, 0 lệch). Muốn dừng: xóa dòng đó, khởi động lại dịch vụ; tệp số đếm vẫn giữ để đối chiếu.
-- **R2:** `labels.parse_day`, `local_day`, `show_day` theo đúng quy trình mục 3.1, công tắc riêng trong `app/rust_core.py`.
+- **R2-A:** kiểm kê giai đoạn 1 và thử đối chiếu `labels.show_day` theo mục 3.1. `parse_day` và `local_day` vẫn dùng Python.
