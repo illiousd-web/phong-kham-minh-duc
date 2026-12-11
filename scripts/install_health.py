@@ -128,6 +128,28 @@ def collect(env, state_file=None, ca_file=None, timeout=15, local_now=None):
     return facts
 
 
+def log_usage(facts, data):
+    """Count only log files and report inaccessible groups without exposing paths."""
+    def sum_files(paths):
+        try:
+            return sum(path.stat().st_size for path in paths if path.is_file())
+        except OSError:
+            return None
+
+    service = Path(facts.get('service_log_dir', data / 'logs' / 'service'))
+    app_logs = data / 'logs'
+    postgres = facts.get('postgres_log_dir')
+    transcripts = facts.get('transcript_dirs', [data / 'nhatky', data / 'capnhat'])
+    return {
+        'ứng dụng': sum_files(path for path in app_logs.rglob('*')
+                             if service not in path.parents and path.name != '.access-reserve'),
+        'dịch vụ': sum_files(service.rglob('*.log*')),
+        'PostgreSQL': sum_files(Path(postgres).rglob('*.log*')) if postgres else None,
+        'transcript': sum_files(path for directory in transcripts
+                               for path in Path(directory).glob('*.log')),
+    }
+
+
 def _probe_rust(root, names, timeout=RUST_PROBE_SECONDS):
     try:
         done = subprocess.run([sys.executable, '-I', '-c', RUST_PROBE, str(root), *names], cwd=root,
@@ -347,6 +369,13 @@ def render(rows, facts, title='KẾT QUẢ KIỂM TRA SỨC KHỎE', now=None):
              f"Phần mềm: {facts.get('app_version') or '0.5.0'} | Windows: {facts.get('windows', '?')} | "
              f"Python: {facts.get('python_version', '?')} | PostgreSQL: {facts.get('postgres_version', '?')}",
              f"Dung lượng CSDL: {facts.get('db_size_mib', '?')} MB", '']
+    if 'log_usage' in facts:
+        usage = facts['log_usage']
+        total = sum(usage.values()) if all(value is not None for value in usage.values()) else None
+        detail = ' | '.join(f'{label} {value} byte' if value is not None else f'{label} chưa đo được'
+                            for label, value in usage.items())
+        label = f'{total} byte' if total is not None else 'chưa đo được'
+        lines.insert(-1, f'Dung lượng nhật ký: tổng {label} | {detail}')
     for row in rows:
         mark = 'ĐẠT      ' if row['dat'] else 'KHÔNG ĐẠT'
         lines.append(f"[{mark}] {row['muc']}")
@@ -369,6 +398,7 @@ def main(argv=None):
     if args.windows_facts:
         facts.update(json.loads(Path(args.windows_facts).read_text(encoding='utf-8-sig')))
     facts.update(collect(os.environ, args.state))
+    facts['log_usage'] = log_usage(facts, Path(os.environ.get('CLINIC_DATA_DIR', '.')))
     rows = evaluate(facts)
     text = render(rows, facts, args.title)
     if args.output:

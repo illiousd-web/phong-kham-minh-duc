@@ -359,6 +359,11 @@ def run(args, now=None):
         # 0. Disk too full for the new backup: delete old ones (corrupt first, then oldest)
         #    only if that frees enough while keeping >= 3 verified; otherwise stop, delete nothing.
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        data = Path(os.environ.get('CLINIC_DATA_DIR', str(directory.parent)))
+        if data.stat().st_dev != directory.stat().st_dev and disk_free(data) < LIMITS.min_free_bytes:
+            state['space_error'] = True
+            raise RuntimeError('Ổ dữ liệu không đủ chỗ dự phòng. Giữ nguyên các bản sao lưu cũ. '
+                               'Báo người hỗ trợ giải phóng dung lượng trên ổ dữ liệu.')
         need = space_required(directory)
         free = disk_free(directory)
         if free < need:
