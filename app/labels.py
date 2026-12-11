@@ -6,7 +6,10 @@ person reads on screen or on paper goes through these maps.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import logging
 import re
+
+from . import rust_core
 
 STATUS = {
     # visits
@@ -66,11 +69,17 @@ def local_day(value):
     return text
 
 
-def show_day(value):
-    """ISO date (or timestamp) to dd/mm/yyyy for people; leave anything else untouched."""
-    text = local_day(value)
+def _show_day_python(text):
     m = re.match(r'(\d{4})-(\d{2})-(\d{2})', text)
     return f'{m[3]}/{m[2]}/{m[1]}' if m else (text or '—')
+
+
+_format_day = rust_core.select(rust_core.SHOW_DAY, _show_day_python, logging.getLogger(__name__))
+
+
+def show_day(value):
+    """ISO date (or timestamp) to dd/mm/yyyy for people; leave anything else untouched."""
+    return _format_day(local_day(value))
 
 
 def lab_rows(result_text):

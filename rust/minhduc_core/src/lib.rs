@@ -1,4 +1,8 @@
-use pyo3::{exceptions::PyValueError, prelude::*};
+use pyo3::{
+    exceptions::PyValueError,
+    prelude::*,
+    types::{PySlice, PyString},
+};
 
 fn hundredths(value: &str) -> Option<u64> {
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
@@ -37,9 +41,48 @@ fn bmi(height_cm: &str, weight_kg: &str) -> PyResult<String> {
         .ok_or_else(|| PyValueError::new_err("Chiều cao hoặc cân nặng không hợp lệ"))
 }
 
+fn decimal_field(py: Python<'_>, text: &str, width: usize) -> PyResult<bool> {
+    if text.is_ascii() {
+        return Ok(text.len() == width && text.bytes().all(|byte| byte.is_ascii_digit()));
+    }
+    // Python regex \d and str.isdecimal use the same Unicode decimal table.
+    Ok(text.chars().count() == width
+        && PyString::new(py, text)
+            .call_method0("isdecimal")?
+            .is_truthy()?)
+}
+
+/// Format the prefix of the text already normalized by Python's local_day.
+#[pyfunction]
+fn show_day<'py>(text: &Bound<'py, PyString>) -> PyResult<Bound<'py, PyString>> {
+    let py = text.py();
+    let prefix = text
+        .as_any()
+        .get_item(PySlice::new(py, 0, 10, 1))?
+        .downcast_into::<PyString>()?;
+    if prefix.is_empty()? {
+        return Ok(PyString::new(py, "—"));
+    }
+    // An isolated surrogate within the prefix cannot match a decimal field.
+    // A surrogate after a matching prefix is irrelevant to the Python regex.
+    let Ok(prefix) = prefix.to_cow() else {
+        return Ok(text.clone());
+    };
+    let mut fields = prefix.splitn(3, '-');
+    let (Some(year), Some(month), Some(day)) = (fields.next(), fields.next(), fields.next()) else {
+        return Ok(text.clone());
+    };
+    if decimal_field(py, year, 4)? && decimal_field(py, month, 2)? && decimal_field(py, day, 2)? {
+        Ok(PyString::new(py, &format!("{day}/{month}/{year}")))
+    } else {
+        Ok(text.clone())
+    }
+}
+
 #[pymodule]
 fn _minhduc_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(bmi, module)?)
+    module.add_function(wrap_pyfunction!(bmi, module)?)?;
+    module.add_function(wrap_pyfunction!(show_day, module)?)
 }
 
 #[cfg(test)]
