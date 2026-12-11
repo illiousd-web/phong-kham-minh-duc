@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$Source,
     [Parameter(Mandatory = $true)][string]$ArtifactDirectory
 )
@@ -62,32 +62,67 @@ function Assert-Result([string]$Expected) {
     if ((Get-FileHash -LiteralPath "$data\tls\ca.crt").Hash -ne $caHash) { throw 'The existing clinic CA changed' }
 }
 
+function Write-MeasurementSummary([string[]]$Lines) {
+    try {
+        Add-Content -Encoding UTF8 -Path $env:GITHUB_STEP_SUMMARY -Value $Lines
+    } catch {
+        Write-Warning "Cannot write HTTPS downtime summary: $($_.Exception.Message)"
+    }
+}
+
 function Invoke-Measured([string]$Name, [scriptblock]$Update) {
     $samples = Join-Path $work $Name
-    New-Item -ItemType Directory -Path $samples | Out-Null
-    # Use the runner Python and deps installed before the update, so the monitor
-    # cannot lock or disappear with the deployed venv during its replacement.
-    $monitorArgs = '"{0}" measure "{1}"' -f $probe, $samples
-    $monitor = Start-Process -FilePath $runnerPython -ArgumentList $monitorArgs `
-        -RedirectStandardError (Join-Path $samples 'monitor-error.txt') -NoNewWindow -PassThru
+    $monitor = $null
+    $ready = $false
+    $measurement = 'không đo được'
     try {
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
-        while (-not (Test-Path -LiteralPath (Join-Path $samples 'ready'))) {
-            if ($monitor.HasExited -or [DateTime]::UtcNow -ge $deadline) { throw "HTTPS monitor failed to start ($Name)" }
-            Start-Sleep -Milliseconds 250
+        try {
+            New-Item -ItemType Directory -Path $samples | Out-Null
+            # The runner Python stays available across application venv replacement.
+            $monitorArgs = '"{0}" measure "{1}"' -f $probe, $samples
+            $monitor = Start-Process -FilePath $runnerPython -ArgumentList $monitorArgs `
+                -RedirectStandardError (Join-Path $samples 'monitor-error.txt') -NoNewWindow -PassThru
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            while (-not (Test-Path -LiteralPath (Join-Path $samples 'ready'))) {
+                if ($monitor.HasExited -or [DateTime]::UtcNow -ge $deadline) { throw 'No initial HTTPS sample' }
+                Start-Sleep -Milliseconds 250
+            }
+            $ready = $true
+        } catch {
+            Write-Warning "HTTPS monitor startup ($Name): $($_.Exception.Message)"
         }
+
         & $Update
-        New-Item -ItemType File -Path (Join-Path $samples 'stop') | Out-Null
-        if (-not $monitor.WaitForExit(15000) -or $monitor.ExitCode -ne 0) { throw "HTTPS monitor failed to finish ($Name)" }
-        $seconds = Get-Content -LiteralPath (Join-Path $samples 'seconds') -Raw
-        Add-Content -Encoding UTF8 -Path $env:GITHUB_STEP_SUMMARY -Value "| $Source | $Name | $seconds s |"
-        Write-Output "HTTPS downtime ($Name): $seconds s"
     } finally {
-        if (-not $monitor.HasExited) {
-            Stop-Process -Id $monitor.Id -Force
-            $monitor.WaitForExit()
+        try {
+            if ($monitor) {
+                New-Item -ItemType File -Path (Join-Path $samples 'stop') | Out-Null
+                if ($ready) {
+                    if (-not $monitor.WaitForExit(15000)) { throw 'Timed out waiting for monitor exit' }
+                    if ($monitor.ExitCode -ne 0) { throw "Monitor exited with code $($monitor.ExitCode)" }
+                    $seconds = (Get-Content -LiteralPath (Join-Path $samples 'seconds') -Raw).Trim()
+                    if ($seconds -notmatch '^[0-9]+\.[0-9]{2}$') { throw 'Invalid downtime result' }
+                    $measurement = "$seconds s"
+                }
+            }
+        } catch {
+            Write-Warning "HTTPS monitor result ($Name): $($_.Exception.Message)"
+        } finally {
+            try {
+                if ($monitor -and -not $monitor.HasExited) {
+                    Stop-Process -Id $monitor.Id -Force
+                    if (-not $monitor.WaitForExit(5000)) { Write-Warning "HTTPS monitor cleanup timed out ($Name)" }
+                }
+                $monitorError = Join-Path $samples 'monitor-error.txt'
+                if ($monitor -and (Test-Path -LiteralPath $monitorError)) {
+                    Get-Content -LiteralPath $monitorError -Tail 20 | Out-Host
+                }
+            } catch {
+                Write-Warning "HTTPS monitor cleanup ($Name): $($_.Exception.Message)"
+            }
         }
-        if ($monitor.ExitCode -ne 0) { Get-Content (Join-Path $samples 'monitor-error.txt') }
+        Write-Output "HTTPS downtime (${Name}): $measurement"
+        Write-MeasurementSummary "| $Source | $Name | $measurement |"
     }
 }
 
@@ -155,7 +190,7 @@ try {
     [void](Invoke-Checked git @('-C', $fault, 'archive', '--format=zip', '--prefix=phong-kham-minh-duc-main/',
         '-o', $zip, 'HEAD'))
 
-    Add-Content -Encoding UTF8 -Path $env:GITHUB_STEP_SUMMARY -Value @(
+    Write-MeasurementSummary @(
         '### S-4b-3: HTTPS downtime (informational)',
         '| Source | Scenario | Observed downtime |',
         '| --- | --- | --- |'

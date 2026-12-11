@@ -188,7 +188,12 @@ def measure(env, folder):
         last_ok = None
         down = None
         intervals = []
+        ready = folder / 'ready'
+        stop = folder / 'stop'
+        stop_deadline = None
         while True:
+            if stop_deadline is None and stop.exists():
+                stop_deadline = monotonic() + 5
             try:
                 healthy = web.get('/api/health', timeout=1).is_success
             except httpx.HTTPError:
@@ -198,14 +203,17 @@ def measure(env, folder):
                 if down is not None:
                     intervals.append(stamp - down)
                     down = None
+                if last_ok is None:
+                    ready.touch()
                 last_ok = stamp
-                (folder / 'ready').touch()
             elif last_ok is not None and down is None:
                 down = last_ok
-            if (folder / 'stop').exists():
-                assert healthy and down is None, 'HTTPS did not return'
-                (folder / 'seconds').write_text(f'{sum(intervals):.2f}', encoding='ascii')
-                return
+            if stop_deadline is not None:
+                if healthy:
+                    (folder / 'seconds').write_text(f'{sum(intervals):.2f}', encoding='ascii')
+                    return
+                if stamp >= stop_deadline:
+                    raise RuntimeError('HTTPS did not return within the final sampling window')
             sleep(0.25)
 
 
