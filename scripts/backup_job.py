@@ -154,6 +154,20 @@ def record_offsite_warning(path):
     write_json(path, state)
 
 
+def clear_resolved_offsite_warning(path):
+    """Clear only the warning for the configuration just corrected by the installer."""
+    try:
+        state = json.loads(path.read_text(encoding='utf-8'))
+    except (FileNotFoundError, ValueError):
+        return
+    if not isinstance(state, dict) or not state.get('offsite_blocked'):
+        return
+    state['offsite_blocked'] = False
+    if isinstance(state.get('warnings'), list):
+        state['warnings'] = [warning for warning in state['warnings'] if warning != OFFSITE_WARNING]
+    write_json(path, state)
+
+
 def publish_alert(alert_file, warnings, now):
     if not alert_file:
         return

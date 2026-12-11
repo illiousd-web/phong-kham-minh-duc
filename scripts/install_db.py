@@ -356,13 +356,19 @@ def main(argv=None):
             grant(urls['owner'], app, db_name)
             # Post-migration step run by every CAI_DAT and CAP_NHAT version with the NEW
             # code: bring installer-managed policy (backup retention) up to date.
-            from scripts.backup_policy import LOCAL_BACKUP_SETTINGS
-            from scripts.install_env import apply_managed
+            from scripts.backup_policy import LOCAL_BACKUP_SETTINGS, offsite_requested
+            from scripts.install_env import apply_managed, read_env
+            clinic = read_env(args.clinic_env)
+            had_offsite_configuration = offsite_requested(clinic)
             changed = sorted(set(apply_managed(args.clinic_env)) | set(apply_managed(args.owner_env) if args.owner_env else set()))
             # The installed updater may predate the PowerShell policy step.
             for env_file in (args.clinic_env, args.owner_env):
                 if env_file:
                     apply_managed(env_file, LOCAL_BACKUP_SETTINGS)
+            if had_offsite_configuration and not offsite_requested(read_env(args.clinic_env)):
+                from scripts.backup_job import clear_resolved_offsite_warning
+                data = Path(clinic.get('CLINIC_DATA_DIR') or Path(args.clinic_env).parent)
+                clear_resolved_offsite_warning(data / 'backup-status.json')
             # Tệp cài đặt giao diện mặc định cho máy mới (không sửa tệp đã có).
             from app.ui_settings import settings_path, ensure_default_settings
             uploads = Path(urls['uploads']) if urls['uploads'] else Path(os.environ.get('CLINIC_DATA_DIR', '.')) / 'attachments'
