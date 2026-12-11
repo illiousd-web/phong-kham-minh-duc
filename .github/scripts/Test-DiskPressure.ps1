@@ -73,6 +73,8 @@ try {
     if (-not $simulate) {
         $sandbox = Join-Path $volume 'minhduc-test'
         New-Item -ItemType Directory -Path $sandbox, (Join-Path $sandbox 'attachments'), (Join-Path $sandbox 'logs') | Out-Null
+        $tls = New-Item -ItemType Directory -Path (Join-Path $sandbox 'tls')
+        Copy-Item -LiteralPath (Join-Path $data 'tls\ca.crt') -Destination $tls.FullName
         Invoke-Checked icacls.exe @($sandbox, '/grant', 'NT SERVICE\MinhDuc:(OI)(CI)M')
         $config = $baseline -replace '(?m)^CLINIC_DATA_DIR=[^\r\n]*', "CLINIC_DATA_DIR=$sandbox"
         $config = $config -replace '(?m)^CLINIC_UPLOAD_DIR=[^\r\n]*', "CLINIC_UPLOAD_DIR=$sandbox\attachments"
@@ -103,6 +105,9 @@ try {
     $check = 'call "{0}\deploy\windows\KIEM_TRA.bat" -KhongHoi -TepKetQua "{1}"' -f $code, $report
     Invoke-Checked cmd.exe @('/c', $check) 1
     $health = Get-Content -LiteralPath $report -Encoding UTF8 -Raw
+    if ($health -notmatch '(?m)^\[ĐẠT\s*\] Trang đăng nhập mở được qua HTTPS \(chứng chỉ hợp lệ\)\r?$') {
+        throw 'KIEM_TRA did not verify the HTTPS login page'
+    }
     if (-not $health.Contains($backupWarning)) { throw 'KIEM_TRA did not report the backup pressure warning' }
     if ($health -notmatch '(?m)^Dung lượng nhật ký: tổng \d+ byte .*PostgreSQL \d+ byte') {
         throw 'KIEM_TRA did not report log usage'
