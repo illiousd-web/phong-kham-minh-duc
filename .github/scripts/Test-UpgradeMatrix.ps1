@@ -99,8 +99,14 @@ function Invoke-Measured([string]$Name, [scriptblock]$Update) {
                 New-Item -ItemType File -Path (Join-Path $samples 'stop') | Out-Null
                 if ($ready) {
                     if (-not $monitor.WaitForExit(15000)) { throw 'Timed out waiting for monitor exit' }
-                    if ($monitor.ExitCode -ne 0) { throw "Monitor exited with code $($monitor.ExitCode)" }
-                    $seconds = (Get-Content -LiteralPath (Join-Path $samples 'seconds') -Raw).Trim()
+                    $exitCode = $monitor.ExitCode
+                    if ($null -ne $exitCode -and $exitCode -ne 0) { throw "Monitor exited with code $exitCode" }
+                    # Windows PowerShell can leave ExitCode blank after WaitForExit.
+                    $secondsFile = Join-Path $samples 'seconds'
+                    if (-not (Test-Path -LiteralPath $secondsFile -PathType Leaf)) {
+                        throw 'Monitor stopped without writing the downtime result. See monitor stderr.'
+                    }
+                    $seconds = (Get-Content -LiteralPath $secondsFile -Raw).Trim()
                     if ($seconds -notmatch '^[0-9]+\.[0-9]{2}$') { throw 'Invalid downtime result' }
                     $measurement = "$seconds s"
                 }

@@ -199,6 +199,8 @@ def measure(env, folder):
             except httpx.HTTPError:
                 healthy = False
             stamp = monotonic()
+            if stop_deadline is not None and stamp > stop_deadline:
+                raise RuntimeError('HTTPS did not return within the final sampling window')
             if healthy:
                 if down is not None:
                     intervals.append(stamp - down)
