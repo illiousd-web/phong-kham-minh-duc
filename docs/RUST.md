@@ -19,6 +19,6 @@ Xem phạm vi kiểm kê và điều kiện đổi mặc định trong [kế ho�
 
 Mỗi công tắc trên mặc định tắt và chỉ nhận `shadow` để đối chiếu. Kết quả Python được dùng ngay cả khi Rust trả khác hoặc báo lỗi. Hai hàm tuổi dùng hai phép tính riêng. Python chuẩn hóa ngày và dấu thời gian cho hai hàm tuổi, giữ nguyên lỗi khi đầu vào sai và mã 422 của M5 khi sinh sau lấy mẫu. Trong shadow, đầu vào Python từ chối trước khi có kết quả vẫn theo đường lỗi hiện có. Test so kiểu lỗi riêng cho các đầu vào đó.
 
-KIEM_TRA có một dòng cho mỗi công tắc, kể cả BMI. Dòng ghi trạng thái, số lần gọi, số lệch và số lỗi Rust. Số lệch hoặc lỗi khác 0 có nhãn **CẢNH BÁO**, kể cả số đếm lịch sử khi đã tắt. Nhật ký không chứa ngày sinh, ngày khám hay giá trị so sánh.
+KIEM_TRA có một dòng cho mỗi công tắc, kể cả BMI. Dòng ghi trạng thái, số lần gọi, số lệch và số lỗi Rust. Dòng shadow có nhãn **CẢNH BÁO** khi số lệch hoặc số lỗi khác 0. Cảnh báo này vẫn được tính vào các mục đạt cổng sức khỏe. Khi tắt, dòng vẫn nhắc nếu số đếm lịch sử có lệch hoặc lỗi. Nhật ký không chứa ngày sinh, ngày khám hay giá trị so sánh.
 
 Job `windows-build-exe` dùng wheel vừa dựng để chạy test native bắt buộc cho bốn hàm ngày. Bước này in số đếm và báo lỗi nếu extension thiếu. Khi thử cục bộ với wheel đã cài, chạy `MINHDUC_REQUIRE_NATIVE_DATE_TESTS=1 python -m pytest tests/test_r2b_rust_dates.py -q -s` trên shell tương thích cú pháp này.

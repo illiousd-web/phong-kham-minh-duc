@@ -12,6 +12,7 @@ import pytest
 
 from app import ksk_mau03_fields, labels, m5, rust_core
 from scripts import install_health
+from tests.test_windows_installer import _good_facts
 
 
 LOG = logging.getLogger(__name__)
@@ -156,9 +157,10 @@ def test_kiem_tra_reports_all_switches_counts_and_warnings(tmp_path, monkeypatch
     assert set(rows) == {f.env for f in (*rust_core.FUNCTIONS.values(), *FUNCTIONS)}
     assert '1 lần gọi, 1 lệch, 0 lỗi Rust' in rows[rust_core.PARSE_DAY.env]['chi_tiet']
     assert 'CẢNH BÁO' in rows[rust_core.PARSE_DAY.env]['chi_tiet']
-    assert not rows[rust_core.PARSE_DAY.env]['dat']
+    assert rows[rust_core.PARSE_DAY.env]['dat'] and rows[rust_core.PARSE_DAY.env]['warning']
     assert '1 lần gọi, 0 lệch, 1 lỗi Rust' in rows[rust_core.M5_AGE_AT.env]['chi_tiet']
     assert 'CẢNH BÁO' in rows[rust_core.M5_AGE_AT.env]['chi_tiet']
+    assert not rows[rust_core.M5_AGE_AT.env].get('warning')  # Chỉ dòng đang shadow có nhãn riêng.
     assert '0 lần gọi, 0 lệch, 0 lỗi Rust' in rows[rust_core.SHOW_DAY.env]['chi_tiet']
     invalid = rows[rust_core.MAU03_AGE_AT.env]['chi_tiet']
     assert 'không hợp lệ' in invalid and 'hoặc 1' not in invalid
@@ -172,3 +174,35 @@ def test_kiem_tra_cli_writes_one_line_per_switch(tmp_path, monkeypatch, capsys):
     assert rendered == capsys.readouterr().out
     for function in (*rust_core.FUNCTIONS.values(), *FUNCTIONS):
         assert rendered.count(f'({function.env})') == 1
+
+
+@pytest.mark.parametrize(('fault', 'other_failure', 'label', 'exit_code'), [
+    ('mismatch', False, 'CẢNH BÁO', 0),
+    ('rust_error', False, 'CẢNH BÁO', 0),
+    (None, False, 'ĐẠT      ', 0),
+    ('mismatch', True, 'CẢNH BÁO', 1),
+])
+def test_kiem_tra_shadow_warning_does_not_block_health(
+        tmp_path, monkeypatch, capsys, fault, other_failure, label, exit_code):
+    function = rust_core.PARSE_DAY
+    stats = rust_core.ShadowStats(tmp_path / 'logs' / rust_core.STATS_NAME)
+    stats.record(function.key, mismatch=fault == 'mismatch', rust_error=fault == 'rust_error')
+    monkeypatch.setenv('CLINIC_DATA_DIR', str(tmp_path))
+    monkeypatch.setenv(function.env, 'shadow')
+    monkeypatch.setattr(install_health, '_probe_rust',
+                        lambda *_args: {'loaded': True, 'file': '_minhduc_core.pyd', 'missing': []})
+    facts = _good_facts()
+    now = install_health.datetime.now(install_health.timezone.utc)
+    facts['backup_state']['last_success_utc'] = now.isoformat()
+    facts['cert_not_after'] = date(now.year + 1, 12, 31).isoformat() + 'T00:00:00+00:00'
+    if other_failure:
+        facts['login_page'] = False
+    monkeypatch.setattr(install_health, 'collect', lambda env, state: facts)
+
+    assert install_health.main([]) == exit_code
+    report = capsys.readouterr().out
+    assert f'[{label}] Công tắc Rust: {function.label} ({function.env})' in report
+    assert f'1 lần gọi, {int(fault == "mismatch")} lệch, {int(fault == "rust_error")} lỗi Rust' in report
+    total = sum(line.startswith('[') for line in report.splitlines())
+    assert f'Tổng: {total - exit_code}/{total} mục ĐẠT.' in report
+    assert ('Có mục KHÔNG ĐẠT:' in report) is other_failure

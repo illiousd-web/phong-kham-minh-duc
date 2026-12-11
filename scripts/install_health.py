@@ -228,8 +228,10 @@ def _rust_rows(rust, add, error=None):
         state, stats = item.get('state'), item.get('stats') or {}
         show_all = rust.get('show_all_counts')
         counts = _rust_counts(stats) if stats.get('calls') else '0 lần gọi, 0 lệch, 0 lỗi Rust'
+        has_faults = bool(stats.get('mismatches') or stats.get('rust_errors'))
         warning = (' CẢNH BÁO: đã ghi nhận lệch hoặc lỗi Rust.'
-                   if show_all and (stats.get('mismatches') or stats.get('rust_errors')) else '')
+                   if show_all and has_faults else '')
+        shadow_warning = state == 'shadow' and bool(show_all) and has_faults
         turn_off = f"muốn tắt: xóa dòng {item['env']} trong clinic.env rồi khởi động lại dịch vụ MinhDuc"
         if state == 'off':
             add(title, True, 'Tắt: dùng Python (mặc định).' + (
@@ -256,9 +258,13 @@ def _rust_rows(rust, add, error=None):
                 detail += f'. Số đếm: {counts}'
             if rust.get('stats_error'):
                 problems.append(f"không đọc được tệp số đếm {rust_core.STATS_NAME} ({rust['stats_error']})")
-            if stats.get('mismatches') or stats.get('rust_errors'):
-                problems.append(f"Rust khác Python hoặc báo lỗi, lần gần nhất {_vn_time(stats.get('last_problem_utc'))}; "
-                                'kết quả lưu vẫn là của Python, dữ liệu không bị ảnh hưởng')
+            if has_faults:
+                fault = (f"Rust khác Python hoặc báo lỗi, lần gần nhất {_vn_time(stats.get('last_problem_utc'))}; "
+                         'kết quả lưu vẫn là của Python, dữ liệu không bị ảnh hưởng')
+                if shadow_warning:
+                    detail += '. ' + fault
+                else:
+                    problems.append(fault)
         else:
             detail = 'Bật: dùng Rust, không chạy đối chiếu'
             if show_all:
@@ -267,7 +273,7 @@ def _rust_rows(rust, add, error=None):
             detail += f". Tệp nạp: {module['file']}"
         if problems:
             detail += '. KHÔNG ĐẠT vì: ' + '; '.join(problems) + f'. Gửi báo cáo cho người hỗ trợ; {turn_off}'
-        add(title, not problems, detail + '.' + warning)
+        add(title, not problems, detail + '.' + warning, warning=shadow_warning and not problems)
 
 
 def evaluate(facts, now=None):
@@ -275,8 +281,11 @@ def evaluate(facts, now=None):
     now = now or datetime.now(timezone.utc)
     rows = []
 
-    def add(title, passed, detail):
-        rows.append({'muc': title, 'dat': bool(passed), 'chi_tiet': detail})
+    def add(title, passed, detail, *, warning=False):
+        row = {'muc': title, 'dat': bool(passed), 'chi_tiet': detail}
+        if warning:
+            row['warning'] = True
+        rows.append(row)
 
     service = facts.get('service') or {}
     add('Dịch vụ web "MinhDuc" đang chạy và tự khởi động',
@@ -392,6 +401,8 @@ def render(rows, facts, title='KẾT QUẢ KIỂM TRA SỨC KHỎE', now=None):
         lines.insert(-1, f'Dung lượng nhật ký: tổng {label} | {detail}')
     for row in rows:
         mark = 'ĐẠT      ' if row['dat'] else 'KHÔNG ĐẠT'
+        if row.get('warning'):
+            mark = 'CẢNH BÁO'
         lines.append(f"[{mark}] {row['muc']}")
         lines.append(f"            {row['chi_tiet']}")
     lines += ['', f'Tổng: {passed}/{len(rows)} mục ĐẠT.']
