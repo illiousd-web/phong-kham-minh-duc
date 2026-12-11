@@ -75,6 +75,8 @@ try {
         New-Item -ItemType Directory -Path $sandbox, (Join-Path $sandbox 'attachments'), (Join-Path $sandbox 'logs') | Out-Null
         $tls = New-Item -ItemType Directory -Path (Join-Path $sandbox 'tls')
         Copy-Item -LiteralPath (Join-Path $data 'tls\ca.crt') -Destination $tls.FullName
+        $settings = New-Item -ItemType Directory -Path (Join-Path $sandbox 'caidat')
+        Copy-Item -LiteralPath (Join-Path $data 'caidat\ui_settings.json') -Destination $settings.FullName
         Invoke-Checked icacls.exe @($sandbox, '/grant', 'NT SERVICE\MinhDuc:(OI)(CI)M')
         $config = $baseline -replace '(?m)^CLINIC_DATA_DIR=[^\r\n]*', "CLINIC_DATA_DIR=$sandbox"
         $config = $config -replace '(?m)^CLINIC_UPLOAD_DIR=[^\r\n]*', "CLINIC_UPLOAD_DIR=$sandbox\attachments"
@@ -108,6 +110,15 @@ try {
     if ($health -notmatch '(?m)^\[ĐẠT\s*\] Trang đăng nhập mở được qua HTTPS \(chứng chỉ hợp lệ\)\r?$') {
         throw 'KIEM_TRA did not verify the HTTPS login page'
     }
+    $allowedFailures = @(
+        'Sao lưu: bản mới nhất dưới 36 giờ, có từ 3 bản đã kiểm, không vượt ngân sách',
+        'Ổ dữ liệu còn trống từ 20 GB'
+    )
+    $failures = @([regex]::Matches($health, '(?m)^\[KHÔNG ĐẠT\][ \t]+([^\r\n]+)') |
+        ForEach-Object { $_.Groups[1].Value })
+    $unexpected = @($failures | Where-Object { $_ -cnotin $allowedFailures })
+    if ($unexpected.Count) { throw ('Unexpected KIEM_TRA failures: ' + ($unexpected -join ' | ')) }
+    if ($allowedFailures[0] -cnotin $failures) { throw 'KIEM_TRA backup row should fail under pressure' }
     if (-not $health.Contains($backupWarning)) { throw 'KIEM_TRA did not report the backup pressure warning' }
     if ($health -notmatch '(?m)^Dung lượng nhật ký: tổng \d+ byte .*PostgreSQL \d+ byte') {
         throw 'KIEM_TRA did not report log usage'
