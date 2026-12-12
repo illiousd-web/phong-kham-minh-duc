@@ -250,14 +250,16 @@ def main():
         verify_migration_rollback(json.loads(path.read_text(encoding='utf-8'))['fixture']['drugs'])
         return
     with ExitStack() as stack:
-        if action == 'seed':
+        if action in ('seed', 'seed-upgrade'):
             fixture = {'password': secrets.token_urlsafe(24)}
             clients = accounts(stack, env, fixture, create=True)
             seed(clients, fixture)
-            with psycopg.connect(owner_url()) as db:
-                db.execute("INSERT INTO drugs(name,name_key,strength_key) VALUES(%s,%s,'')",
-                           (DRUG_NAME, OLD_KEY))
-                fixture['drugs'] = drug_catalog(db)
+            if action == 'seed-upgrade':
+                # Only the upgrade matrix starts with a deliberately stale key.
+                with psycopg.connect(owner_url()) as db:
+                    db.execute("INSERT INTO drugs(name,name_key,strength_key) VALUES(%s,%s,'')",
+                               (DRUG_NAME, OLD_KEY))
+                    fixture['drugs'] = drug_catalog(db)
             before = snapshot(clients, fixture)
             assert_fixture(before, fixture)
             path.write_text(json.dumps({'fixture': fixture, 'before': before}), encoding='utf-8')

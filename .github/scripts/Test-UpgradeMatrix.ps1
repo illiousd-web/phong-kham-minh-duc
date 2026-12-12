@@ -170,7 +170,7 @@ try {
         throw 'Source installation does not match the pinned commit'
     }
     $tasks = Get-TaskState
-    [void](Invoke-Checked $runnerPython @($probe, 'seed', $fixture))
+    [void](Invoke-Checked $runnerPython @($probe, 'seed-upgrade', $fixture))
 
     Push-Location $code
     try {
