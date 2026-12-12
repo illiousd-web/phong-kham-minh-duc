@@ -1,5 +1,6 @@
 """Administrative patient fields, file-supplied catalogs and child prescribing guard."""
 import json
+import logging
 import re
 from datetime import date, datetime
 from typing import Literal
@@ -7,6 +8,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator, ValidationError
 
+from . import rust_core
 from .labels import VN_TZ
 from .domain import ensure_open, revision
 
@@ -27,12 +29,19 @@ def redact_document(patient):
     return data
 
 
+def _months_old_python(born, today):
+    return (today.year - born.year) * 12 + today.month - born.month - (today.day < born.day)
+
+
+_months_between = rust_core.select(rust_core.MONTHS_OLD, _months_old_python, logging.getLogger(__name__))
+
+
 def months_old(birthday, now=None):
     if not birthday:
         return None
     today = (now or datetime.now(VN_TZ)).astimezone(VN_TZ).date()
     born = date.fromisoformat(birthday)
-    return (today.year-born.year)*12 + today.month-born.month - (today.day < born.day)
+    return _months_between(born, today)
 
 
 class AdministrativeFields(BaseModel):

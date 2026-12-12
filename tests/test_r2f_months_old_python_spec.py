@@ -9,6 +9,7 @@ from app.labels import VN_TZ
 @pytest.mark.parametrize(
     ('birthday', 'day', 'expected'),
     [
+        # Quyết định B: chưa đến số ngày sinh thì chưa đủ tháng, kể cả cuối tháng.
         ('2025-01-31', '2025-02-28', 0),
         ('2024-01-31', '2024-02-29', 0),
         ('2024-02-29', '2025-02-28', 11),
@@ -52,14 +53,3 @@ def test_months_old_uses_vietnam_midnight():
 
     assert months_old('2025-01-01', before) == 0
     assert months_old('2025-01-01', after) == 1
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason='Cần chốt quy ước kê đơn: nếu lấy ngày cuối tháng làm mốc thì đủ 1 tháng, Python hiện trả 0.',
-)
-@pytest.mark.parametrize('day', [datetime(2025, 2, 28, tzinfo=VN_TZ), datetime(2024, 2, 29, tzinfo=VN_TZ)])
-def test_months_old_end_of_month_anniversary_for_child_prescribing(day):
-    birthday = date(day.year, 1, 31).isoformat()
-    assert months_old(birthday, day) == 1

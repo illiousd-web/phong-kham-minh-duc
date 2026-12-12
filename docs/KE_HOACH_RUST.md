@@ -205,3 +205,4 @@ Làm cả 5 giai đoạn: khoảng 9–14 tháng công một người biết Rus
 - **R2-A:** kiểm kê giai đoạn 1 và thử đối chiếu `labels.show_day` theo mục 3.1. `parse_day` và `local_day` vẫn dùng Python.
 - **R2-B:** thêm đối chiếu `parse_day` và hai hàm `age_at` riêng của M5 và Mẫu 03. Job Windows chạy bốn hàm ngày trên wheel vừa dựng. KIEM_TRA hiển thị số đếm từng công tắc. Xem [cách kiểm và bật đối chiếu](RUST.md).
 - **R2-C:** đối chiếu `number`, `rounded_number`, `display_number` và `strict_upper` của M5. Đã có đặc tả Python trực tiếp và sửa phép kiểm giới hạn tuyệt đối `1e15` theo phê duyệt của chủ đầu tư. Xem [hợp đồng Decimal và bước kiểm native](RUST.md#số-xét-nghiệm-m5-ở-r2-c).
+- **R2-F:** đối chiếu `administrative.months_old`, giữ mốc đủ tháng theo số ngày sinh. Python chốt ngày Việt Nam trước khi chuyển hai ngày đã chuẩn hóa sang Rust. Xem [công tắc và bước kiểm native](RUST.md#tuổi-theo-tháng-ở-r2-f).
