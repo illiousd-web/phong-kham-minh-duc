@@ -237,6 +237,8 @@ def save_lines(c, rid, items, u, audit):
     c.execute('DELETE FROM clinical_prescription_items WHERE prescription_id=?', (rid,))
     warnings = []; seen = set(); allergy_warnings = []
     patient = patient_for_rx(c, rid)
+    from .drug_key_migration import reserved_keys
+    blocked = reserved_keys(c)
     for pos, item in enumerate(items, 1):
         value = item.model_dump()
         matches = allergy_matches(patient['allergies'], value)
@@ -248,6 +250,8 @@ def save_lines(c, rid, items, u, audit):
         if quantity_mismatch(value):
             warnings.append(f'Dòng {pos}: số lượng lệch trên 20% so với cách dùng')
         key, strength = fold(item.name), fold(item.strength)
+        if (key, strength) in blocked:
+            raise HTTPException(409, f'Dòng {pos}: trùng khóa thuốc, cần quản trị xử lý danh mục')
         drug = c.execute('SELECT * FROM drugs WHERE name_key=? AND strength_key=?', (key, strength)).fetchone()
         was_merged = False
         if drug:

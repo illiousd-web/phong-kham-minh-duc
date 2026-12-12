@@ -199,3 +199,5 @@ def migrate():
         migrate_k3a(PGConnection(con))
         from .ksk_billing_migration import migrate_billing
         migrate_billing(PGConnection(con), postgres=True)
+        from .drug_key_migration import migrate_drug_keys
+        migrate_drug_keys(PGConnection(con))

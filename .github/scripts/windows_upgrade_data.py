@@ -168,15 +168,27 @@ def owner_url():
     return read_env(DATA / 'quantri' / 'owner.env')['CLINIC_DATABASE_URL']
 
 
+DRUG_NAME = 'Thuốc giả lập S4B3 A\u200bB'
+OLD_KEY = 'thuoc gia lap s4b3 a\u200bb'
+NEW_KEY = 'thuoc gia lap s4b3 ab'
+
+
+def verify_drug_key(db, expected):
+    rows = db.execute('SELECT name,name_key FROM drugs WHERE name=%s', (DRUG_NAME,)).fetchall()
+    assert rows == [(DRUG_NAME, expected)], 'Unexpected drug key or row count after migration'
+
+
 def verify_migration_rollback():
     url = urlsplit(owner_url())
     prefix = url.path.lstrip('/') + '_loi_'
     query = "SELECT to_regclass('public.ci_s4b3_after_migration') IS NOT NULL"
     with psycopg.connect(owner_url()) as live:
+        verify_drug_key(live, OLD_KEY)
         assert not live.execute(query).fetchone()[0], 'Migration probe leaked into the restored database'
         kept = live.execute('SELECT datname FROM pg_database WHERE starts_with(datname, %s)', (prefix,)).fetchall()
     assert len(kept) == 1, 'Rollback must retain the failed upgrade database'
     with psycopg.connect(urlunsplit(url._replace(path='/' + kept[0][0]))) as failed:
+        verify_drug_key(failed, NEW_KEY)
         assert failed.execute(query).fetchone()[0], 'Fault occurred before the migration probe was committed'
     print('PASS: migration probe exists only in the retained failed database')
 
@@ -234,12 +246,21 @@ def main():
             fixture = {'password': secrets.token_urlsafe(24)}
             clients = accounts(stack, env, fixture, create=True)
             seed(clients, fixture)
+            with psycopg.connect(owner_url()) as db:
+                db.execute("INSERT INTO drugs(name,name_key,strength_key) VALUES(%s,%s,'')",
+                           (DRUG_NAME, OLD_KEY))
             before = snapshot(clients, fixture)
             assert_fixture(before, fixture)
             path.write_text(json.dumps({'fixture': fixture, 'before': before}), encoding='utf-8')
-        elif action == 'compare':
+        elif action in ('compare', 'compare-upgraded'):
             data = json.loads(path.read_text(encoding='utf-8'))
-            actual = snapshot(accounts(stack, env, data['fixture']), data['fixture'])
+            clients = accounts(stack, env, data['fixture'])
+            if action == 'compare-upgraded':
+                with psycopg.connect(owner_url()) as db:
+                    verify_drug_key(db, NEW_KEY)
+                found = request(clients['admin'], 'GET', '/api/drugs', params={'q': NEW_KEY})
+                assert [row['name'] for row in found] == [DRUG_NAME]
+            actual = snapshot(clients, data['fixture'])
             actual = json.loads(json.dumps(actual))
             for key, value in data['before'].items():
                 assert actual[key] == value, f'S4b3 HTTPS comparison differs for {key}'

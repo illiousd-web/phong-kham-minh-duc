@@ -60,6 +60,13 @@ def collect(env, state_file=None, ca_file=None, timeout=15, local_now=None):
     except Exception as error:
         facts['db_ok'] = False
         facts['db_error'] = type(error).__name__
+    if facts.get('db_ok'):
+        try:
+            from app.drug_key_migration import health
+            with psycopg.connect(env['CLINIC_DATABASE_URL'], connect_timeout=5) as c:
+                facts['drug_keys'] = health(c)
+        except Exception as error:
+            facts['drug_keys_error'] = type(error).__name__
     origin = env.get('CLINIC_ORIGIN', '')
     facts['origin'] = origin
     ca_file = ca_file or str(data / 'tls' / 'ca.crt')
@@ -304,6 +311,14 @@ def evaluate(facts, now=None):
     version = facts.get('schema_version')
     add('Kết nối cơ sở dữ liệu bằng tài khoản ứng dụng', facts.get('db_ok') and (version or 0) >= 3,
         f'Phiên bản cấu trúc dữ liệu: {version}' if facts.get('db_ok') else f"Lỗi: {facts.get('db_error', 'không rõ')}")
+    if 'drug_keys' in facts:
+        keys = facts['drug_keys']
+        names = ', '.join(f'#{did} {" ".join(name.split())}' for did, name in keys['conflicts'])
+        add('Trùng khóa thuốc cần xử lý tay', True,
+            f"Đã chuẩn hóa {keys['changed']} dòng. " + (names or 'Không có khóa trùng.'),
+            warning=bool(names))
+    elif 'drug_keys_error' in facts:
+        add('Trùng khóa thuốc cần xử lý tay', False, 'Không kiểm tra được khóa thuốc: ' + facts['drug_keys_error'])
     add('Trang đăng nhập mở được qua HTTPS (chứng chỉ hợp lệ)', facts.get('https_health') and facts.get('login_page'),
         f"Địa chỉ: {facts.get('origin', '?')}" + (f" — lỗi: {facts['https_error']}" if facts.get('https_error') else ''))
     title = f'Chứng chỉ HTTPS còn hạn trên {CERT_WARNING_DAYS} ngày'
