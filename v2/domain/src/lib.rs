@@ -1,8 +1,12 @@
 //! Đồng Việt Nam nguyên. Không định nghĩa phép chia hay làm tròn.
 use std::{fmt, str::FromStr};
 
+/// ```compile_fail,E0616
+/// let value = domain::Money::from_dong(1);
+/// let _ = value.0;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Money(pub i64);
+pub struct Money(i64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoneyError {
@@ -11,6 +15,16 @@ pub enum MoneyError {
 }
 
 impl Money {
+    pub const fn from_dong(value: i64) -> Self {
+        Self(value)
+    }
+    pub const fn zero() -> Self {
+        Self::from_dong(0)
+    }
+    pub const fn dong(self) -> i64 {
+        self.0
+    }
+
     pub fn checked_add(self, other: Self) -> Result<Self, MoneyError> {
         self.0
             .checked_add(other.0)
@@ -81,14 +95,15 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(10_000))]
         #[test]
         fn laws(a:i64,b:i64,c:i64) {
-            let (x,y,z)=(Money(a),Money(b),Money(c));
+            let (x,y,z)=(Money::from_dong(a),Money::from_dong(b),Money::from_dong(c));
+            prop_assert_eq!(x.dong(),a);
             let (p,q,r)=(i128::from(a),i128::from(b),i128::from(c));
             prop_assert_eq!(x.checked_add(y),exact(p+q));
             prop_assert_eq!(x.checked_sub(y),exact(p-q));
             prop_assert_eq!(x.checked_mul(b),exact(p*q));
             prop_assert_eq!(x.checked_add(y),y.checked_add(x));
-            prop_assert_eq!(x.checked_add(Money(0)),Ok(x));
-            prop_assert_eq!(x.checked_mul(0),Ok(Money(0)));
+            prop_assert_eq!(x.checked_add(Money::zero()),Ok(x));
+            prop_assert_eq!(x.checked_mul(0),Ok(Money::zero()));
             let left=x.checked_add(y).and_then(|s|s.checked_add(z));
             let right=y.checked_add(z).and_then(|s|x.checked_add(s));
             if exact(p+q).is_ok() && exact(q+r).is_ok(){

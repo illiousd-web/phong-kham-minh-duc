@@ -17,7 +17,40 @@ pub async fn connect(url: &str) -> Result<Client, Box<dyn std::error::Error + Se
     Ok(client)
 }
 
-pub async fn version(c: &impl GenericClient) -> Result<i32, Error> {
+#[derive(Debug, PartialEq, Eq)]
+pub enum MigrationError {
+    Database,
+    InvalidHistory,
+    Newer(i32),
+}
+impl From<Error> for MigrationError {
+    fn from(_: Error) -> Self {
+        Self::Database
+    }
+}
+impl MigrationError {
+    pub fn message(&self) -> &'static str {
+        match self {
+            Self::Database => "Không truy cập được siêu dữ liệu migration",
+            Self::InvalidHistory => {
+                "Lịch sử migration không phải chuỗi liên tục từ 1, có phiên bản thiếu hoặc trùng"
+            }
+            Self::Newer(_) => "CSDL mới hơn phiên bản ứng dụng. Hãy dùng bản ứng dụng tương thích.",
+        }
+    }
+}
+fn validate(versions: &[i32]) -> Result<i32, MigrationError> {
+    if versions.is_empty() || !versions.iter().copied().eq(1..=versions.len() as i32) {
+        return Err(MigrationError::InvalidHistory);
+    }
+    let current = versions.len() as i32;
+    if current > LATEST {
+        return Err(MigrationError::Newer(current));
+    }
+    Ok(current)
+}
+
+pub async fn version(c: &impl GenericClient) -> Result<i32, MigrationError> {
     if !c
         .query_one(
             "SELECT to_regclass('v2.schema_migrations') IS NOT NULL",
@@ -28,21 +61,26 @@ pub async fn version(c: &impl GenericClient) -> Result<i32, Error> {
     {
         return Ok(0);
     }
-    c.query_one(
-        "SELECT COALESCE(MAX(version),0) FROM v2.schema_migrations",
-        &[],
-    )
-    .await?
-    .try_get(0)
+    let rows = c
+        .query(
+            "SELECT version FROM v2.schema_migrations ORDER BY version",
+            &[],
+        )
+        .await?;
+    let versions = rows
+        .iter()
+        .map(|row| row.try_get(0))
+        .collect::<Result<Vec<i32>, Error>>()?;
+    validate(&versions)
 }
 
 pub const LATEST: i32 = STEPS.len() as i32;
 
-pub async fn migrate(c: &mut Client) -> Result<(), Error> {
+pub async fn migrate(c: &mut Client) -> Result<(), MigrationError> {
     apply(c, STEPS).await
 }
 
-async fn apply(c: &mut Client, steps: &[&str]) -> Result<(), Error> {
+async fn apply(c: &mut Client, steps: &[&str]) -> Result<(), MigrationError> {
     loop {
         let tx = c.transaction().await?;
         // Re-read after obtaining the database-wide lock on every step.
@@ -50,7 +88,8 @@ async fn apply(c: &mut Client, steps: &[&str]) -> Result<(), Error> {
             .await?;
         let current = version(&tx).await?;
         let Some(sql) = steps.get(current as usize) else {
-            return tx.commit().await;
+            tx.commit().await?;
+            return Ok(());
         };
         tx.batch_execute(sql).await?;
         tx.execute(
@@ -65,6 +104,11 @@ async fn apply(c: &mut Client, steps: &[&str]) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_duplicates() {
+        assert_eq!(validate(&[1, 1]), Err(MigrationError::InvalidHistory));
+    }
 
     #[tokio::test]
     async fn postgres_migration() {

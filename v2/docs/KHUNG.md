@@ -50,3 +50,11 @@ CI Linux và Windows tạo cụm PostgreSQL tạm. Kiểm 10.000 bộ ba số ng
 - Xác thực, vai trò, phiên và audit nghiệp vụ.
 - Chia và làm tròn tiền.
 - API contract nghiệp vụ và tương tác với WinUI 3, chi tiết tiếp tục ở V2-1.1.
+
+## Kiểm tương thích trước khi mở cổng
+
+Money giữ riêng trường số đồng. Dùng `Money::from_dong`, `Money::zero` hoặc đọc chuỗi chuẩn, lấy bản sao giá trị bằng `dong()`.
+
+Khi đã có bảng phiên bản, lịch sử phải có đủ 1..N, mỗi số đúng một lần. Bảng rỗng, thiếu hoặc trùng phiên bản là lỗi. Trước khi mở cổng và trong khóa migration, ứng dụng từ chối lịch sử sai hoặc CSDL mới hơn mã, không tự sửa hay hạ phiên bản. Không có bảng tương ứng phiên bản 0 trước lần migrate đầu tiên.
+
+Nếu CSDL thay đổi trong khi máy chủ đang chạy, health kiểm lại và trả 503 với MIGRATION_HISTORY_INVALID (phiên bản null) hoặc DATABASE_NEWER (kèm phiên bản CSDL). Nếu phát hiện ngay khi khởi động thì tiến trình dừng trước khi mở cổng, chỉ có thông báo tiếng Việt ở stderr.

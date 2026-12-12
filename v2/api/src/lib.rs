@@ -67,15 +67,31 @@ async fn health(State(url): State<Arc<str>>) -> Response {
     let probe = async {
         let client = store::connect(&url).await.ok()?;
         connected = true;
-        store::version(&client).await.ok()
+        Some(store::version(&client).await)
     };
     match tokio::time::timeout(Duration::from_secs(3), probe).await {
-        Ok(Some(version)) => Json(json!({
+        Ok(Some(Ok(version))) => Json(json!({
             "version": env!("CARGO_PKG_VERSION"),
             "database_ok": true,
             "migration_version": version
         }))
         .into_response(),
+        Ok(Some(Err(error))) => {
+            use store::MigrationError::*;
+            let (code, version) = match error {
+                Newer(n) => ("DATABASE_NEWER", Some(n)),
+                InvalidHistory => ("MIGRATION_HISTORY_INVALID", None),
+                Database => return ApiError::Database(true).into_response(),
+            };
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({
+                    "version":env!("CARGO_PKG_VERSION"), "database_ok":true,
+                    "migration_version":version,"status":503,"code":code,"message":error.message()
+                })),
+            )
+                .into_response()
+        }
         _ => ApiError::Database(connected).into_response(),
     }
 }

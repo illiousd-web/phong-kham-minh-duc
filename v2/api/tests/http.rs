@@ -37,12 +37,54 @@ async fn postgres_health() {
     assert!(url.ends_with("/v2_api_test"));
     let mut c = store::connect(&url).await.unwrap();
     store::migrate(&mut c).await.unwrap();
-    let addr = start(url).await;
+    let addr = start(url.clone()).await;
     let (_, body) = request(addr, "GET /api/v2/health", 200).await;
     assert_eq!(
         body,
         json!({"version":env!("CARGO_PKG_VERSION"),"database_ok":true,"migration_version":1})
     );
+
+    for (n, code, message) in [
+        (3, "MIGRATION_HISTORY_INVALID", "Lịch sử migration"),
+        (2, "DATABASE_NEWER", "CSDL mới hơn"),
+    ] {
+        c.execute("INSERT INTO v2.schema_migrations VALUES ($1)", &[&n])
+            .await
+            .unwrap();
+        let (_, error) = request(addr, "GET /api/v2/health", 503).await;
+        for args in [vec![], vec!["migrate"]] {
+            let result = std::process::Command::new(env!("CARGO_BIN_EXE_api"))
+                .env("V2_DATABASE_URL", &url)
+                // Invalid bind also prevents a regression from hanging this test.
+                .env("V2_BIND", "invalid")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(!result.status.success());
+            assert!(String::from_utf8_lossy(&result.stderr).contains(message));
+        }
+        let rows = c
+            .query(
+                "SELECT version FROM v2.schema_migrations ORDER BY version",
+                &[],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            rows.iter().map(|r| r.get::<_, i32>(0)).collect::<Vec<_>>(),
+            [1, n]
+        );
+        c.execute("DELETE FROM v2.schema_migrations WHERE version=$1", &[&n])
+            .await
+            .unwrap();
+        assert_eq!(error["code"], code);
+        assert_eq!(error["database_ok"], true);
+        assert_eq!(
+            error["migration_version"],
+            if n == 2 { json!(2) } else { Value::Null }
+        );
+    }
+    assert_eq!(request(addr, "GET /api/v2/health", 200).await.1, body);
 }
 
 #[tokio::test]

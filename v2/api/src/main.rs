@@ -18,19 +18,19 @@ fn bind(value: Result<String, env::VarError>) -> Result<SocketAddrV4, &'static s
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let url = env::var("V2_DATABASE_URL").map_err(|_| "Thiếu V2_DATABASE_URL")?;
+    let mut client = store::connect(&url)
+        .await
+        .map_err(|_| "Không kết nối được CSDL V2")?;
     match env::args().nth(1).as_deref() {
         Some("migrate") => {
-            let mut client = store::connect(&url)
-                .await
-                .map_err(|_| "Không kết nối được CSDL V2")?;
-            store::migrate(&mut client)
-                .await
-                .map_err(|_| "Migration V2 thất bại")?;
-            if store::version(&client).await? != store::LATEST {
+            store::migrate(&mut client).await.map_err(|e| e.message())?;
+            if store::version(&client).await.map_err(|e| e.message())? != store::LATEST {
                 return Err("Phiên bản CSDL không phù hợp".into());
             }
         }
         None => {
+            store::version(&client).await.map_err(|e| e.message())?;
+            drop(client);
             let listener = tokio::net::TcpListener::bind(bind(env::var("V2_BIND"))?).await?;
             axum::serve(listener, api::router(url)).await?;
         }
