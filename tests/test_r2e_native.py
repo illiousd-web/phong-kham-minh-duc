@@ -128,3 +128,23 @@ def test_health_warning(tmp_path, monkeypatch):
     row, = [row for row in install_health.evaluate({'rust': facts}) if FUNCTION.env in row['muc']]
     assert row['dat'] and row['warning']
     assert '1 lần gọi, 1 lệch, 0 lỗi Rust' in row['chi_tiet']
+
+
+@pytest.mark.parametrize(('definition', 'refs', 'value'), [
+    ({}, [], ''),
+    ({}, [ref()], '3'),
+    ({'result_type': 'unknown'}, [], ''),
+    ({'result_type': 'unknown'}, [ref()], '3'),
+    ({'result_type': 'unknown'}, [ref(), ref(None, None, 'Âm tính')], 'Dương tính'),
+], ids=['empty-definition', 'missing-type-with-ref', 'unknown-type-empty',
+        'unknown-type-numeric', 'unknown-type-qualitative'])
+def test_native_evaluate_result_type_matches_python(definition, refs, value):
+    args = definition, refs, value, 'Nữ', 12
+    try:
+        expected = m5._evaluate_python(*args)
+    except KeyError as error:
+        with pytest.raises(KeyError) as native_error:
+            native.m5_evaluate(*args)
+        assert native_error.value.args == error.args
+    else:
+        assert native.m5_evaluate(*args) == expected

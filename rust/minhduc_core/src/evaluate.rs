@@ -3,12 +3,14 @@ use pyo3::{prelude::*, types::PyDict};
 
 fn eligible(
     row: &Bound<'_, PyAny>,
-    numeric: bool,
+    definition: &Bound<'_, PyAny>,
     sex: &Bound<'_, PyAny>,
     age: Option<i32>,
 ) -> PyResult<bool> {
     let normal = row.get_item("normal_value")?;
-    if normal.is_truthy()? {
+    let has_normal_value = normal.is_truthy()?;
+    let numeric = definition.get_item("result_type")?.eq("number")?;
+    if has_normal_value {
         if numeric && m5_strict_upper(&normal)?.is_none() {
             return Ok(false);
         }
@@ -65,12 +67,11 @@ pub fn m5_evaluate<'py>(
     age: Option<i32>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let py = definition.py();
-    let numeric = definition.get_item("result_type")?.eq("number")?;
     let mut selected = None;
     let mut exact = false;
     for item in refs.try_iter()? {
         let row = item?;
-        if eligible(&row, numeric, sex, age)? {
+        if eligible(&row, definition, sex, age)? {
             let matches = row.get_item("sex")?.eq(sex)?;
             if selected.is_none() || (matches && !exact) {
                 selected = Some(row);
@@ -99,7 +100,7 @@ pub fn m5_evaluate<'py>(
         flag = status;
     } else {
         result.set_item("reference_text", &normal)?;
-        if numeric {
+        if definition.get_item("result_type")?.eq("number")? {
             if let Some(bound) = m5_strict_upper(&normal)? {
                 if value.call_method0("strip")?.is_truthy()?
                     && m5_rounded_number(value, &places)?.ge(bound)?
