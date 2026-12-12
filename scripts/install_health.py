@@ -169,12 +169,15 @@ def _probe_rust(root, names, timeout=RUST_PROBE_SECONDS):
         return {'loaded': False, 'error': 'không đọc được kết quả nạp thử'}
 
 
-def rust_facts(env, data, root=CODE_ROOT, timeout=RUST_PROBE_SECONDS, *, include_dates=False):
+def rust_facts(env, data, root=CODE_ROOT, timeout=RUST_PROBE_SECONDS, *, include_dates=False, include_m5=False):
     """Công tắc Rust từng hàm, số đếm chạy đối chiếu và tệp mô-đun. Không có dữ liệu bệnh nhân."""
     facts = {'functions': []}
     functions = tuple(rust_core.FUNCTIONS.values())
     if include_dates:
         functions += rust_core.DATE_FUNCTIONS
+        facts['show_all_counts'] = True
+    if include_m5:
+        functions += rust_core.M5_FUNCTIONS
         facts['show_all_counts'] = True
     try:
         stored = rust_core.read_stats(Path(data) / 'logs' / rust_core.STATS_NAME)
@@ -426,7 +429,7 @@ def main(argv=None):
     data = Path(os.environ.get('CLINIC_DATA_DIR', '.'))
     if 'rust' in collected:
         try:
-            collected['rust'] = rust_facts(os.environ, data, include_dates=True)
+            collected['rust'] = rust_facts(os.environ, data, include_dates=True, include_m5=True)
         except Exception as error:
             del collected['rust']
             collected['rust_error'] = type(error).__name__
