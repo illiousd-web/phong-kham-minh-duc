@@ -62,17 +62,17 @@ def install_import(app, db, principal, require, audit):
         require(u, 'admin')
         rows = parse(file.file.read(2*1024*1024+1))
         if preview: return {'preview': True, 'rows': rows, 'count': len(rows)}
-        from .drug_key_migration import reserved_keys
+        from .drug_key_migration import active_groups, lookup_drug
         added = 0; updated = 0
         with db(True) as c:
-            blocked = reserved_keys(c)
+            groups = active_groups(c)
             for row in rows:
                 d = row['drug']; key = (fold(d['name']), fold(d['strength']))
-                if key in blocked:
+                old, issue = lookup_drug(c, groups, key)
+                if issue:
                     continue
-                old = c.execute('SELECT * FROM drugs WHERE name_key=? AND strength_key=?', key).fetchone()
                 # Import never silently overwrites a reviewed/inactive/merged item.
-                if old and old['review_status'] != 'unreviewed': continue
+                if old and (old['review_status'] != 'unreviewed' or old['merged_into'] is not None): continue
                 values = {k: v for k, v in d.items() if k not in ('toxic', 'controlled_type', 'review_status', 'national_code')}
                 values.update(name_key=key[0], strength_key=key[1], ingredient_key=fold(d['ingredient']), brand_key=fold(d['brand_name']))
                 if old:

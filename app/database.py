@@ -200,4 +200,4 @@ def migrate():
         from .ksk_billing_migration import migrate_billing
         migrate_billing(PGConnection(con), postgres=True)
         from .drug_key_migration import migrate_drug_keys
-        migrate_drug_keys(PGConnection(con))
+        migrate_drug_keys(PGConnection(con), upgrade=True)

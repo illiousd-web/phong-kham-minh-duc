@@ -13,6 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 import psycopg
+from psycopg.rows import dict_row
 
 
 DATA = Path(r'C:\ProgramData\MinhDuc')
@@ -173,22 +174,29 @@ OLD_KEY = 'thuoc gia lap s4b3 a\u200bb'
 NEW_KEY = 'thuoc gia lap s4b3 ab'
 
 
-def verify_drug_key(db, expected):
-    rows = db.execute('SELECT name,name_key FROM drugs WHERE name=%s', (DRUG_NAME,)).fetchall()
-    assert rows == [(DRUG_NAME, expected)], 'Unexpected drug key or row count after migration'
+def drug_catalog(db):
+    with db.cursor(row_factory=dict_row) as cursor:
+        return cursor.execute('SELECT * FROM drugs ORDER BY id').fetchall()
 
 
-def verify_migration_rollback():
+def verify_drug_keys(db, original, *, upgraded):
+    expected = [dict(row, name_key=NEW_KEY) if upgraded and row['name'] == DRUG_NAME else row
+                for row in original]
+    assert drug_catalog(db) == expected, 'Unexpected drug catalog data after upgrade or rollback'
+
+
+def verify_migration_rollback(original):
     url = urlsplit(owner_url())
     prefix = url.path.lstrip('/') + '_loi_'
     query = "SELECT to_regclass('public.ci_s4b3_after_migration') IS NOT NULL"
     with psycopg.connect(owner_url()) as live:
-        verify_drug_key(live, OLD_KEY)
+        verify_drug_keys(live, original, upgraded=False)
+        assert not live.execute("SELECT 1 FROM audit_log WHERE event='drug_keys_normalized'").fetchone()
         assert not live.execute(query).fetchone()[0], 'Migration probe leaked into the restored database'
         kept = live.execute('SELECT datname FROM pg_database WHERE starts_with(datname, %s)', (prefix,)).fetchall()
     assert len(kept) == 1, 'Rollback must retain the failed upgrade database'
     with psycopg.connect(urlunsplit(url._replace(path='/' + kept[0][0]))) as failed:
-        verify_drug_key(failed, NEW_KEY)
+        verify_drug_keys(failed, original, upgraded=True)
         assert failed.execute(query).fetchone()[0], 'Fault occurred before the migration probe was committed'
     print('PASS: migration probe exists only in the retained failed database')
 
@@ -239,7 +247,7 @@ def main():
         measure(env, path)
         return
     if action == 'verify-migration-rollback':
-        verify_migration_rollback()
+        verify_migration_rollback(json.loads(path.read_text(encoding='utf-8'))['fixture']['drugs'])
         return
     with ExitStack() as stack:
         if action == 'seed':
@@ -249,6 +257,7 @@ def main():
             with psycopg.connect(owner_url()) as db:
                 db.execute("INSERT INTO drugs(name,name_key,strength_key) VALUES(%s,%s,'')",
                            (DRUG_NAME, OLD_KEY))
+                fixture['drugs'] = drug_catalog(db)
             before = snapshot(clients, fixture)
             assert_fixture(before, fixture)
             path.write_text(json.dumps({'fixture': fixture, 'before': before}), encoding='utf-8')
@@ -257,7 +266,7 @@ def main():
             clients = accounts(stack, env, data['fixture'])
             if action == 'compare-upgraded':
                 with psycopg.connect(owner_url()) as db:
-                    verify_drug_key(db, NEW_KEY)
+                    verify_drug_keys(db, data['fixture']['drugs'], upgraded=True)
                 found = request(clients['admin'], 'GET', '/api/drugs', params={'q': NEW_KEY})
                 assert [row['name'] for row in found] == [DRUG_NAME]
             actual = snapshot(clients, data['fixture'])

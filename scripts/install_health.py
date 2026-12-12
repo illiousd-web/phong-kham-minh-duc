@@ -313,12 +313,15 @@ def evaluate(facts, now=None):
         f'Phiên bản cấu trúc dữ liệu: {version}' if facts.get('db_ok') else f"Lỗi: {facts.get('db_error', 'không rõ')}")
     if 'drug_keys' in facts:
         keys = facts['drug_keys']
-        names = ', '.join(f'#{did} {" ".join(name.split())}' for did, name in keys['conflicts'])
-        add('Trùng khóa thuốc cần xử lý tay', True,
-            f"Đã chuẩn hóa {keys['changed']} dòng. " + (names or 'Không có khóa trùng.'),
-            warning=bool(names))
+        problems = []
+        if keys['duplicate_groups']:
+            problems.append(f"{keys['duplicate_groups']} nhóm trùng. Gộp bằng chức năng gộp thuốc "
+                            "rồi chạy normalize-drug-keys.")
+        if keys['stale_rows']:
+            problems.append(f"{keys['stale_rows']} dòng lệch ngoài nhóm trùng. Chạy normalize-drug-keys.")
+        add('Khóa danh mục thuốc', not problems, ' '.join(problems) or 'Mọi dòng đang dùng có khóa chuẩn.')
     elif 'drug_keys_error' in facts:
-        add('Trùng khóa thuốc cần xử lý tay', False, 'Không kiểm tra được khóa thuốc: ' + facts['drug_keys_error'])
+        add('Khóa danh mục thuốc', False, 'Không kiểm tra được khóa thuốc: ' + facts['drug_keys_error'])
     add('Trang đăng nhập mở được qua HTTPS (chứng chỉ hợp lệ)', facts.get('https_health') and facts.get('login_page'),
         f"Địa chỉ: {facts.get('origin', '?')}" + (f" — lỗi: {facts['https_error']}" if facts.get('https_error') else ''))
     title = f'Chứng chỉ HTTPS còn hạn trên {CERT_WARNING_DAYS} ngày'

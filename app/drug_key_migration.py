@@ -1,5 +1,5 @@
-"""One-time drug catalog data migration. Caller owns the write transaction."""
-from collections import Counter
+"""Drug key normalization. Call inside the catalog write transaction."""
+from collections import defaultdict
 from datetime import datetime, timezone
 import json
 from uuid import uuid4
@@ -7,39 +7,72 @@ from uuid import uuid4
 from .m6 import _fold_python as fold
 
 APPLIED = 'drug_keys_normalized'
-REVERTED = 'drug_keys_restored'
 BACKUP = 'drug_keys_backup'
-LATEST = """SELECT event,details FROM audit_log
-            WHERE event IN ('drug_keys_normalized','drug_keys_restored') ORDER BY id DESC LIMIT 1"""
-ROWS = """SELECT id,name,strength,ingredient,brand_name,name_key,strength_key,ingredient_key,brand_key
-          FROM drugs ORDER BY id"""
+ACTIVE = "review_status <> 'inactive' AND merged_into IS NULL"
+KEYS = ('name_key', 'strength_key', 'ingredient_key', 'brand_key')
+FIELDS = ('name', 'strength', 'ingredient', 'brand_name')
+ROWS = f"SELECT id,{','.join(FIELDS + KEYS)},({ACTIVE}) AS active FROM drugs"
+# fold treats this control character as whitespace, so it cannot occur in a
+# canonical key. The ID makes retired rows distinct under the existing UNIQUE.
+SEPARATOR = '\x1f'
 
 
-def last_run(c):
-    row = c.execute(LATEST).fetchone()
-    return json.loads(row[1]) if row and row[0] == APPLIED else None
+def active_groups(c):
+    groups = defaultdict(list)
+    for row in c.execute(f'SELECT id,name,strength FROM drugs WHERE {ACTIVE}'):
+        groups[(fold(row[1]), fold(row[2]))].append(row[0])
+    return groups
+
+
+def retired_key(key, did, occupied):
+    name, strength = key
+    if key in occupied:
+        name += SEPARATOR + str(did)
+        while (name, strength) in occupied:
+            name += SEPARATOR
+    return name, strength
+
+
+def catalog_keys(c, *, active_only=False):
+    where = f' WHERE {ACTIVE}' if active_only else ''
+    rows = c.execute(ROWS + where + ' ORDER BY id').fetchall()
+    old = {row[0]: tuple(row[i] for i in range(5, 9)) for row in rows}
+    new = {row[0]: tuple(fold(row[i]) for i in range(1, 5)) for row in rows}
+    active = [row[0] for row in rows if row[9]]
+    groups = defaultdict(list)
+    for did in active:
+        groups[new[did][:2]].append(did)
+    return old, new, active, groups
+
+
+def key_health(old, new, groups):
+    stale = [ids for ids in groups.values() if any(old[did] != new[did] for did in ids)]
+    return {
+        'duplicate_groups': sum(len(ids) > 1 for ids in stale),
+        'stale_rows': sum(len(ids) == 1 for ids in stale),
+    }
 
 
 def plan(c):
-    rows = c.execute(ROWS).fetchall()
-    old = {row[0]: tuple(row[i] for i in range(5, 9)) for row in rows}
-    new = {row[0]: tuple(fold(row[i]) for i in range(1, 5)) for row in rows}
-    counts = Counter(keys[:2] for keys in new.values())
-    blocked = {did for did, keys in new.items() if counts[keys[:2]] > 1}
-    # A skipped row keeps its old unique key. Propagate that reservation to
-    # any other row targeting it, including chains of manually edited keys.
-    targets = {keys[:2]: did for did, keys in new.items() if did not in blocked}
+    old, new, active, groups = catalog_keys(c)
+    blocked = {did for ids in groups.values() if len(ids) > 1 for did in ids}
+    # A physically occupied key of an unresolved active row must stay put.
     pending = list(blocked)
     while pending:
         owner = pending.pop()
-        other = targets.get(old[owner][:2])
-        if other is not None and other not in blocked:
-            blocked.add(other)
-            pending.append(other)
-    changes = {did: (old[did], keys) for did, keys in new.items()
-               if did not in blocked and old[did] != keys}
-    conflicts = [(row[0], row[1]) for row in rows if row[0] in blocked]
-    return changes, conflicts
+        for did in groups.get(old[owner][:2], ()):
+            if did not in blocked:
+                blocked.add(did)
+                pending.append(did)
+    targets = {did: old[did] if did in blocked else new[did] for did in active}
+    occupied = {keys[:2] for keys in targets.values()}
+    for did, keys in new.items():
+        if did not in targets:
+            key = retired_key(keys[:2], did, occupied)
+            targets[did] = (*key, *keys[2:])
+            occupied.add(key)
+    changes = {did: (old[did], keys) for did, keys in targets.items() if keys != old[did]}
+    return changes, {**key_health(targets, new, groups), 'skipped': len(blocked)}
 
 
 def audit(c, event, details, did=None):
@@ -47,62 +80,66 @@ def audit(c, event, details, did=None):
               (event, 'drug', did, json.dumps(details, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
 
 
-def write_keys(c, updates):
-    # Stage unique keys so a swap does not violate UNIQUE(name_key,strength_key).
-    prefix = uuid4().hex
-    c.executemany('UPDATE drugs SET name_key=? WHERE id=?', [(prefix + str(did), did) for did in updates])
-    c.executemany('UPDATE drugs SET name_key=?,strength_key=?,ingredient_key=?,brand_key=? WHERE id=?',
-                  [(*keys, did) for did, keys in updates.items()])
-
-
-def migrate_drug_keys(c, *, down=False):
-    previous = last_run(c)
-    if down:
-        if not previous:
-            return
-        restore = {}
-        for row in c.execute('SELECT object_id,details FROM audit_log WHERE event=?', (BACKUP,)).fetchall():
-            entry = json.loads(row[1])
-            if entry['run'] != previous['run']:
-                continue
-            did = row[0]
-            current = c.execute('SELECT name_key,strength_key,ingredient_key,brand_key FROM drugs WHERE id=?',
-                                (did,)).fetchone()
-            if not current or [current[i] for i in range(4)] != entry['new']:
-                raise ValueError(f'Thuốc #{did} đã thay đổi sau chuẩn hóa, cần kiểm tra trước khi quay lui.')
-            restore[did] = entry['old']
-        if len(restore) != previous['changed']:
-            raise ValueError('Thiếu bản sao khóa thuốc, không thể quay lui.')
-        for did, keys in restore.items():
-            owner = c.execute('SELECT id FROM drugs WHERE name_key=? AND strength_key=?', keys[:2]).fetchone()
-            if owner and owner[0] not in restore:
-                raise ValueError(f'Khóa cũ của thuốc #{did} đã được dùng, cần xử lý tay.')
-        write_keys(c, restore)
-        audit(c, REVERTED, {'run': previous['run'], 'restored': len(restore)})
-        return
-    if previous or not c.execute('SELECT 1 FROM drugs LIMIT 1').fetchone():
-        return
-    changes, conflicts = plan(c)
+def apply_keys(c, changes, counts):
     run = uuid4().hex
     for did, (old, new) in changes.items():
         audit(c, BACKUP, {'run': run, 'old': old, 'new': new}, did)
-    write_keys(c, {did: new for did, (_, new) in changes.items()})
-    audit(c, APPLIED, {'run': run, 'changed': len(changes), 'skipped': len(conflicts),
-                       'ids': [did for did, _ in conflicts]})
+    # Stage keys before updating the real ones, including swaps.
+    c.executemany('UPDATE drugs SET name_key=? WHERE id=?', [(run + str(did), did) for did in changes])
+    c.executemany('UPDATE drugs SET name_key=?,strength_key=?,ingredient_key=?,brand_key=? WHERE id=?',
+                  [(*new, did) for did, (_, new) in changes.items()])
+    audit(c, APPLIED, {'run': run, 'changed': len(changes), **counts})
 
 
-def reserved_keys(c):
-    """Prevent another insert under a normalized key awaiting manual review."""
-    run = last_run(c)
-    if not run or not run['skipped']:
-        return set()
-    _, conflicts = plan(c)
-    ids = {did for did, _ in conflicts}
-    return {(fold(row[1]), fold(row[2])) for row in c.execute('SELECT id,name,strength FROM drugs')
-            if row[0] in ids}
+def migrate_drug_keys(c, *, upgrade=False):
+    row = c.execute('SELECT details FROM audit_log WHERE event=? ORDER BY id DESC LIMIT 1', (APPLIED,)).fetchone()
+    previous = json.loads(row[0]) if row else {}
+    if upgrade and previous.get('active_keys_only'):
+        return
+    changes, counts = plan(c)
+    if changes or (counts['skipped'] and any(previous.get(key) != count for key, count in counts.items())):
+        apply_keys(c, changes, {**counts, 'active_keys_only': True})
+    return {'changed': len(changes), **counts}
 
 
 def health(c):
-    run = last_run(c)
-    _, conflicts = plan(c)
-    return {'changed': run['changed'] if run else 0, 'conflicts': conflicts}
+    old, new, _, groups = catalog_keys(c, active_only=True)
+    return key_health(old, new, groups)
+
+
+def lookup_drug(c, groups, key):
+    """Return a catalog row or the reason a canonical key is unsafe to use."""
+    ids = groups.get(key, ())
+    if len(ids) > 1:
+        return None, 'trùng khóa thuốc, cần quản trị gộp thuốc rồi chạy normalize-drug-keys'
+    row = c.execute('SELECT * FROM drugs WHERE name_key=? AND strength_key=?', key).fetchone()
+    if ids and (row is None or row['id'] != ids[0]):
+        return None, 'khóa thuốc chưa chuẩn hóa, cần chạy normalize-drug-keys'
+    if not ids and row and (fold(row['name']), fold(row['strength'])) != key:
+        return None, 'khóa thuốc chưa chuẩn hóa, cần chạy normalize-drug-keys'
+    return row, None
+
+
+def review_keys(c, did, values, *, active):
+    """Allocate the requested keys without taking a canonical key from live drugs."""
+    from fastapi import HTTPException
+
+    keys = tuple(fold(values[field]) for field in FIELDS)
+    key = keys[:2]
+    old, new, active_ids, groups = catalog_keys(c)
+    occupied = {stored[:2] for owner, stored in old.items() if owner != did}
+    reserved = {pair for pair, ids in groups.items() if any(owner != did for owner in ids)}
+    if not active:
+        return (*retired_key(key, did, occupied), *keys[2:])
+    if key in reserved:
+        raise HTTPException(409, 'Tên và hàm lượng đã có; dùng chức năng gộp')
+    for owner, stored in old.items():
+        if owner == did or stored[:2] != key:
+            continue
+        if owner in active_ids:
+            raise HTTPException(409, 'Khóa thuốc đang được dùng; chạy normalize-drug-keys rồi thử lại')
+        canonical = new[owner]
+        replacement = (*retired_key(canonical[:2], owner, occupied | {key}), *canonical[2:])
+        apply_keys(c, {owner: (stored, replacement)}, {'skipped': 0})
+        break
+    return keys

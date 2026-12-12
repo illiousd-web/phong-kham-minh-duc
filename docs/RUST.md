@@ -66,3 +66,9 @@ Sau khi cài wheel vừa dựng, chạy `python -m pytest tests/test_r2e_native.
 Công tắc `MINHDUC_RUST_MONTHS_OLD` mặc định tắt. Chế độ `shadow` luôn trả tuổi Python. KIEM_TRA ghi số đếm và báo **CẢNH BÁO** khi có lệch/lỗi, không ghi ngày sinh hay ngày tính.
 
 Job Windows dùng wheel vừa dựng để chạy kiểm thử native bắt buộc và in số đếm. Chạy tại chỗ bằng `MINHDUC_REQUIRE_NATIVE_MONTHS_OLD_TESTS=1 python -m pytest tests/test_r2f_months_old_native.py -q -s` sau khi cài wheel.
+
+### Chuẩn hóa khóa danh mục thuốc đã lưu
+
+`python -m scripts.manage normalize-drug-keys` chạy lại phép chuẩn hóa trong CSDL của môi trường quản trị. Gộp thuốc, đổi tên, hàm lượng hoặc trạng thái thực hiện chuẩn hóa trong cùng giao dịch. KIEM_TRA đếm nhóm trùng hoặc dòng lệch của thuốc đang dùng và hướng dẫn xử lý. Hậu tố theo ID dành cho thuốc inactive hoặc đã gộp khi cần tránh va chạm khóa duy nhất.
+
+Đường lùi là quay lui toàn bộ bản cập nhật bằng CAP_NHAT, phục hồi CSDL và mã ứng dụng cũ cùng lúc. Nhật ký lưu bốn khóa trước và sau để đối chiếu.
