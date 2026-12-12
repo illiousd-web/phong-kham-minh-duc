@@ -78,14 +78,7 @@ def test_strict_upper_propagates_number_error_for_large_bound():
     (number, '-1000000000000000.00000000000001'),
     (strict_upper, '<1000000000000000.00000000000001'),
 ])
-def test_current_m5_bound_uses_context_rounded_magnitude(function, text):
-    with localcontext(prec=28):
-        assert function(text) == Decimal(text.removeprefix('<'))
-
-
-@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
-                   reason='abs(Decimal) làm tròn khi kiểm giới hạn 1e15 ở độ chính xác 28')
-def test_number_should_reject_exact_magnitude_over_limit():
+def test_m5_rejects_exact_magnitude_over_limit(function, text):
     with localcontext(prec=28):
         with pytest.raises(ValueError, match='Cần nhập số hữu hạn'):
-            number('1000000000000000.00000000000001')
+            function(text)
