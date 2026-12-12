@@ -259,6 +259,11 @@ jobs:
         run: |
           python -m pytest tests/test_r2b_rust_dates.py -q -s
           if ($LASTEXITCODE) { throw 'Native Rust date equivalence and shadow counters' }
+      - name: Check native Windows M5 evaluate
+        shell: pwsh
+        run: |
+          python -m pytest tests/test_r2e_native.py -q -s
+          if ($LASTEXITCODE) { throw 'Native M5 evaluate' }
       - name: Check native Windows M5 Decimal functions and print shadow counters
         shell: pwsh
         env:

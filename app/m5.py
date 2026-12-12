@@ -202,7 +202,7 @@ def age_at(dob,stamp):
     return months
 
 
-def evaluate(definition,refs,value,sex,age):
+def _evaluate_python(definition,refs,value,sex,age):
     eligible=[r for r in refs if (bool(r['normal_value'])==(definition['result_type']!='number') or
               definition['result_type']=='number' and strict_upper(r['normal_value']) is not None) and r['sex'] in ('chung',sex) and
               (age is not None and (r['age_from'] is None or age>=r['age_from']) and (r['age_to'] is None or age<=r['age_to']) or age is None and r['age_from'] is None and r['age_to'] is None)]
@@ -224,6 +224,13 @@ def evaluate(definition,refs,value,sex,age):
             if low is not None and n<rounded_number(low,decimals):flag='L'
             if high is not None and n>rounded_number(high,decimals):flag='H'
     return {'reference':{k:v for k,v in ref.items() if k not in ('id','test_id')},'reference_text':text,'flag':flag}
+
+
+_evaluate = rust_core.select(rust_core.M5_EVALUATE, _evaluate_python, _log)
+
+
+def evaluate(definition, refs, value, sex, age):
+    return _evaluate(definition, refs, value, sex, age)
 
 
 def order_access(c,u,oid,require):

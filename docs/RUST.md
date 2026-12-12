@@ -38,6 +38,14 @@ Giới hạn trị tuyệt đối `1e15` dùng giá trị Decimal chính xác sa
 
 Bước Windows dựng wheel trước khi chạy `tests/test_r2c_m5_native.py` với `MINHDUC_REQUIRE_NATIVE_M5_TESTS=1`. Bộ kiểm in số ca và số đếm từng hàm. Thiếu extension làm test thất bại.
 
+## Cờ xét nghiệm M5 ở R2-E
+
+`MINHDUC_RUST_M5_EVALUATE` mặc định tắt. Khi đặt `shadow`, ứng dụng trả kết quả Python và đối chiếu cả dòng tham chiếu, chữ hiển thị và cờ. Rust dùng lại các hàm số R2-C trong bản sao context Decimal. KIEM_TRA báo CẢNH BÁO khi có lệch hoặc lỗi.
+
+Cận thông thường bao gồm hai đầu sau làm tròn. Với biểu thức `< x`, giá trị đã làm tròn bằng hoặc lớn hơn x sẽ có cờ H. Dòng đúng giới ưu tiên hơn dòng chung trong số các dòng phù hợp tuổi. Khi thiếu tuổi chỉ dùng dòng không giới hạn tuổi.
+
+Sau khi cài wheel vừa dựng, chạy `python -m pytest tests/test_r2e_native.py -q -s`. Bước Windows dùng cùng lệnh và in số đếm đối chiếu.
+
 ## Tuổi theo tháng ở R2-F
 
 `administrative.months_old` giữ cách tính hiện hành. Ví dụ sinh 31/01, tính đến 28/02 vẫn là 0 tháng vì ngày trong tháng chưa đến 31. Python đọc đồng hồ một lần nếu thiếu mốc tính, lấy ngày ở Việt Nam và chuyển hai ngày đã chuẩn hóa cho cả hai phép tính. Rust chỉ nhận ngày sinh và ngày tính, không đọc đồng hồ.

@@ -1,3 +1,4 @@
+mod evaluate;
 mod m5;
 
 use pyo3::{
@@ -167,6 +168,7 @@ fn _minhduc_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(m5_age_at, module)?)?;
     module.add_function(wrap_pyfunction!(months_old, module)?)?;
     module.add_function(wrap_pyfunction!(mau03_age_at, module)?)?;
+    module.add_function(wrap_pyfunction!(evaluate::m5_evaluate, module)?)?;
     module.add_function(wrap_pyfunction!(m5::m5_number, module)?)?;
     module.add_function(wrap_pyfunction!(m5::m5_rounded_number, module)?)?;
     module.add_function(wrap_pyfunction!(m5::m5_display_number, module)?)?;
