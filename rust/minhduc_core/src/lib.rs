@@ -4,6 +4,8 @@ use pyo3::{
     types::{PyInt, PySlice, PyString},
 };
 
+mod m6_text;
+
 fn hundredths(value: &str) -> Option<u64> {
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
     let whole = u64::from(whole.parse::<u32>().ok()?);
@@ -147,6 +149,8 @@ fn mau03_age_at(born: (i32, i32, i32), exam: (i32, i32, i32)) -> i32 {
 #[pymodule]
 fn _minhduc_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(bmi, module)?)?;
+    module.add_function(wrap_pyfunction!(m6_text::m6_fold, module)?)?;
+    module.add_function(wrap_pyfunction!(m6_text::m6_norm_strength, module)?)?;
     module.add_function(wrap_pyfunction!(show_day, module)?)?;
     module.add_function(wrap_pyfunction!(parse_day, module)?)?;
     module.add_function(wrap_pyfunction!(m5_age_at, module)?)?;

@@ -58,7 +58,11 @@ M5_AGE_AT = RustFunction(key='m5_age_at', env='MINHDUC_RUST_M5_AGE_AT', label='T
                          attribute='m5_age_at', shadow_only=True)
 MAU03_AGE_AT = RustFunction(key='mau03_age_at', env='MINHDUC_RUST_MAU03_AGE_AT', label='Tuổi khám Mẫu 03',
                             attribute='mau03_age_at', shadow_only=True)
-DATE_FUNCTIONS = (SHOW_DAY, PARSE_DAY, M5_AGE_AT, MAU03_AGE_AT)
+M6_FOLD = RustFunction('m6_fold', 'MINHDUC_RUST_M6_FOLD', 'Chuẩn hóa tên thuốc', 'm6_fold', shadow_only=True)
+M6_NORM_STRENGTH = RustFunction('m6_norm_strength', 'MINHDUC_RUST_M6_NORM_STRENGTH',
+                               'Chuẩn hóa hàm lượng thuốc', 'm6_norm_strength', shadow_only=True)
+# Tên giữ tương thích với KIEM_TRA và bộ test R2-B; gồm các hàm chỉ đối chiếu.
+DATE_FUNCTIONS = (SHOW_DAY, PARSE_DAY, M5_AGE_AT, MAU03_AGE_AT, M6_FOLD, M6_NORM_STRENGTH)
 
 
 def switch_state(function, environ=None):

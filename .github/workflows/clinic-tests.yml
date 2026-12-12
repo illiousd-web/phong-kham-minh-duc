@@ -252,6 +252,13 @@ jobs:
           if ($LASTEXITCODE) { throw 'Rust wheel import' }
           python -m pytest tests/test_ksk_mau03_bmi.py tests/test_rust_switches.py -q
           if ($LASTEXITCODE) { throw 'Rust BMI equivalence and switch tests' }
+      - name: Check native Windows M6 Unicode and print shadow counters
+        shell: pwsh
+        env:
+          MINHDUC_REQUIRE_NATIVE_M6_TESTS: '1'
+        run: |
+          python -m pytest tests/test_r2d_m6_native.py -q -s
+          if ($LASTEXITCODE) { throw 'Native Rust M6 text equivalence and shadow counters' }
       - name: Check native Windows date functions and print shadow counters
         shell: pwsh
         env:

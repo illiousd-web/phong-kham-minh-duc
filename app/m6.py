@@ -1,5 +1,6 @@
 """Clinical prescribing, free entry, immutable locked snapshots and offline outbox."""
 import json
+import logging
 import re
 import secrets
 import unicodedata
@@ -9,18 +10,33 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, StrictBool
 
+from . import rust_core
 from .administrative import months_old
 from .domain import ensure_open
 from .forms import format_patient_address
 from .practitioners import SCOPES, printed_name
 
 
-def fold(value):
-    return ' '.join(''.join(c for c in unicodedata.normalize('NFD', value.lower().replace('đ', 'd')) if not unicodedata.combining(c)).split())
+def _fold_python(value):
+    text = unicodedata.normalize('NFD', value.lower().replace('đ', 'd'))
+    # Invisible formatting within a drug name must not break an allergy match.
+    visible = (
+        c for c in text
+        if not unicodedata.combining(c)
+        and unicodedata.category(c) != 'Cf'
+        and c != '\u034f'  # Combining Grapheme Joiner
+        and not '\ufe00' <= c <= '\ufe0f'  # Variation Selectors
+        and not '\U000e0100' <= c <= '\U000e01ef'  # Variation Selectors Supplement
+    )
+    return ' '.join(''.join(visible).split())
 
 
-def norm_strength(value):
-    return ''.join(fold(value).split()).replace(',', '.')
+def _norm_strength_python(value):
+    return ''.join(_fold_python(value).split()).replace(',', '.')
+
+
+fold = rust_core.select(rust_core.M6_FOLD, _fold_python, logging.getLogger(__name__))
+norm_strength = rust_core.select(rust_core.M6_NORM_STRENGTH, _norm_strength_python, logging.getLogger(__name__))
 
 
 def drug_equivalence_error(a, b):

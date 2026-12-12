@@ -22,3 +22,16 @@ Mỗi công tắc trên mặc định tắt và chỉ nhận `shadow` để đ�
 KIEM_TRA có một dòng cho mỗi công tắc, kể cả BMI. Dòng ghi trạng thái, số lần gọi, số lệch và số lỗi Rust. Dòng shadow có nhãn **CẢNH BÁO** khi số lệch hoặc số lỗi khác 0. Cảnh báo này vẫn được tính vào các mục đạt cổng sức khỏe. Khi tắt, dòng vẫn nhắc nếu số đếm lịch sử có lệch hoặc lỗi. Nhật ký không chứa ngày sinh, ngày khám hay giá trị so sánh.
 
 Job `windows-build-exe` dùng wheel vừa dựng để chạy test native bắt buộc cho bốn hàm ngày. Bước này in số đếm và báo lỗi nếu extension thiếu. Khi thử cục bộ với wheel đã cài, chạy `MINHDUC_REQUIRE_NATIVE_DATE_TESTS=1 python -m pytest tests/test_r2b_rust_dates.py -q -s` trên shell tương thích cú pháp này.
+
+## Chuẩn hóa tên và hàm lượng thuốc ở R2-D
+
+| Hàm | Công tắc |
+|---|---|
+| `m6.fold` | `MINHDUC_RUST_M6_FOLD` |
+| `m6.norm_strength` | `MINHDUC_RUST_M6_NORM_STRENGTH` |
+
+Hai công tắc mặc định tắt, chỉ nhận `shadow` để chạy đối chiếu. Trong shadow, ứng dụng luôn trả kết quả Python. KIEM_TRA ghi trạng thái và số đếm của từng hàm, báo **CẢNH BÁO** khi lệch hoặc lỗi. Nhật ký chỉ lưu số đếm và loại lỗi.
+
+`fold` dùng chữ thường theo Unicode, đổi đ thành d, chuẩn hóa NFD và bỏ dấu có lớp tổ hợp khác 0. Sau quyết định R2-D, hàm cũng bỏ các ký tự định dạng Unicode `Cf`, Combining Grapheme Joiner và variation selector. Khoảng trắng, gồm NBSP, được gom thành dấu cách thường. `norm_strength` bỏ khoảng trắng và đổi dấu phẩy thành chấm, giữ nguyên cách viết đơn vị. Hai đường dùng chung bảng Unicode từ CPython đang chạy, kể cả quy tắc viết thường phụ thuộc ngữ cảnh. Rust tự lọc ký tự và ghép kết quả.
+
+Job Windows chạy test native bắt buộc từ wheel vừa dựng và in số đếm cho từng hàm. Chạy tại chỗ bằng `MINHDUC_REQUIRE_NATIVE_M6_TESTS=1 python -m pytest tests/test_r2d_m6_native.py -q -s` sau khi cài wheel.
