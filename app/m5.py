@@ -22,26 +22,49 @@ STAGE_SQL="""CASE WHEN r.status='approved' THEN 'approved' WHEN r.status='pendin
 
 def dump(v): return json.dumps(v,ensure_ascii=False)
 
-def number(v):
+def _number_python(v):
     try:
         n=Decimal(str(v).strip().replace(',','.'))
-        if not n.is_finite() or abs(n)>Decimal('1e15') or n.as_tuple().exponent < -50: raise ValueError()
+        if not n.is_finite() or n.copy_abs()>Decimal('1e15') or n.as_tuple().exponent < -50: raise ValueError()
         return n
     except (InvalidOperation,ValueError): raise ValueError('Cần nhập số hữu hạn, dùng dấu phẩy hoặc chấm thập phân')
 
-def rounded_number(value,decimals):
+def _rounded_number_python(value,decimals):
     rounded=number(value).quantize(Decimal(1).scaleb(-decimals),rounding=ROUND_HALF_UP)
     return abs(rounded) if rounded==0 else rounded
 
 
-def display_number(value,decimals):
+def _display_number_python(value,decimals):
     return format(rounded_number(value,decimals),'.'+str(decimals)+'f').replace('.',',')
 
 
-def strict_upper(text):
+def _strict_upper_python(text):
     """The M5 workbook has no exclusivity column; retain the source '<' verbatim."""
     match=re.fullmatch(r'<\s*([0-9]+(?:[.,][0-9]+)?)',text.strip())
     return number(match.group(1)) if match else None
+
+
+_log = logging.getLogger(__name__)
+_number = rust_core.select(rust_core.M5_NUMBER, _number_python, _log)
+_rounded_number = rust_core.select(rust_core.M5_ROUNDED_NUMBER, _rounded_number_python, _log)
+_display_number = rust_core.select(rust_core.M5_DISPLAY_NUMBER, _display_number_python, _log)
+_strict_upper = rust_core.select(rust_core.M5_STRICT_UPPER, _strict_upper_python, _log)
+
+
+def number(v):
+    return _number(v)
+
+
+def rounded_number(value, decimals):
+    return _rounded_number(value, decimals)
+
+
+def display_number(value, decimals):
+    return _display_number(value, decimals)
+
+
+def strict_upper(text):
+    return _strict_upper(text)
 
 
 class Strict(BaseModel):
