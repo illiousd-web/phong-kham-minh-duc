@@ -1,10 +1,12 @@
 """Ordered fields shared by entry, validation and the printed Mẫu số 03."""
 from datetime import date
 from decimal import Decimal, InvalidOperation
+import logging
 
 from fastapi import HTTPException
 
 from .ksk import required_date
+from . import rust_core
 from .ksk_mau03_bmi import calculate_bmi
 
 TITLE = 'Giấy khám sức khỏe và khám sức khỏe định kỳ dùng cho người từ đủ 18 tuổi trở lên'
@@ -129,10 +131,17 @@ def ancillary_section(admin):
     return 'periodic' if admin.get('reason', REASONS[0]) == REASONS[0] else 'classification'
 
 
+def _age_years_python(born, exam):
+    return exam[0] - born[0] - (exam[1:] < born[1:])
+
+
+_age_years = rust_core.select(rust_core.MAU03_AGE_AT, _age_years_python, logging.getLogger(__name__))
+
+
 def age_at(birth, when):
     born = date.fromisoformat(birth)
     exam = date.fromisoformat(when)
-    return exam.year - born.year - ((exam.month, exam.day) < (born.month, born.day))
+    return _age_years((born.year, born.month, born.day), (exam.year, exam.month, exam.day))
 
 
 def clean_number(value, kind):

@@ -7,3 +7,18 @@ Khi chủ dự án duyệt chạy đối chiếu, thêm `MINHDUC_RUST_SHOW_DAY=s
 Python tiếp tục chuyển mốc giờ sang ngày Việt Nam và xử lý giá trị đầu vào trước khi đối chiếu. Rust chỉ đổi cách trình bày tiền tố ngày đã chuẩn hóa. Chữ số Unicode theo bảng của chính Python đang chạy. Văn bản không khớp được giữ nguyên, chuỗi rỗng hiển thị dấu gạch dài. Biên dịch extension bằng toolchain trong `rust/minhduc_core/rust-toolchain.toml` và cài wheel trước khi chạy `python -m pytest tests/test_r2a_show_day.py -q` để thực thi ca đối chiếu native.
 
 Xem phạm vi kiểm kê và điều kiện đổi mặc định trong [kế hoạch Rust](KE_HOACH_RUST.md).
+
+## Ngày và tuổi ở R2-B
+
+| Hàm | Công tắc | Phần đối chiếu |
+|---|---|---|
+| Định dạng ngày `show_day` | `MINHDUC_RUST_SHOW_DAY` | Đổi thứ tự hiển thị ngày sau khi Python xử lý múi giờ |
+| Chuẩn hóa ngày `parse_day` | `MINHDUC_RUST_PARSE_DAY` | Kiểm cú pháp, ngày hợp lệ theo lịch Gregory và chuyển sang ISO |
+| Tuổi lấy mẫu M5 `age_at` | `MINHDUC_RUST_M5_AGE_AT` | Tuổi theo tháng tại ngày lấy mẫu theo giờ Việt Nam |
+| Tuổi khám Mẫu 03 `age_at` | `MINHDUC_RUST_MAU03_AGE_AT` | Tuổi theo năm tại ngày khám |
+
+Mỗi công tắc trên mặc định tắt và chỉ nhận `shadow` để đối chiếu. Kết quả Python được dùng ngay cả khi Rust trả khác hoặc báo lỗi. Hai hàm tuổi dùng hai phép tính riêng. Python chuẩn hóa ngày và dấu thời gian cho hai hàm tuổi, giữ nguyên lỗi khi đầu vào sai và mã 422 của M5 khi sinh sau lấy mẫu. Trong shadow, đầu vào Python từ chối trước khi có kết quả vẫn theo đường lỗi hiện có. Test so kiểu lỗi riêng cho các đầu vào đó.
+
+KIEM_TRA có một dòng cho mỗi công tắc, kể cả BMI. Dòng ghi trạng thái, số lần gọi, số lệch và số lỗi Rust. Dòng shadow có nhãn **CẢNH BÁO** khi số lệch hoặc số lỗi khác 0. Cảnh báo này vẫn được tính vào các mục đạt cổng sức khỏe. Khi tắt, dòng vẫn nhắc nếu số đếm lịch sử có lệch hoặc lỗi. Nhật ký không chứa ngày sinh, ngày khám hay giá trị so sánh.
+
+Job `windows-build-exe` dùng wheel vừa dựng để chạy test native bắt buộc cho bốn hàm ngày. Bước này in số đếm và báo lỗi nếu extension thiếu. Khi thử cục bộ với wheel đã cài, chạy `MINHDUC_REQUIRE_NATIVE_DATE_TESTS=1 python -m pytest tests/test_r2b_rust_dates.py -q -s` trên shell tương thích cú pháp này.

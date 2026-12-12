@@ -252,6 +252,13 @@ jobs:
           if ($LASTEXITCODE) { throw 'Rust wheel import' }
           python -m pytest tests/test_ksk_mau03_bmi.py tests/test_rust_switches.py -q
           if ($LASTEXITCODE) { throw 'Rust BMI equivalence and switch tests' }
+      - name: Check native Windows date functions and print shadow counters
+        shell: pwsh
+        env:
+          MINHDUC_REQUIRE_NATIVE_DATE_TESTS: '1'
+        run: |
+          python -m pytest tests/test_r2b_rust_dates.py -q -s
+          if ($LASTEXITCODE) { throw 'Native Rust date equivalence and shadow counters' }
       - name: Build CaiDat_PhongKhamMinhDuc.exe with Inno Setup
         shell: pwsh
         run: |

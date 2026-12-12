@@ -1,7 +1,7 @@
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
-    types::{PySlice, PyString},
+    types::{PyInt, PySlice, PyString},
 };
 
 fn hundredths(value: &str) -> Option<u64> {
@@ -79,10 +79,78 @@ fn show_day<'py>(text: &Bound<'py, PyString>) -> PyResult<Bound<'py, PyString>> 
     }
 }
 
+fn day_format_error() -> PyErr {
+    PyValueError::new_err("Ngày phải theo dạng ngày/tháng/năm, ví dụ 05/12/2026")
+}
+
+fn date_component(py: Python<'_>, field: &str) -> PyResult<u16> {
+    // Converting a validated decimal field through CPython accepts the same Unicode digits as int().
+    py.get_type::<PyInt>().call1((field,))?.extract()
+}
+
+#[pyfunction]
+fn parse_day(text: &Bound<'_, PyString>) -> PyResult<Option<String>> {
+    let py = text.py();
+    let text = text.to_cow().map_err(|_| day_format_error())?;
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let mut fields = text.splitn(3, ['/', '.', '-']);
+    let (Some(first), Some(middle), Some(last)) = (fields.next(), fields.next(), fields.next())
+    else {
+        return Err(day_format_error());
+    };
+    let short = |s| -> PyResult<bool> { Ok(decimal_field(py, s, 1)? || decimal_field(py, s, 2)?) };
+    let (year, month, day) = if short(first)? && short(middle)? && decimal_field(py, last, 4)? {
+        (last, middle, first)
+    } else if !text.contains(['/', '.'])
+        && decimal_field(py, first, 4)?
+        && decimal_field(py, middle, 2)?
+        && decimal_field(py, last, 2)?
+    {
+        (first, middle, last)
+    } else {
+        return Err(day_format_error());
+    };
+    let year = date_component(py, year)?;
+    let month = date_component(py, month)?;
+    let day = date_component(py, day)?;
+    if year == 0 {
+        return Err(PyValueError::new_err("year 0 is out of range"));
+    }
+    let last_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            28 + u16::from(
+                year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)),
+            )
+        }
+        _ => return Err(PyValueError::new_err("month must be in 1..12")),
+    };
+    if !(1..=last_day).contains(&day) {
+        return Err(PyValueError::new_err("day is out of range for month"));
+    }
+    Ok(Some(format!("{year:04}-{month:02}-{day:02}")))
+}
+
+#[pyfunction]
+fn m5_age_at(born: (i32, i32, i32), day: (i32, i32, i32)) -> i32 {
+    (day.0 - born.0) * 12 + day.1 - born.1 - i32::from(day.2 < born.2)
+}
+
+#[pyfunction]
+fn mau03_age_at(born: (i32, i32, i32), exam: (i32, i32, i32)) -> i32 {
+    exam.0 - born.0 - i32::from((exam.1, exam.2) < (born.1, born.2))
+}
+
 #[pymodule]
 fn _minhduc_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(bmi, module)?)?;
-    module.add_function(wrap_pyfunction!(show_day, module)?)
+    module.add_function(wrap_pyfunction!(show_day, module)?)?;
+    module.add_function(wrap_pyfunction!(parse_day, module)?)?;
+    module.add_function(wrap_pyfunction!(m5_age_at, module)?)?;
+    module.add_function(wrap_pyfunction!(mau03_age_at, module)?)
 }
 
 #[cfg(test)]

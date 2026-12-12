@@ -50,9 +50,15 @@ FUNCTIONS = {
     'bmi': RustFunction(key='bmi', env='MINHDUC_RUST_CORE', label='BMI Mẫu 03', attribute='bmi'),
 }
 
-# R2-A records shadow counters without changing the existing KIEM_TRA rows.
 SHOW_DAY = RustFunction(key='show_day', env='MINHDUC_RUST_SHOW_DAY', label='Định dạng ngày',
                         attribute='show_day', shadow_only=True)
+PARSE_DAY = RustFunction(key='parse_day', env='MINHDUC_RUST_PARSE_DAY', label='Chuẩn hóa ngày',
+                         attribute='parse_day', shadow_only=True)
+M5_AGE_AT = RustFunction(key='m5_age_at', env='MINHDUC_RUST_M5_AGE_AT', label='Tuổi khi lấy mẫu',
+                         attribute='m5_age_at', shadow_only=True)
+MAU03_AGE_AT = RustFunction(key='mau03_age_at', env='MINHDUC_RUST_MAU03_AGE_AT', label='Tuổi khám Mẫu 03',
+                            attribute='mau03_age_at', shadow_only=True)
+DATE_FUNCTIONS = (SHOW_DAY, PARSE_DAY, M5_AGE_AT, MAU03_AGE_AT)
 
 
 def switch_state(function, environ=None):

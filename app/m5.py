@@ -1,5 +1,6 @@
 """Structured laboratory results. No price, charge or authorization mutations."""
 import json
+import logging
 import re
 from datetime import datetime,date
 from decimal import Decimal,InvalidOperation,ROUND_HALF_UP
@@ -11,6 +12,7 @@ from .practitioners import printed_name,scope_warning
 from .domain import status_refresh
 from .resources import export_slot
 from .forms import format_patient_address
+from . import rust_core
 
 GROUPS={'hematology':'Huyết học','biochemistry':'Sinh hóa','urine':'Nước tiểu','other':'Khác'}
 STAGES={'waiting_sample':'Chờ lấy mẫu','working':'Đang làm','pending_review':'Chờ duyệt','approved':'Đã duyệt'}
@@ -162,10 +164,17 @@ def save_test(c,data,tid=None):
     return tid
 
 
+def _age_months_python(born, day):
+    return (day[0]-born[0])*12+day[1]-born[1]-(day[2]<born[2])
+
+
+_age_months = rust_core.select(rust_core.M5_AGE_AT, _age_months_python, logging.getLogger(__name__))
+
+
 def age_at(dob,stamp):
     if not dob or not stamp:return None
     born=date.fromisoformat(dob);day=datetime.fromisoformat(stamp).astimezone(VN_TZ).date()
-    months=(day.year-born.year)*12+day.month-born.month-(day.day<born.day)
+    months=_age_months((born.year,born.month,born.day), (day.year,day.month,day.day))
     if months<0: raise HTTPException(422,'Ngày lấy mẫu trước ngày sinh')
     return months
 
