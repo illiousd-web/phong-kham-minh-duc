@@ -266,6 +266,13 @@ jobs:
         run: |
           python -m pytest tests/test_r2b_rust_dates.py -q -s
           if ($LASTEXITCODE) { throw 'Native Rust date equivalence and shadow counters' }
+      - name: Check native Windows M5 Decimal functions and print shadow counters
+        shell: pwsh
+        env:
+          MINHDUC_REQUIRE_NATIVE_M5_TESTS: '1'
+        run: |
+          python -m pytest tests/test_r2c_m5_native.py -q -s
+          if ($LASTEXITCODE) { throw 'Native Rust M5 Decimal equivalence and shadow counters' }
       - name: Build CaiDat_PhongKhamMinhDuc.exe with Inno Setup
         shell: pwsh
         run: |

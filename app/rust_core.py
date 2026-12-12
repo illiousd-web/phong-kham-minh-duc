@@ -42,6 +42,7 @@ class RustFunction:
     label: str      # tên hiện trong nhật ký và KIEM_TRA
     attribute: str  # tên hàm trong mô-đun Rust
     shadow_only: bool = False
+    decimal_result: bool = False  # Compare sign and scale as well as the value.
 
 
 # BMI giữ MINHDUC_RUST_CORE để không phá hướng dẫn của PR #95.
@@ -63,6 +64,17 @@ M6_NORM_STRENGTH = RustFunction('m6_norm_strength', 'MINHDUC_RUST_M6_NORM_STRENG
                                'Chuẩn hóa hàm lượng thuốc', 'm6_norm_strength', shadow_only=True)
 # Tên giữ tương thích với KIEM_TRA và bộ test R2-B; gồm các hàm chỉ đối chiếu.
 DATE_FUNCTIONS = (SHOW_DAY, PARSE_DAY, M5_AGE_AT, MAU03_AGE_AT, M6_FOLD, M6_NORM_STRENGTH)
+M5_NUMBER = RustFunction('m5_number', 'MINHDUC_RUST_M5_NUMBER', 'Đọc số xét nghiệm', 'm5_number',
+                         shadow_only=True, decimal_result=True)
+M5_ROUNDED_NUMBER = RustFunction('m5_rounded_number', 'MINHDUC_RUST_M5_ROUNDED_NUMBER',
+                                 'Làm tròn số xét nghiệm', 'm5_rounded_number',
+                                 shadow_only=True, decimal_result=True)
+M5_DISPLAY_NUMBER = RustFunction('m5_display_number', 'MINHDUC_RUST_M5_DISPLAY_NUMBER',
+                                 'Hiển thị số xét nghiệm', 'm5_display_number', shadow_only=True)
+M5_STRICT_UPPER = RustFunction('m5_strict_upper', 'MINHDUC_RUST_M5_STRICT_UPPER',
+                               'Đọc cận trên xét nghiệm', 'm5_strict_upper',
+                               shadow_only=True, decimal_result=True)
+M5_FUNCTIONS = (M5_NUMBER, M5_ROUNDED_NUMBER, M5_DISPLAY_NUMBER, M5_STRICT_UPPER)
 
 
 def switch_state(function, environ=None):
@@ -94,7 +106,11 @@ def shadow(function, python, rust, logger, stats):
     def compare(*args):
         expected = python(*args)
         try:
-            same = rust(*args) == expected
+            actual = rust(*args)
+            if function.decimal_result and expected is not None and actual is not None:
+                same = actual.as_tuple() == expected.as_tuple()
+            else:
+                same = actual == expected
         except Exception as error:  # Rust lỗi không được làm hỏng thao tác
             logger.warning('Rust tính %s báo lỗi %s; đang dùng kết quả Python.', function.label, type(error).__name__)
             stats.record(function.key, rust_error=True)

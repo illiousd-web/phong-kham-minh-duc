@@ -1,3 +1,5 @@
+mod m5;
+
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
@@ -154,7 +156,11 @@ fn _minhduc_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(show_day, module)?)?;
     module.add_function(wrap_pyfunction!(parse_day, module)?)?;
     module.add_function(wrap_pyfunction!(m5_age_at, module)?)?;
-    module.add_function(wrap_pyfunction!(mau03_age_at, module)?)
+    module.add_function(wrap_pyfunction!(mau03_age_at, module)?)?;
+    module.add_function(wrap_pyfunction!(m5::m5_number, module)?)?;
+    module.add_function(wrap_pyfunction!(m5::m5_rounded_number, module)?)?;
+    module.add_function(wrap_pyfunction!(m5::m5_display_number, module)?)?;
+    module.add_function(wrap_pyfunction!(m5::m5_strict_upper, module)?)
 }
 
 #[cfg(test)]

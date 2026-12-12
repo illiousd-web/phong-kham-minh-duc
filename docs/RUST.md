@@ -23,6 +23,21 @@ KIEM_TRA có một dòng cho mỗi công tắc, kể cả BMI. Dòng ghi trạng
 
 Job `windows-build-exe` dùng wheel vừa dựng để chạy test native bắt buộc cho bốn hàm ngày. Bước này in số đếm và báo lỗi nếu extension thiếu. Khi thử cục bộ với wheel đã cài, chạy `MINHDUC_REQUIRE_NATIVE_DATE_TESTS=1 python -m pytest tests/test_r2b_rust_dates.py -q -s` trên shell tương thích cú pháp này.
 
+## Số xét nghiệm M5 ở R2-C
+
+| Hàm | Công tắc shadow |
+|---|---|
+| `number` | `MINHDUC_RUST_M5_NUMBER` |
+| `rounded_number` | `MINHDUC_RUST_M5_ROUNDED_NUMBER` |
+| `display_number` | `MINHDUC_RUST_M5_DISPLAY_NUMBER` |
+| `strict_upper` | `MINHDUC_RUST_M5_STRICT_UPPER` |
+
+Bốn công tắc mặc định tắt. Giá trị `shadow` chạy đối chiếu và giữ đầu ra Python. Với kết quả Decimal, đối chiếu cả dấu, chữ số và số mũ để phát hiện lệch dấu 0 hoặc số chữ số hiển thị. KIEM_TRA ghi từng dòng với số đếm và nhãn CẢNH BÁO khi chỉ có lệch hoặc lỗi shadow.
+
+Giới hạn trị tuyệt đối `1e15` dùng giá trị Decimal chính xác sau khi chủ đầu tư duyệt sửa R2-C. Python vẫn dùng `ROUND_HALF_UP`, làm tròn đúng nửa ra xa 0 và hiển thị dấu phẩy. Rust dùng bộ phân tích của Decimal để giữ ngữ pháp đầu vào Python, kiểm hệ số và số mũ chính xác, và làm tròn bằng số nguyên cho 0–8 chữ số của cấu hình M5 thông thường. Với scale hoặc ngữ cảnh Decimal khác, dùng bản sao ngữ cảnh Python để bảo toàn hành vi và tránh thay đổi cờ của lần gọi chính.
+
+Bước Windows dựng wheel trước khi chạy `tests/test_r2c_m5_native.py` với `MINHDUC_REQUIRE_NATIVE_M5_TESTS=1`. Bộ kiểm in số ca và số đếm từng hàm. Thiếu extension làm test thất bại.
+
 ## Chuẩn hóa tên và hàm lượng thuốc ở R2-D
 
 | Hàm | Công tắc |
