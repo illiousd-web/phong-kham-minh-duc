@@ -37,3 +37,11 @@ Bốn công tắc mặc định tắt. Giá trị `shadow` chạy đối chiếu
 Giới hạn trị tuyệt đối `1e15` dùng giá trị Decimal chính xác sau khi chủ đầu tư duyệt sửa R2-C. Python vẫn dùng `ROUND_HALF_UP`, làm tròn đúng nửa ra xa 0 và hiển thị dấu phẩy. Rust dùng bộ phân tích của Decimal để giữ ngữ pháp đầu vào Python, kiểm hệ số và số mũ chính xác, và làm tròn bằng số nguyên cho 0–8 chữ số của cấu hình M5 thông thường. Với scale hoặc ngữ cảnh Decimal khác, dùng bản sao ngữ cảnh Python để bảo toàn hành vi và tránh thay đổi cờ của lần gọi chính.
 
 Bước Windows dựng wheel trước khi chạy `tests/test_r2c_m5_native.py` với `MINHDUC_REQUIRE_NATIVE_M5_TESTS=1`. Bộ kiểm in số ca và số đếm từng hàm. Thiếu extension làm test thất bại.
+
+## Cờ xét nghiệm M5 ở R2-E
+
+`MINHDUC_RUST_M5_EVALUATE` mặc định tắt. Khi đặt `shadow`, ứng dụng trả kết quả Python và đối chiếu cả dòng tham chiếu, chữ hiển thị và cờ. Rust dùng lại các hàm số R2-C trong bản sao context Decimal. KIEM_TRA báo CẢNH BÁO khi có lệch hoặc lỗi.
+
+Cận thông thường bao gồm hai đầu sau làm tròn. Với biểu thức `< x`, giá trị đã làm tròn bằng hoặc lớn hơn x sẽ có cờ H. Dòng đúng giới ưu tiên hơn dòng chung trong số các dòng phù hợp tuổi. Khi thiếu tuổi chỉ dùng dòng không giới hạn tuổi.
+
+Sau khi cài wheel vừa dựng, chạy `python -m pytest tests/test_r2e_native.py -q -s`. Bước Windows dùng cùng lệnh và in số đếm đối chiếu.

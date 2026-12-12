@@ -15,6 +15,7 @@ vì đó là số đo của bệnh nhân. Không ghi được tệp thì số đ
 import atexit
 from contextlib import contextmanager
 from dataclasses import dataclass
+from decimal import localcontext
 from datetime import datetime, timezone
 import importlib
 import json
@@ -70,6 +71,8 @@ M5_DISPLAY_NUMBER = RustFunction('m5_display_number', 'MINHDUC_RUST_M5_DISPLAY_N
 M5_STRICT_UPPER = RustFunction('m5_strict_upper', 'MINHDUC_RUST_M5_STRICT_UPPER',
                                'Đọc cận trên xét nghiệm', 'm5_strict_upper',
                                shadow_only=True, decimal_result=True)
+M5_EVALUATE = RustFunction('m5_evaluate', 'MINHDUC_RUST_M5_EVALUATE', 'Cờ và tham chiếu xét nghiệm',
+                           'm5_evaluate', shadow_only=True)
 M5_FUNCTIONS = (M5_NUMBER, M5_ROUNDED_NUMBER, M5_DISPLAY_NUMBER, M5_STRICT_UPPER)
 
 
@@ -102,7 +105,11 @@ def shadow(function, python, rust, logger, stats):
     def compare(*args):
         expected = python(*args)
         try:
-            actual = rust(*args)
+            if function == M5_EVALUATE:
+                with localcontext():
+                    actual = rust(*args)
+            else:
+                actual = rust(*args)
             if function.decimal_result and expected is not None and actual is not None:
                 same = actual.as_tuple() == expected.as_tuple()
             else:
