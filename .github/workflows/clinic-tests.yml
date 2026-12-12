@@ -266,6 +266,11 @@ jobs:
         run: |
           python -m pytest tests/test_r2b_rust_dates.py -q -s
           if ($LASTEXITCODE) { throw 'Native Rust date equivalence and shadow counters' }
+      - name: Check native Windows M5 evaluate
+        shell: pwsh
+        run: |
+          python -m pytest tests/test_r2e_native.py -q -s
+          if ($LASTEXITCODE) { throw 'Native M5 evaluate' }
       - name: Check native Windows M5 Decimal functions and print shadow counters
         shell: pwsh
         env:
@@ -273,6 +278,13 @@ jobs:
         run: |
           python -m pytest tests/test_r2c_m5_native.py -q -s
           if ($LASTEXITCODE) { throw 'Native Rust M5 Decimal equivalence and shadow counters' }
+      - name: Check native Windows months-old function and print shadow counters
+        shell: pwsh
+        env:
+          MINHDUC_REQUIRE_NATIVE_MONTHS_OLD_TESTS: '1'
+        run: |
+          python -m pytest tests/test_r2f_months_old_native.py -q -s
+          if ($LASTEXITCODE) { throw 'Native Rust months-old equivalence and shadow counters' }
       - name: Build CaiDat_PhongKhamMinhDuc.exe with Inno Setup
         shell: pwsh
         run: |

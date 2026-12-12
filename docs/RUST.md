@@ -50,3 +50,19 @@ Hai công tắc mặc định tắt, chỉ nhận `shadow` để chạy đối c
 `fold` dùng chữ thường theo Unicode, đổi đ thành d, chuẩn hóa NFD và bỏ dấu có lớp tổ hợp khác 0. Sau quyết định R2-D, hàm cũng bỏ các ký tự định dạng Unicode `Cf`, Combining Grapheme Joiner và variation selector. Khoảng trắng, gồm NBSP, được gom thành dấu cách thường. `norm_strength` bỏ khoảng trắng và đổi dấu phẩy thành chấm, giữ nguyên cách viết đơn vị. Hai đường dùng chung bảng Unicode từ CPython đang chạy, kể cả quy tắc viết thường phụ thuộc ngữ cảnh. Rust tự lọc ký tự và ghép kết quả.
 
 Job Windows chạy test native bắt buộc từ wheel vừa dựng và in số đếm cho từng hàm. Chạy tại chỗ bằng `MINHDUC_REQUIRE_NATIVE_M6_TESTS=1 python -m pytest tests/test_r2d_m6_native.py -q -s` sau khi cài wheel.
+
+## Cờ xét nghiệm M5 ở R2-E
+
+`MINHDUC_RUST_M5_EVALUATE` mặc định tắt. Khi đặt `shadow`, ứng dụng trả kết quả Python và đối chiếu cả dòng tham chiếu, chữ hiển thị và cờ. Rust dùng lại các hàm số R2-C trong bản sao context Decimal. KIEM_TRA báo CẢNH BÁO khi có lệch hoặc lỗi.
+
+Cận thông thường bao gồm hai đầu sau làm tròn. Với biểu thức `< x`, giá trị đã làm tròn bằng hoặc lớn hơn x sẽ có cờ H. Dòng đúng giới ưu tiên hơn dòng chung trong số các dòng phù hợp tuổi. Khi thiếu tuổi chỉ dùng dòng không giới hạn tuổi.
+
+Sau khi cài wheel vừa dựng, chạy `python -m pytest tests/test_r2e_native.py -q -s`. Bước Windows dùng cùng lệnh và in số đếm đối chiếu.
+
+## Tuổi theo tháng ở R2-F
+
+`administrative.months_old` giữ cách tính hiện hành. Ví dụ sinh 31/01, tính đến 28/02 vẫn là 0 tháng vì ngày trong tháng chưa đến 31. Python đọc đồng hồ một lần nếu thiếu mốc tính, lấy ngày ở Việt Nam và chuyển hai ngày đã chuẩn hóa cho cả hai phép tính. Rust chỉ nhận ngày sinh và ngày tính, không đọc đồng hồ.
+
+Công tắc `MINHDUC_RUST_MONTHS_OLD` mặc định tắt. Chế độ `shadow` luôn trả tuổi Python. KIEM_TRA ghi số đếm và báo **CẢNH BÁO** khi có lệch/lỗi, không ghi ngày sinh hay ngày tính.
+
+Job Windows dùng wheel vừa dựng để chạy kiểm thử native bắt buộc và in số đếm. Chạy tại chỗ bằng `MINHDUC_REQUIRE_NATIVE_MONTHS_OLD_TESTS=1 python -m pytest tests/test_r2f_months_old_native.py -q -s` sau khi cài wheel.

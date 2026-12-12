@@ -184,7 +184,7 @@ def rust_facts(env, data, root=CODE_ROOT, timeout=RUST_PROBE_SECONDS, *, include
         functions += rust_core.DATE_FUNCTIONS
         facts['show_all_counts'] = True
     if include_m5:
-        functions += rust_core.M5_FUNCTIONS
+        functions += (*rust_core.M5_FUNCTIONS, rust_core.M5_EVALUATE)
         facts['show_all_counts'] = True
     try:
         stored = rust_core.read_stats(Path(data) / 'logs' / rust_core.STATS_NAME)
