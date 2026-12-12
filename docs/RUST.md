@@ -37,3 +37,11 @@ Bốn công tắc mặc định tắt. Giá trị `shadow` chạy đối chiếu
 Giới hạn trị tuyệt đối `1e15` dùng giá trị Decimal chính xác sau khi chủ đầu tư duyệt sửa R2-C. Python vẫn dùng `ROUND_HALF_UP`, làm tròn đúng nửa ra xa 0 và hiển thị dấu phẩy. Rust dùng bộ phân tích của Decimal để giữ ngữ pháp đầu vào Python, kiểm hệ số và số mũ chính xác, và làm tròn bằng số nguyên cho 0–8 chữ số của cấu hình M5 thông thường. Với scale hoặc ngữ cảnh Decimal khác, dùng bản sao ngữ cảnh Python để bảo toàn hành vi và tránh thay đổi cờ của lần gọi chính.
 
 Bước Windows dựng wheel trước khi chạy `tests/test_r2c_m5_native.py` với `MINHDUC_REQUIRE_NATIVE_M5_TESTS=1`. Bộ kiểm in số ca và số đếm từng hàm. Thiếu extension làm test thất bại.
+
+## Tuổi theo tháng ở R2-F
+
+`administrative.months_old` giữ cách tính hiện hành. Ví dụ sinh 31/01, tính đến 28/02 vẫn là 0 tháng vì ngày trong tháng chưa đến 31. Python đọc đồng hồ một lần nếu thiếu mốc tính, lấy ngày ở Việt Nam và chuyển hai ngày đã chuẩn hóa cho cả hai phép tính. Rust chỉ nhận ngày sinh và ngày tính, không đọc đồng hồ.
+
+Công tắc `MINHDUC_RUST_MONTHS_OLD` mặc định tắt. Chế độ `shadow` luôn trả tuổi Python. KIEM_TRA ghi số đếm và báo **CẢNH BÁO** khi có lệch/lỗi, không ghi ngày sinh hay ngày tính.
+
+Job Windows dùng wheel vừa dựng để chạy kiểm thử native bắt buộc và in số đếm. Chạy tại chỗ bằng `MINHDUC_REQUIRE_NATIVE_MONTHS_OLD_TESTS=1 python -m pytest tests/test_r2f_months_old_native.py -q -s` sau khi cài wheel.
