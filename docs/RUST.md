@@ -45,3 +45,11 @@ Bước Windows dựng wheel trước khi chạy `tests/test_r2c_m5_native.py` v
 Cận thông thường bao gồm hai đầu sau làm tròn. Với biểu thức `< x`, giá trị đã làm tròn bằng hoặc lớn hơn x sẽ có cờ H. Dòng đúng giới ưu tiên hơn dòng chung trong số các dòng phù hợp tuổi. Khi thiếu tuổi chỉ dùng dòng không giới hạn tuổi.
 
 Sau khi cài wheel vừa dựng, chạy `python -m pytest tests/test_r2e_native.py -q -s`. Bước Windows dùng cùng lệnh và in số đếm đối chiếu.
+
+## Tuổi theo tháng ở R2-F
+
+`administrative.months_old` giữ cách tính hiện hành. Ví dụ sinh 31/01, tính đến 28/02 vẫn là 0 tháng vì ngày trong tháng chưa đến 31. Python đọc đồng hồ một lần nếu thiếu mốc tính, lấy ngày ở Việt Nam và chuyển hai ngày đã chuẩn hóa cho cả hai phép tính. Rust chỉ nhận ngày sinh và ngày tính, không đọc đồng hồ.
+
+Công tắc `MINHDUC_RUST_MONTHS_OLD` mặc định tắt. Chế độ `shadow` luôn trả tuổi Python. KIEM_TRA ghi số đếm và báo **CẢNH BÁO** khi có lệch/lỗi, không ghi ngày sinh hay ngày tính.
+
+Job Windows dùng wheel vừa dựng để chạy kiểm thử native bắt buộc và in số đếm. Chạy tại chỗ bằng `MINHDUC_REQUIRE_NATIVE_MONTHS_OLD_TESTS=1 python -m pytest tests/test_r2f_months_old_native.py -q -s` sau khi cài wheel.

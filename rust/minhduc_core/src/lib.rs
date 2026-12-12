@@ -142,6 +142,19 @@ fn m5_age_at(born: (i32, i32, i32), day: (i32, i32, i32)) -> i32 {
     (day.0 - born.0) * 12 + day.1 - born.1 - i32::from(day.2 < born.2)
 }
 
+/// Take two dates already resolved by Python, using Vietnam's calendar day.
+#[pyfunction]
+fn months_old(born: &Bound<'_, PyAny>, today: &Bound<'_, PyAny>) -> PyResult<i32> {
+    let fields = |date: &Bound<'_, PyAny>| -> PyResult<(i32, i32, i32)> {
+        Ok((
+            date.getattr("year")?.extract()?,
+            date.getattr("month")?.extract()?,
+            date.getattr("day")?.extract()?,
+        ))
+    };
+    Ok(m5_age_at(fields(born)?, fields(today)?))
+}
+
 #[pyfunction]
 fn mau03_age_at(born: (i32, i32, i32), exam: (i32, i32, i32)) -> i32 {
     exam.0 - born.0 - i32::from((exam.1, exam.2) < (born.1, born.2))
@@ -153,6 +166,7 @@ fn _minhduc_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(show_day, module)?)?;
     module.add_function(wrap_pyfunction!(parse_day, module)?)?;
     module.add_function(wrap_pyfunction!(m5_age_at, module)?)?;
+    module.add_function(wrap_pyfunction!(months_old, module)?)?;
     module.add_function(wrap_pyfunction!(mau03_age_at, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate::m5_evaluate, module)?)?;
     module.add_function(wrap_pyfunction!(m5::m5_number, module)?)?;
