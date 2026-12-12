@@ -60,8 +60,12 @@ M5_AGE_AT = RustFunction(key='m5_age_at', env='MINHDUC_RUST_M5_AGE_AT', label='T
                          attribute='m5_age_at', shadow_only=True)
 MAU03_AGE_AT = RustFunction(key='mau03_age_at', env='MINHDUC_RUST_MAU03_AGE_AT', label='Tuổi khám Mẫu 03',
                             attribute='mau03_age_at', shadow_only=True)
+M6_FOLD = RustFunction('m6_fold', 'MINHDUC_RUST_M6_FOLD', 'Chuẩn hóa tên thuốc', 'm6_fold', shadow_only=True)
+M6_NORM_STRENGTH = RustFunction('m6_norm_strength', 'MINHDUC_RUST_M6_NORM_STRENGTH',
+                               'Chuẩn hóa hàm lượng thuốc', 'm6_norm_strength', shadow_only=True)
 MONTHS_OLD = RustFunction('months_old', 'MINHDUC_RUST_MONTHS_OLD', 'Tuổi theo tháng', 'months_old', shadow_only=True)
-DATE_FUNCTIONS = (SHOW_DAY, PARSE_DAY, M5_AGE_AT, MAU03_AGE_AT, MONTHS_OLD)
+# Tên giữ tương thích với KIEM_TRA và bộ test R2-B; gồm các hàm chỉ đối chiếu.
+DATE_FUNCTIONS = (SHOW_DAY, PARSE_DAY, M5_AGE_AT, MAU03_AGE_AT, MONTHS_OLD, M6_FOLD, M6_NORM_STRENGTH)
 M5_NUMBER = RustFunction('m5_number', 'MINHDUC_RUST_M5_NUMBER', 'Đọc số xét nghiệm', 'm5_number',
                          shadow_only=True, decimal_result=True)
 M5_ROUNDED_NUMBER = RustFunction('m5_rounded_number', 'MINHDUC_RUST_M5_ROUNDED_NUMBER',

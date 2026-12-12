@@ -112,6 +112,8 @@ def init_db():
         migrate_k3a(c)
         from .ksk_billing_migration import migrate_billing
         migrate_billing(c)
+        from .drug_key_migration import migrate_drug_keys
+        migrate_drug_keys(c, upgrade=True)
     with db(True) as c:
         if c.execute('SELECT COUNT(*) FROM users').fetchone()[0]:return
         for user,full,roles in DEMO_USERS:

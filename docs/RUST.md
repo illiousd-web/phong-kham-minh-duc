@@ -38,6 +38,19 @@ Giới hạn trị tuyệt đối `1e15` dùng giá trị Decimal chính xác sa
 
 Bước Windows dựng wheel trước khi chạy `tests/test_r2c_m5_native.py` với `MINHDUC_REQUIRE_NATIVE_M5_TESTS=1`. Bộ kiểm in số ca và số đếm từng hàm. Thiếu extension làm test thất bại.
 
+## Chuẩn hóa tên và hàm lượng thuốc ở R2-D
+
+| Hàm | Công tắc |
+|---|---|
+| `m6.fold` | `MINHDUC_RUST_M6_FOLD` |
+| `m6.norm_strength` | `MINHDUC_RUST_M6_NORM_STRENGTH` |
+
+Hai công tắc mặc định tắt, chỉ nhận `shadow` để chạy đối chiếu. Trong shadow, ứng dụng luôn trả kết quả Python. KIEM_TRA ghi trạng thái và số đếm của từng hàm, báo **CẢNH BÁO** khi lệch hoặc lỗi. Nhật ký chỉ lưu số đếm và loại lỗi.
+
+`fold` dùng chữ thường theo Unicode, đổi đ thành d, chuẩn hóa NFD và bỏ dấu có lớp tổ hợp khác 0. Sau quyết định R2-D, hàm cũng bỏ các ký tự định dạng Unicode `Cf`, Combining Grapheme Joiner và variation selector. Khoảng trắng, gồm NBSP, được gom thành dấu cách thường. `norm_strength` bỏ khoảng trắng và đổi dấu phẩy thành chấm, giữ nguyên cách viết đơn vị. Hai đường dùng chung bảng Unicode từ CPython đang chạy, kể cả quy tắc viết thường phụ thuộc ngữ cảnh. Rust tự lọc ký tự và ghép kết quả.
+
+Job Windows chạy test native bắt buộc từ wheel vừa dựng và in số đếm cho từng hàm. Chạy tại chỗ bằng `MINHDUC_REQUIRE_NATIVE_M6_TESTS=1 python -m pytest tests/test_r2d_m6_native.py -q -s` sau khi cài wheel.
+
 ## Cờ xét nghiệm M5 ở R2-E
 
 `MINHDUC_RUST_M5_EVALUATE` mặc định tắt. Khi đặt `shadow`, ứng dụng trả kết quả Python và đối chiếu cả dòng tham chiếu, chữ hiển thị và cờ. Rust dùng lại các hàm số R2-C trong bản sao context Decimal. KIEM_TRA báo CẢNH BÁO khi có lệch hoặc lỗi.
@@ -53,3 +66,9 @@ Sau khi cài wheel vừa dựng, chạy `python -m pytest tests/test_r2e_native.
 Công tắc `MINHDUC_RUST_MONTHS_OLD` mặc định tắt. Chế độ `shadow` luôn trả tuổi Python. KIEM_TRA ghi số đếm và báo **CẢNH BÁO** khi có lệch/lỗi, không ghi ngày sinh hay ngày tính.
 
 Job Windows dùng wheel vừa dựng để chạy kiểm thử native bắt buộc và in số đếm. Chạy tại chỗ bằng `MINHDUC_REQUIRE_NATIVE_MONTHS_OLD_TESTS=1 python -m pytest tests/test_r2f_months_old_native.py -q -s` sau khi cài wheel.
+
+### Chuẩn hóa khóa danh mục thuốc đã lưu
+
+`python -m scripts.manage normalize-drug-keys` chạy lại phép chuẩn hóa trong CSDL của môi trường quản trị. Gộp thuốc, đổi tên, hàm lượng hoặc trạng thái thực hiện chuẩn hóa trong cùng giao dịch. KIEM_TRA đếm nhóm trùng hoặc dòng lệch của thuốc đang dùng và hướng dẫn xử lý. Hậu tố theo ID dành cho thuốc inactive hoặc đã gộp khi cần tránh va chạm khóa duy nhất.
+
+Đường lùi là quay lui toàn bộ bản cập nhật bằng CAP_NHAT, phục hồi CSDL và mã ứng dụng cũ cùng lúc. Nhật ký lưu bốn khóa trước và sau để đối chiếu.

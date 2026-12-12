@@ -14,6 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('migrate')
+    sub.add_parser('normalize-drug-keys', help='Chuẩn hóa khóa danh mục thuốc')
     sub.add_parser('rollback-ksk-billing', help='Quay lui migration 026 khi chưa có dữ liệu quyết toán KSK')
     sub.add_parser('rollback-ksk-k3a', help='Quay lui migration 025 khi chưa có dữ liệu K3a')
     sub.add_parser('rollback-ksk-mau03', help='Quay lui migration 024 khi chưa có hồ sơ Mẫu 03')
@@ -30,6 +31,13 @@ def main():
     user.add_argument('--password-env', help='Unattended install only: read the password from this '
                       'environment variable (removed immediately), never from the command line')
     args = parser.parse_args()
+    if args.command == 'normalize-drug-keys':
+        from app.drug_key_migration import migrate_drug_keys
+        with db(True) as c:
+            result = migrate_drug_keys(c)
+        print(f"Đã chuẩn hóa {result['changed']} dòng. "
+              f"Còn {result['duplicate_groups']} nhóm trùng, {result['stale_rows']} dòng lệch ngoài nhóm trùng.")
+        return
     if args.command == 'rollback-ksk-billing':
         from app.ksk_billing_migration import migrate_billing
         try:

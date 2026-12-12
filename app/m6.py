@@ -1,5 +1,6 @@
 """Clinical prescribing, free entry, immutable locked snapshots and offline outbox."""
 import json
+import logging
 import re
 import secrets
 import unicodedata
@@ -9,18 +10,33 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, StrictBool
 
+from . import rust_core
 from .administrative import months_old
 from .domain import ensure_open
 from .forms import format_patient_address
 from .practitioners import SCOPES, printed_name
 
 
-def fold(value):
-    return ' '.join(''.join(c for c in unicodedata.normalize('NFD', value.lower().replace('đ', 'd')) if not unicodedata.combining(c)).split())
+def _fold_python(value):
+    text = unicodedata.normalize('NFD', value.lower().replace('đ', 'd'))
+    # Invisible formatting within a drug name must not break an allergy match.
+    visible = (
+        c for c in text
+        if not unicodedata.combining(c)
+        and unicodedata.category(c) != 'Cf'
+        and c != '\u034f'  # Combining Grapheme Joiner
+        and not '\ufe00' <= c <= '\ufe0f'  # Variation Selectors
+        and not '\U000e0100' <= c <= '\U000e01ef'  # Variation Selectors Supplement
+    )
+    return ' '.join(''.join(visible).split())
 
 
-def norm_strength(value):
-    return ''.join(fold(value).split()).replace(',', '.')
+def _norm_strength_python(value):
+    return ''.join(_fold_python(value).split()).replace(',', '.')
+
+
+fold = rust_core.select(rust_core.M6_FOLD, _fold_python, logging.getLogger(__name__))
+norm_strength = rust_core.select(rust_core.M6_NORM_STRENGTH, _norm_strength_python, logging.getLogger(__name__))
 
 
 def drug_equivalence_error(a, b):
@@ -221,6 +237,8 @@ def save_lines(c, rid, items, u, audit):
     c.execute('DELETE FROM clinical_prescription_items WHERE prescription_id=?', (rid,))
     warnings = []; seen = set(); allergy_warnings = []
     patient = patient_for_rx(c, rid)
+    from .drug_key_migration import active_groups, lookup_drug
+    groups = active_groups(c)
     for pos, item in enumerate(items, 1):
         value = item.model_dump()
         matches = allergy_matches(patient['allergies'], value)
@@ -232,7 +250,9 @@ def save_lines(c, rid, items, u, audit):
         if quantity_mismatch(value):
             warnings.append(f'Dòng {pos}: số lượng lệch trên 20% so với cách dùng')
         key, strength = fold(item.name), fold(item.strength)
-        drug = c.execute('SELECT * FROM drugs WHERE name_key=? AND strength_key=?', (key, strength)).fetchone()
+        drug, issue = lookup_drug(c, groups, (key, strength))
+        if issue:
+            raise HTTPException(409, f'Dòng {pos}: {issue}')
         was_merged = False
         if drug:
             original_id = drug['id']
@@ -247,6 +267,7 @@ def save_lines(c, rid, items, u, audit):
             c.execute('INSERT INTO drugs(name,name_key,strength,strength_key,ingredient,ingredient_key,brand_name,brand_key,unit,route) VALUES(?,?,?,?,?,?,?,?,?,?)',
                       (item.name, key, item.strength, strength, item.ingredient, fold(item.ingredient), item.brand_name, fold(item.brand_name), item.unit, item.route))
             did = c.execute('SELECT last_insert_rowid()').fetchone()[0]
+            groups[(key, strength)].append(did)
         else:
             did = drug['id']
             # Suggestions are applied in the UI. Explicit row values, including
@@ -432,10 +453,14 @@ def install_m6(app, db, principal, require, audit, visit_access, now):
         with db(True) as c:
             old = c.execute('SELECT * FROM drugs WHERE id=?', (did,)).fetchone()
             if not old: raise HTTPException(404, 'Không có thuốc')
-            values = data.model_dump(); values['toxic'] = int(values['toxic']); values.update(name_key=fold(data.name), strength_key=fold(data.strength), ingredient_key=fold(data.ingredient), brand_key=fold(data.brand_name))
-            duplicate = c.execute('SELECT id FROM drugs WHERE name_key=? AND strength_key=? AND id<>?', (values['name_key'], values['strength_key'], did)).fetchone()
-            if duplicate: raise HTTPException(409, 'Tên và hàm lượng đã có; dùng chức năng gộp')
+            from .drug_key_migration import KEYS, migrate_drug_keys, review_keys
+            values = data.model_dump()
+            values['toxic'] = int(values['toxic'])
+            active = data.review_status != 'inactive' and old['merged_into'] is None
+            values.update(zip(KEYS, review_keys(c, did, values, active=active), strict=True))
             c.execute('UPDATE drugs SET '+','.join(k+'=?' for k in values)+' WHERE id=?', (*values.values(), did))
+            if any(old[field] != values[field] for field in ('name', 'strength', 'review_status')):
+                migrate_drug_keys(c)
             from .controlled_substances import flag_drug
             flag_drug(c,did,data.ingredient,u,audit)
             audit(c, u, 'drug_updated', 'drug', did, dump({'fields': [k for k in values if old[k] != values[k]]}))
@@ -455,6 +480,8 @@ def install_m6(app, db, principal, require, audit, visit_access, now):
             c.execute('UPDATE drugs SET toxic=?,controlled_type=? WHERE id=?',
                       (int(bool(source['toxic'] or target['toxic'])), target['controlled_type'] or source['controlled_type'], target['id']))
             c.execute("UPDATE drugs SET review_status='inactive',merged_into=? WHERE id=?", (target['id'], did))
+            from .drug_key_migration import migrate_drug_keys
+            migrate_drug_keys(c)
             audit(c, u, 'drug_merged', 'drug', did, dump({'keep_id': target['id'], 'reason': safe_reason(data.reason, {'document_number':'','citizen_id':''})}))
         return {'ok': True}
 

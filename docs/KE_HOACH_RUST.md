@@ -207,3 +207,7 @@ Làm cả 5 giai đoạn: khoảng 9–14 tháng công một người biết Rus
 - **R2-C:** đối chiếu `number`, `rounded_number`, `display_number` và `strict_upper` của M5. Đã có đặc tả Python trực tiếp và sửa phép kiểm giới hạn tuyệt đối `1e15` theo phê duyệt của chủ đầu tư. Xem [hợp đồng Decimal và bước kiểm native](RUST.md#số-xét-nghiệm-m5-ở-r2-c).
 - **R2-E:** đối chiếu `m5.evaluate` với các hàm số Rust R2-C. Kiểm cận thường và cận loại trừ, tuổi, giới, định tính, chữ số Unicode và cờ Decimal. Xem [hướng dẫn Rust](RUST.md).
 - **R2-F:** đối chiếu `administrative.months_old`, giữ mốc đủ tháng theo số ngày sinh. Python chốt ngày Việt Nam trước khi chuyển hai ngày đã chuẩn hóa sang Rust. Xem [công tắc và bước kiểm native](RUST.md#tuổi-theo-tháng-ở-r2-f).
+
+### R2-D
+
+`app/m6.py` chạy đối chiếu riêng cho `fold` và `norm_strength`. Quy tắc đã duyệt bỏ ký tự định dạng vô hình để tên thuốc cùng cách viết vẫn khớp dị ứng. Bộ test khóa NFC/NFD, đ/Đ, NBSP, ký tự định dạng, ranh giới từ và đối chiếu ít nhất 10.000 mẫu cho mỗi hàm. Công tắc, cách chạy Windows native và số đếm nằm trong [hướng dẫn Rust](RUST.md).

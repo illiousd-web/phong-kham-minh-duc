@@ -170,7 +170,7 @@ try {
         throw 'Source installation does not match the pinned commit'
     }
     $tasks = Get-TaskState
-    [void](Invoke-Checked $runnerPython @($probe, 'seed', $fixture))
+    [void](Invoke-Checked $runnerPython @($probe, 'seed-upgrade', $fixture))
 
     Push-Location $code
     try {
@@ -227,7 +227,7 @@ try {
         $deployed = & git -C $repo hash-object "--path=$file" (Join-Path $code $file)
         if ($LASTEXITCODE -or $deployed -cne $expected) { throw "EXE did not deploy $file from HEAD" }
     }
-    [void](Invoke-Checked $runnerPython @($probe, 'compare', $fixture))
+    [void](Invoke-Checked $runnerPython @($probe, 'compare-upgraded', $fixture))
 } finally {
     Remove-Item -LiteralPath $fixture -Force -ErrorAction SilentlyContinue
 }
