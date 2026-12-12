@@ -29,7 +29,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
         }
         None => {
-            store::version(&client).await.map_err(|e| e.message())?;
+            let current = store::version(&client).await.map_err(|e| e.message())?;
+            if current != store::LATEST {
+                return Err(format!(
+                    "CSDL đang ở phiên bản {current}, yêu cầu phiên bản {}. Hãy chạy cargo run --locked -p api -- migrate trong thư mục v2 rồi khởi động lại.",
+                    store::LATEST
+                ).into());
+            }
             drop(client);
             let listener = tokio::net::TcpListener::bind(bind(env::var("V2_BIND"))?).await?;
             axum::serve(listener, api::router(url)).await?;

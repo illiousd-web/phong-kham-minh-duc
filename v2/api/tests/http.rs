@@ -35,6 +35,7 @@ async fn request(addr: SocketAddr, line: &str, status: u16) -> (String, Value) {
 async fn postgres_health() {
     let url = std::env::var("V2_API_TEST_URL").unwrap();
     assert!(url.ends_with("/v2_api_test"));
+    verify_startup(&url).await;
     let mut c = store::connect(&url).await.unwrap();
     store::migrate(&mut c).await.unwrap();
     let addr = start(url.clone()).await;
@@ -106,4 +107,75 @@ async fn public_errors() {
         body,
         json!({"status":405,"code":"METHOD_NOT_ALLOWED","message":"Phương thức không được hỗ trợ"})
     );
+}
+struct Server(std::process::Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+async fn verify_startup(url: &str) {
+    let c = store::connect(url).await.unwrap();
+    assert_eq!(
+        c.query_one("SELECT current_database()::text", &[])
+            .await
+            .unwrap()
+            .get::<_, String>(0),
+        "v2_api_test"
+    );
+    c.batch_execute("DROP TABLE IF EXISTS v2.schema_migrations; DROP SCHEMA IF EXISTS v2")
+        .await
+        .unwrap();
+    assert_eq!(store::version(&c).await.unwrap(), 0);
+
+    // Reserve the port: a premature bind would give an address error instead.
+    let reserved = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = reserved.local_addr().unwrap();
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_api"));
+    cmd.env("V2_DATABASE_URL", url)
+        .env("V2_BIND", addr.to_string());
+    let rejected = cmd.output().unwrap();
+    assert!(!rejected.status.success());
+    let error = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        error.contains(&format!(
+            "CSDL đang ở phiên bản 0, yêu cầu phiên bản {}",
+            store::LATEST
+        )),
+        "{error}"
+    );
+    assert!(error.contains("cargo run --locked -p api -- migrate"));
+    assert!(
+        c.query_one("SELECT to_regnamespace('v2') IS NULL", &[])
+            .await
+            .unwrap()
+            .get::<_, bool>(0)
+    );
+    drop(reserved);
+    assert!(TcpStream::connect(addr).await.is_err());
+
+    assert!(
+        std::process::Command::new(env!("CARGO_BIN_EXE_api"))
+            .env("V2_DATABASE_URL", url)
+            .arg("migrate")
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(store::version(&c).await.unwrap(), store::LATEST);
+    let mut server = Server(cmd.spawn().unwrap());
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while TcpStream::connect(addr).await.is_err() {
+            assert!(server.0.try_wait().unwrap().is_none());
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+        let (_, body) = request(addr, "GET /api/v2/health", 200).await;
+        assert_eq!(body["migration_version"], store::LATEST);
+        assert_eq!(body["database_ok"], true);
+    })
+    .await
+    .unwrap();
 }
