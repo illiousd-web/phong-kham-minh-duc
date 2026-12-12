@@ -138,3 +138,4 @@ Trên Linux/macOS, tạo virtualenv, cài `requirements-test.txt`, rồi chạy 
 Khởi động bằng `python scripts/run_demo.py` trong virtualenv. Chương trình hỏi mật khẩu không hiện ký tự và không lưu mật khẩu vào tệp. Có thể truyền `DEMO_PASSWORD` từ môi trường tiến trình; không đưa giá trị vào mã nguồn hoặc Git. Nếu gọi uvicorn trực tiếp, phải cung cấp biến này trước. Mật khẩu chỉ dùng để tạo tài khoản khi khởi tạo CSDL; đổi biến không thay đổi mật khẩu của tài khoản đã tồn tại. Giữ mật khẩu đã dùng cho CSDL demo đó.
 
 Không commit dữ liệu trong `data/`, `backups/`, tệp đính kèm, bản xuất, `.env` hoặc khóa bí mật. Chỉ dùng dữ liệu giả lập. Chưa mở truy cập LAN; nâng cấp triển khai nội bộ là công việc tiếp theo.
+[Khung bản mới V2](v2/README.md)
